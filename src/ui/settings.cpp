@@ -1151,7 +1151,7 @@ std::vector<Option> system_page(App& app) {
                             app.rest(), launcher::turn(!launcher::on());
                         },
                         nullptr, nullptr, kMonitor});
-    page.push_back(header("perfil", "profile"));
+    page.push_back(app.account.in() ? header("perfil", "profile") : header("convidado", "guest"));
     if (!app.account.in())
         page.push_back(own({Option::Submenu, "entrar ou criar conta", "sign in or make an account", "seus amigos e seu nível em qualquer pc", "your friends and your level on any pc", nullptr, nullptr, nullptr, none, mask::people}, account_page(AccountPage::Of::Guest)));
     else {
@@ -1163,7 +1163,7 @@ std::vector<Option> system_page(App& app) {
         page.push_back(own({Option::Submenu, "apagar conta", "delete account", "o nome, os amigos e o nível dela; o perfil fica", "its name, friends and level; the profile stays", nullptr, nullptr, nullptr, none, mask::trash}, account_page(AccountPage::Of::Delete)));
     }
     page.push_back(asks({Option::Action, "apagar perfil", "delete profile", "os saves, a home e o visual dele; a mídia dos jogos fica", "its saves, home and look; the media of the games stays", nullptr, nullptr, nullptr, nullptr, mask::trash}));
-    page.push_back({Option::Session, "perfil atual", "current profile"});
+    page.push_back(app.account.in() ? Option{Option::Session, "perfil atual", "current profile"} : Option{Option::Session, "jogando como convidado", "playing as a guest"});
     return page;
 }
 

@@ -1095,6 +1095,7 @@ void App::tick(double dt) {
     }
     if (launcher::take_home_press()) go_home();
     together();
+    if (on("profile") && !account.in()) show(make_home(*this));  // The session ended.
     input.update(dt);
     // Process the mouse first, since it can trigger actions. During a game the mouse belongs to it,
     // but the right button opens the dock if the game doesn't use it.

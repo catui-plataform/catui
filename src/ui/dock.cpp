@@ -17,8 +17,8 @@ struct Place {
     Shape icon;
     Color color;
     std::unique_ptr<Screen> (*make)(App&);  // nullptr if the screen isn't implemented yet.
-    bool (*shown)() = nullptr;  // nullptr if it always is.
-    bool here() const { return !shown || shown(); }
+    bool (*shown)(const App&) = nullptr;  // nullptr if it always is.
+    bool here(const App& app) const { return !shown || shown(app); }
 };
 const Place kPlaces[] = {
     {"home", icon::house, rgb(0x66e05c), [](App& app) { return make_home(app); }},
@@ -26,9 +26,9 @@ const Place kPlaces[] = {
     {"apps", icon::robot, kAppsColor, [](App& app) {
          if constexpr (launcher::kBuilt) return make_apps(app);
          else return make_home(app);
-     }, launcher::on},
+     }, [](const App&) { return launcher::on(); }},
     {"achievements", icon::cup, rgb(0xffc61a), nullptr},
-    {"profile", icon::person, rgb(0x6c42b4), [](App& app) { return make_profile_page(app); }},
+    {"profile", icon::person, rgb(0x6c42b4), [](App& app) { return make_profile_page(app); }, [](const App& app) { return app.account.in(); }},
     {"settings", icon::gears, kSettingsColor, [](App& app) { return make_settings(app); }},
 };
 constexpr int kPlacesCount = int(std::size(kPlaces)), kGap = 4, kAround = 6, kGame = -1;
@@ -53,7 +53,7 @@ void Dock::open(App& app) {
         if (const fs::path& worn = game->open_game()->wears(art); !worn.empty()) fine_ = app.art.image_now(worn);
     }
     for (int i = 0; i < kPlacesCount; ++i) {
-        if (!kPlaces[i].here()) continue;
+        if (!kPlaces[i].here(app)) continue;
         if (app.on(kPlaces[i].screen)) at_ = count();
         order_.push_back(i);
     }
@@ -141,7 +141,7 @@ void Dock::step(App& app, int way) {
     if (app.open_game()) places.push_back(kGame);
     int at = -1;
     for (int i = 0; i < kPlacesCount; ++i)
-        if (kPlaces[i].make && kPlaces[i].here()) {
+        if (kPlaces[i].make && kPlaces[i].here(app)) {
             if (app.on(kPlaces[i].screen)) at = int(places.size());
             places.push_back(i);
         }

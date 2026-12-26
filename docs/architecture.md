@@ -820,7 +820,7 @@ A direct connection over the internet reveals each player's IP address to the ot
 
 An account (`core/account`) makes the player the same person on any computer, with the same name, cat, experience, cover and friends. It also has the profile page, for their friends to see. It never includes saves or games. Players sign in with a name and password, or with Discord.
 
-Without an account the player is a guest, and nothing about them is saved on the server. Guests can create a party or join one with its code. They appear as `guest` plus four random digits (`App::guest`). The server accepts no other name from a guest, so nobody can pretend to be someone else. They have no friends list, and the button to add friends leads to the account page instead.
+Without an account the player is a guest, and nothing about them is saved on the server. Guests can create a party or join one with its code. They appear as `guest` plus four random digits (`App::guest`). The server accepts no other name from a guest, so nobody can pretend to be someone else. They have no friends list, and the button to add friends leads to the account page instead. They have no profile page either: it is not on the dock, and their only profile options in settings > system are to sign in, delete the profile and leave it. If a session ends while the profile page is open, CATui goes back to the home.
 
 ### Data and sync
 
