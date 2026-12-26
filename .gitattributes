@@ -1,0 +1,11 @@
+* text=auto eol=lf
+*.png binary
+*.gif binary
+*.mp4 binary
+*.ogg binary
+*.wav binary
+*.ttf binary
+*.glb binary
+*.orbit -diff
+third_party/** linguist-vendored
+*.ico binary

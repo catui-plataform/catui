@@ -1,0 +1,21 @@
+{
+  "accent": "#4fd46e",
+  "dock_lift": 5.444,
+  "dock_radius": 13.556,
+  "dock_size": 22.748,
+  "dock_zoom": 1.19,
+  "drift": 11.963,
+  "floating": 0,
+  "front_glass": 0.615,
+  "glass": 0.293,
+  "halo": 1.066,
+  "key_radius": 4.756,
+  "melt": 1.25,
+  "panel_radius": 6.583,
+  "prompt_size": 1,
+  "room": 0.631,
+  "roundness": 0.706,
+  "shadow": 0.804,
+  "tile_radius": 6.578,
+  "zoom": 0.059
+}

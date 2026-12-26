@@ -1,0 +1,99 @@
+# Privacy policy
+
+CATui has no ads, no telemetry and no automatic crash reports. Your games, saves and settings stay on your computer.
+
+Some features need the internet. This page explains what each one sends, who receives it and when.
+
+## CATui features
+
+### Parties
+
+| | |
+|---|---|
+| **When** | Only while you are in a party |
+| **What is sent** | Your profile name, cat or picture, experience and status; what you are playing; your messages; and, in a shared game, button presses and the state of the game |
+| **Who receives it** | The CATui server, which passes it to the other members of the party |
+| **What is kept** | Only that the party is open and what it is playing, until ten minutes after the last member leaves |
+
+### Shared games
+
+| | |
+|---|---|
+| **When** | When a party game starts |
+| **What is sent** | Your IP address, so that the computers can connect directly to each other |
+| **Who receives it** | The other members of the party, through the CATui server. Cloudflare (`stun.cloudflare.com`) is also contacted to find out your public address |
+
+### Accounts and friends
+
+| | |
+|---|---|
+| **When** | Only if you use an account |
+| **What is sent** | Your account name, a proof derived from your password (never the password itself), your card (name, cat or picture, and experience), your friends, your messages and what you are playing |
+| **Who receives it** | The CATui server |
+| **What is kept** | Everything except your messages and what you are playing, for as long as the account exists |
+
+### The store
+
+| | |
+|---|---|
+| **When** | When you open the store, or a page that needs something from it |
+| **What is sent** | No personal information |
+| **Who receives it** | GitHub and the projects whose files you download |
+
+### Updates
+
+| | |
+|---|---|
+| **When** | Shortly after CATui opens and then twice a day, to look for a new version. You can turn it off in Settings > System > Updates. A new version is downloaded only when you choose to |
+| **What is sent** | No personal information |
+| **Who receives it** | GitHub |
+
+## Optional integrations
+
+These are off until you turn them on.
+
+### Signing in with Discord
+
+| | |
+|---|---|
+| **When** | Only if you choose to sign in with Discord |
+| **What is sent** | Confirmation of your identity. The CATui server reads your Discord ID and name |
+| **Who receives it** | Discord and the CATui server |
+| **What is kept** | Your Discord ID |
+
+### Discord activity
+
+| | |
+|---|---|
+| **When** | While Discord is open. It is on by default: the first-time setup asks, and nothing is sent before you answer. You can turn it off in Settings > System > Integrations > Discord |
+| **What is sent** | That you are using CATui, the name of the game, its console, the address of its picture and when you started |
+| **Who receives it** | The Discord app running on your computer |
+
+### Game media
+
+| Service | When | What is sent |
+|---|---|---|
+| [iiDB](https://iidb.iisu.network) | Only after you enter your key | The name, console and CRC32 of each game, and your key |
+| [LaunchBox Games Database](https://gamesdb.launchbox-app.com) | Only after you turn it on | The name and console of each game |
+
+## IP addresses
+
+As with any internet connection, each of these services can see your IP address.
+
+The CATui server runs on Cloudflare and uses IP addresses to limit repeated attempts. For accounts, it keeps a marker for networks that entered a wrong password or that you signed in from. The marker does not reveal the address.
+
+## Third-party policies
+
+- [Cloudflare](https://www.cloudflare.com/privacypolicy/)
+- [Discord](https://discord.com/privacy)
+- [GitHub](https://docs.github.com/site-policy/privacy-policies/github-privacy-statement)
+
+Emulators installed through CATui belong to other projects and follow their own policies.
+
+## Deleting your account
+
+Go to Settings > System > Delete account. This deletes the account and everything the server keeps about it.
+
+## Contact
+
+For questions, open an [issue](https://github.com/catui-plataform/catui/issues). Issues are public, so do not include private information.

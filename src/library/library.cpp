@@ -1,0 +1,839 @@
+#include "library/library.hpp"
+
+#include "core/json.hpp"
+#include "core/profiles.hpp"
+#include "library/art.hpp"
+#include "library/emulators.hpp"
+#include "library/media.hpp"
+#include "library/proton.hpp"
+#include "library/saves.hpp"
+
+#include <SDL3/SDL_process.h>
+#include <SDL3/SDL_timer.h>
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <unordered_map>
+#include <unordered_set>
+
+namespace catui {
+
+const std::vector<System>& systems() {
+    static const std::vector<System> all = {
+        {"snes", "Super Nintendo", "SNES", {".sfc", ".smc"}, {"snes9x"}, 0x8f7ad6, "snes", "Super Nintendo Entertainment System"},
+        {"gba", "Game Boy Advance", "GBA", {".gba"}, {"mgba"}, 0x5c6bd0, "gba", "Nintendo Game Boy Advance"},
+        {"gb", "Game Boy", "GB", {".gb", ".gbc"}, {"mgba"}, 0x86a11f, "gb", "Nintendo Game Boy|Nintendo Game Boy Color"},
+        {"nes", "Nintendinho", "NES", {".nes"}, {"mesen", "nestopia", "fceumm"}, 0xd8433b, "nes", "Nintendo Entertainment System"},
+        {"megadrive", "Mega Drive", "MD", {".md", ".gen", ".smd"}, {"genesis_plus_gx"}, 0x2f7fd6, "megadrive", "Sega Genesis"},
+        // These use standalone emulators (library/emulators). ISO files are checked to make sure
+        // they are PS2 games, and eboot.bin files are identified by their folder (system_of).
+        {"ps2", "PlayStation 2", "PS2", {".iso", ".chd", ".cso"}, {}, 0x3f51b5, "ps2", "Sony Playstation 2", {"pcsx2_standalone"}},
+        {"ps3", "PlayStation 3", "PS3", {}, {}, 0x5d6b82, "ps3", "Sony Playstation 3", {"rpcs3_standalone"}},
+        {"ps4", "PlayStation 4", "PS4", {}, {}, 0x2f6fd9, "ps4", "Sony Playstation 4", {"shadps4_standalone"}},
+        {"switch", "Nintendo Switch", "SWITCH", {".nsp", ".xci"}, {}, 0xe4002b, "switch", "Nintendo Switch", {"eden_standalone"}},
+        {"switch2", "Nintendo Switch 2", "SWITCH 2", {".nup"}, {}, 0xc8143c, "switch2", "Nintendo Switch 2", {"eglantine_standalone", "lichii_standalone"}},
+        {"wiiu", "Wii U", "WII U", {".wua", ".wud", ".wux", ".rpx"}, {}, 0x1fa2d9, "wiiu", "Nintendo Wii U", {"cemu_standalone"}},
+        // PC games are added by hand, so there are no extensions.
+        {"linux", "Linux", "SEAMLESS", {}, {}, 0xe8a33d, "pc", "Windows|Linux"},
+        {"windows", "Windows", "SEAMLESS", {}, {}, 0x3c8ce6, "pc", "Windows"},
+    };
+    return all;
+}
+
+// "Legend of Zelda, The - The Minish Cap (USA) [!]" -> "The Legend of Zelda - The Minish Cap"
+std::string clean_name(std::string s) {
+    std::string out;
+    int depth = 0;
+    for (char c : s) {
+        if (c == '(' || c == '[') ++depth;
+        if (!depth) out += c == '_' ? ' ' : c;
+        if ((c == ')' || c == ']') && depth) --depth;
+    }
+    size_t digits = out.find_first_not_of("0123456789");
+    // "1636 - Pokemon"
+    if (digits >= 3 && digits != std::string::npos && out.compare(digits, 3, " - ") == 0) out.erase(0, digits + 3);
+    size_t the = out.find(", The");
+    if (the != std::string::npos) out = "The " + out.substr(0, the) + out.substr(the + 5);
+    size_t from = out.find_first_not_of(' '), to = out.find_last_not_of(" .");
+    if (from == std::string::npos) return s;
+    out = out.substr(from, to - from + 1);
+    // Remove a version at the end, like "Jamboree v1.0.0".
+    if (const size_t space = out.rfind(' '); space != std::string::npos && space + 2 < out.size() && (out[space + 1] == 'v' || out[space + 1] == 'V') &&
+                                              std::isdigit(uint8_t(out[space + 2])) && out.find_first_not_of("0123456789.", space + 2) == std::string::npos)
+        out.erase(out.find_last_not_of(' ', space) + 1);
+    return out;
+}
+
+static std::string lower(std::string s) {
+    for (char& c : s) c = char(std::tolower(uint8_t(c)));
+    return s;
+}
+
+static fs::path game_folder(fs::path at);
+std::string Game::stem() const { return lower(path.filename().string()) == "eboot.bin" ? game_folder(path).filename().string() : path.stem().string(); }
+fs::path Game::cover_path() const { return data_dir() / "covers" / system->id / (stem() + ".png"); }
+fs::path Game::media_dir() const { return data_dir() / "media" / system->id / stem(); }
+std::map<std::string, std::string> Game::web_addresses() const {
+    std::map<std::string, std::string> out;
+    try {
+        const Json lb = Json::parse(read_text(media_dir() / "launchbox.json"));
+        for (const auto& [kind, kept] : lb["pictures"].obj())
+            if (const std::string url = lb["urls"][kind].str_or(""); !url.empty()) out[kept.str_or("")] = url;
+    } catch (const std::exception&) {
+    }
+    try {  // LaunchBox uses the same format, but iiDB takes priority.
+        const Json iidb = Json::parse(read_text(media_dir() / "iidb.json"));
+        for (const auto& [slot, kept] : iidb["media"].obj())
+            if (const std::string url = kept["url"].str_or(""); !url.empty()) out[kept["file"].str_or("")] = url;
+    } catch (const std::exception&) {
+    }
+    return out;
+}
+
+std::string Game::web_address(const fs::path& picture) const {
+    if (picture.parent_path() != media_dir()) return "";
+    const auto all = web_addresses();
+    const auto it = all.find(picture.filename().string());
+    return it == all.end() ? "" : it->second;
+}
+bool Game::pc() const { return system && (std::string(system->id) == "linux" || std::string(system->id) == "windows"); }
+
+std::string Game::missing() const {
+#ifdef _WIN32
+    if (pc()) return "";
+    if (emulated()) return std::string(tr("ainda não roda no Windows: ", "not on Windows yet: ")) + system->name;
+#endif
+    if (pc()) return std::string(system->id) == "windows" && proton.empty() ? tr("falta o Proton: veja em Emulação // Linux", "Proton is missing: see Emulation // Linux") : "";
+    if (emulated()) {
+        if (emulator.empty()) return std::string(tr("falta o emulador de ", "no emulator for ")) + system->name + tr(": baixe na loja", ": get it in the store");
+        const Emulator* e = catui::emulator(emulator_id);
+        return e ? emulator_missing(*e) : "";
+    }
+    return core.empty() ? std::string(tr("falta o core de ", "no core for ")) + system->name : "";
+}
+
+Launch Game::launch(const std::map<std::string, std::string>& options) const {
+    if (pc()) {
+#ifndef _WIN32
+        if (std::string(system->id) == "windows") return proton_launch(path, proton, {});
+#endif
+        Launch l;
+        l.game = l.program = path, l.workdir = path.parent_path(), l.env = steam_environment(path);
+        if (std::string(system->id) == "windows") l.args = windowed(path);
+        return l;
+    }
+    if (emulated()) {
+        const Emulator* e = catui::emulator(emulator_id);
+        return e ? emulator_launch(*e, emulator, path, options) : Launch{};
+    }
+    const std::string stem = this->stem();
+    return {path, core, profile_data_dir() / "saves" / system->id / (stem + ".srm"), profile_data_dir() / "states" / system->id / (stem + ".state")};
+}
+
+std::vector<std::string> Library::runners(const Game& game) const {
+    std::vector<std::string> all;
+    if (!game.system || game.pc()) return all;
+    for (const char* id : game.system->cores)
+        if (std::any_of(cores_.begin(), cores_.end(), [&](const Core& c) { return c.id == id; })) all.push_back(id);
+    for (const char* id : game.system->emulators)
+        if (programs_.count(id)) all.push_back(id);
+    if (const std::string now = runner(game); !now.empty() && std::find(all.begin(), all.end(), now) == all.end()) all.insert(all.begin(), now);
+    return all;
+}
+
+bool Library::run_with(Game& game, const std::string& id) const {
+    if (const auto p = programs_.find(id); p != programs_.end() && game.system &&
+                                         std::find_if(game.system->emulators.begin(), game.system->emulators.end(), [&](const char* e) { return id == e; }) != game.system->emulators.end()) {
+        game.emulator = p->second, game.emulator_id = id, game.core.clear(), game.core_id.clear();
+        return true;
+    }
+    const auto of_system = [&](const char* c) { return id == c; };
+    if (!game.system || std::none_of(game.system->cores.begin(), game.system->cores.end(), of_system)) return false;
+    if (const auto c = std::find_if(cores_.begin(), cores_.end(), [&](const Core& c) { return c.id == id; }); c != cores_.end()) {
+        game.core = c->path, game.core_id = c->id, game.emulator.clear(), game.emulator_id.clear();
+        return true;
+    }
+    return false;
+}
+
+std::string Library::runner_name(const std::string& id) {
+    if (const Emulator* e = emulator(id)) return e->name;
+    std::string name = id;
+    std::replace(name.begin(), name.end(), '_', ' ');
+    return name;
+}
+
+const char* core_suffix() {
+#ifdef _WIN32
+    return "_libretro.dll";
+#elif defined(__APPLE__)
+    return "_libretro.dylib";
+#else
+    return "_libretro.so";
+#endif
+}
+
+static bool is_core(const fs::path& file) {
+    const std::string name = lower(file.filename().string()), suffix = core_suffix();
+    return name.size() > suffix.size() && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
+static const System* system_named(const char* id) {
+    for (const System& s : systems())
+        if (std::string(s.id) == id) return &s;
+    return nullptr;
+}
+
+static std::string read_at(std::ifstream& in, uint64_t at, size_t size) {
+    std::string out(size, '\0');
+    in.seekg(std::streamoff(at));
+    in.read(out.data(), std::streamsize(size));
+    out.resize(size_t(in.gcount()));
+    return out;
+}
+static uint32_t le32(const std::string& b, size_t at) {
+    return at + 4 <= b.size() ? uint32_t(uint8_t(b[at])) | uint32_t(uint8_t(b[at + 1])) << 8 | uint32_t(uint8_t(b[at + 2])) << 16 | uint32_t(uint8_t(b[at + 3])) << 24 : 0;
+}
+
+// Reads the boot path from SYSTEM.CNF on a PlayStation disc, or returns an empty string.
+static std::string disc_boot(const fs::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    const std::string pvd = read_at(in, 16 * 2048, 2048);
+    if (pvd.size() < 2048 || pvd[0] != 1 || pvd.compare(1, 5, "CD001") != 0) return "";
+    const std::string root = read_at(in, uint64_t(le32(pvd, 158)) * 2048, std::min<size_t>(le32(pvd, 166), 64 * 1024));
+    for (size_t at = 0; at < root.size() && uint8_t(root[at]) > 33;) {
+        const size_t length = uint8_t(root[at]), name = uint8_t(root[at + 32]);
+        if (at + 33 + name <= root.size() && root.compare(at + 33, std::min<size_t>(name, 10), "SYSTEM.CNF") == 0)
+            return read_at(in, uint64_t(le32(root, at + 2)) * 2048, std::min<size_t>(le32(root, at + 10), 4096));
+        at += length;
+    }
+    return "";
+}
+// PS2 discs use BOOT2, PS1 discs use BOOT.
+static bool ps2_disc(const fs::path& file) { return disc_boot(file).find("BOOT2") != std::string::npos; }
+
+// Title ID of a Switch package, from its ticket (<rights id>.tik) or from the content list on
+// Switch 2 (.nup). Falls back to the file name ([0100...]). Base games end in 000, updates in 800
+// and DLC in anything else.
+static std::string switch_title(const fs::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    const std::string head = read_at(in, 0, 16);
+    if (head.size() == 16 && head.compare(0, 4, "PFS0") == 0) {
+        const uint32_t count = le32(head, 4), names = le32(head, 8);
+        if (count < 4096 && names < 1 << 20) {
+            const std::string table = read_at(in, 16 + uint64_t(count) * 24, names);
+            for (size_t at = 0; at < table.size();) {
+                const size_t end = table.find('\0', at);
+                const std::string name = lower(table.substr(at, end == std::string::npos ? std::string::npos : end - at));
+                if (name.size() == 36 && name.compare(32, 4, ".tik") == 0) return name.substr(0, 16);
+                if (end == std::string::npos) break;
+                at = end + 1;
+            }
+        }
+    }
+    if (head.size() == 16 && head.compare(0, 4, std::string("NUP\1")) == 0) {
+        // The offset of the list is at 8. It has the number of packages, followed by 0x40 byte
+        // entries from 0x30 that start with the title ID (little endian).
+        const std::string list = read_at(in, le32(head, 8), 0x30 + 64 * 0x40);
+        const size_t count = list.size() >= 0x30 && list.compare(0, 3, "TOC") == 0 ? le32(list, 4) : 0;
+        for (size_t i = 0, at = 0x30; i < count && at + 8 <= list.size(); ++i, at += 0x40) {
+            char title[17];
+            std::snprintf(title, sizeof title, "%08x%08x", le32(list, at + 4), le32(list, at));
+            if (std::string_view(title + 13) == "000") return title;
+        }
+    }
+    const std::string name = lower(file.filename().string());
+    for (size_t at = name.find('['); at != std::string::npos; at = name.find('[', at + 1))
+        if (at + 17 < name.size() && name[at + 17] == ']' && (name.compare(at + 1, 2, "01") == 0 || name.compare(at + 1, 2, "04") == 0)) return name.substr(at + 1, 16);
+    return "";
+}
+
+// Folder with the name of a game stored as loose files, above the ones that are always the same.
+static fs::path game_folder(fs::path at) {
+    static const char* const inner[] = {"uroot", "installed", "usrdir", "ps3_game", "app0"};
+    for (at = at.parent_path(); at.has_filename(); at = at.parent_path()) {
+        const std::string name = lower(at.filename().string());
+        const bool plain = std::any_of(std::begin(inner), std::end(inner), [&](const char* n) { return name == n; }) ||
+                           (name.size() > 5 && name.compare(name.size() - 5, 5, "-base") == 0);
+        if (!plain) return at;
+    }
+    return at;
+}
+
+std::string console_number(const Game& game) {
+    const std::string console = game.system ? game.system->id : "";
+    if (console == "switch" || console == "switch2") return switch_title(game.path);
+    if (console == "ps2") {  // BOOT2 = cdrom0:\\SLUS_203.12;1
+        const std::string boot = disc_boot(game.path);
+        const size_t at = boot.find(':');
+        std::string id;
+        for (size_t i = at; at != std::string::npos && i < boot.size() && boot[i] != ';' && boot[i] != '\n'; ++i)
+            if (std::isalnum(uint8_t(boot[i]))) id += boot[i];
+        return id.size() == 9 ? id.substr(0, 4) + "-" + id.substr(4) : "";
+    }
+    if (console == "ps3" || console == "ps4") {
+        const fs::path folder = game.path.parent_path();
+        const std::string id = sfo_text(read_file(console == "ps3" ? folder.parent_path() / "PARAM.SFO" : folder / "sce_sys" / "param.sfo").value_or(std::vector<uint8_t>()), "TITLE_ID");
+        return id.substr(0, 9);
+    }
+    if (console == "wiiu") {
+        const std::string about = read_text(game.path.parent_path().parent_path() / "meta" / "meta.xml");
+        const size_t at = about.find("<title_id"), from = at == std::string::npos ? at : about.find('>', at);
+        return from == std::string::npos || from + 17 > about.size() ? "" : about.substr(from + 9, 8);
+    }
+    return "";
+}
+
+static const System* system_of(const fs::path& file) {
+    const std::string extension = lower(file.extension().string()), name = lower(file.filename().string());
+    if (name == "eboot.bin") {  // Loose files: PS3_GAME/USRDIR on PS3, next to sce_sys on PS4.
+        const fs::path folder = file.parent_path();
+        std::error_code ec;
+        if (lower(folder.filename().string()) == "usrdir" && lower(folder.parent_path().filename().string()) == "ps3_game") return system_named("ps3");
+        if (lower(folder.filename().string()).find("update") != std::string::npos) return nullptr;
+        return fs::is_directory(folder / "sce_sys", ec) ? system_named("ps4") : nullptr;
+    }
+    for (const System& s : systems())
+        if (std::any_of(s.extensions.begin(), s.extensions.end(), [&](const char* e) { return extension == e; })) {
+            if (extension == ".iso" && !ps2_disc(file)) return nullptr;  // Not a PS2 disc.
+            if (std::string(s.id) == "switch") {
+                const std::string title = switch_title(file);
+                if (title.size() == 16 && title.compare(13, 3, "000") != 0) return nullptr;
+            }
+            return &s;
+        }
+    return nullptr;
+}
+
+Imported import_file(const fs::path& file, const fs::path& cores, const fs::path& games) {
+    std::error_code ec;
+    if (!fs::is_regular_file(file, ec)) return {Imported::Failed, file.filename().string()};
+    const bool core = is_core(file);
+    if (!core && !system_of(file)) return {Imported::Unknown, file.filename().string()};
+    const fs::path to = (core ? cores : games) / file.filename();
+    std::string name = core ? file.filename().string().substr(0, file.filename().string().size() - std::string(core_suffix()).size())
+                            : clean_name(file.stem().string());
+    if (!fs::equivalent(file, to, ec)) {
+        fs::create_directories(to.parent_path(), ec);
+        fs::copy_file(file, to, fs::copy_options::overwrite_existing, ec);
+        if (ec) return log("import %s: %s", file.string().c_str(), ec.message().c_str()), Imported{Imported::Failed, name};
+    }
+    return {core ? Imported::Core : Imported::Game, name, to};
+}
+
+// First bytes of a file, to detect the type of program.
+static std::string head_of(const fs::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    std::string head(64, '\0');
+    in.read(head.data(), 64);
+    head.resize(size_t(in.gcount()));
+    return head;
+}
+static bool is_windows(const std::string& head) { return head.size() >= 2 && head[0] == 'M' && head[1] == 'Z'; }
+
+bool is_pc_program(const fs::path& file) {
+    const std::string h = head_of(file);
+    if (h.size() < 64) return false;
+    if (is_windows(h)) return true;
+#ifdef _WIN32
+    return false;
+#else
+    // 64 bit little endian ELF for this architecture. PIE executables have the same type as
+    // libraries, so check that it's not only a library.
+    const auto* b = reinterpret_cast<const uint8_t*>(h.data());
+    if (!(b[0] == 0x7f && b[1] == 'E' && b[2] == 'L' && b[3] == 'F' && b[4] == 2 && b[5] == 1)) return false;
+    const int kind = b[16] | b[17] << 8, machine = b[18] | b[19] << 8;
+#if defined(__aarch64__)
+    constexpr int kMachine = 183;
+#else
+    constexpr int kMachine = 62;
+#endif
+    std::error_code ec;
+    const auto perms = fs::status(file, ec).permissions();
+    return machine == kMachine && (kind == 2 || kind == 3) && (perms & fs::perms::owner_exec) != fs::perms::none && file.extension() != ".so";
+#endif
+}
+
+// Name of a PC game: from Steam, or its folder, since executables can have any name.
+static std::string pc_name(const fs::path& exe) {
+    if (std::string name = steam_title(exe); !name.empty()) return name;
+    static const char* plain[] = {"bin", "build", "bin64", "binaries", "win64", "x64", "x86_64", "linux", "linux64", "game", "release"};
+    for (fs::path dir = exe.parent_path(); dir.has_relative_path(); dir = dir.parent_path()) {
+        const std::string name = lower(dir.filename().string());
+        if (std::none_of(std::begin(plain), std::end(plain), [&](const char* p) { return name == p; }) && name != lower(exe.stem().string()))
+            return clean_name(dir.filename().string());
+    }
+    return clean_name(exe.stem().string());
+}
+
+Library::~Library() { pause(); }
+
+static Json json_of(const fs::path& file) {  // Returns null if it's missing or invalid.
+    try {
+        return Json::parse(read_text(file));
+    } catch (const std::exception&) {
+        return {};
+    }
+}
+
+// Results from older versions of catui_media are requested again, except those found since version
+// `found`.
+static bool looked_for(const Json& j, int version, int found) {
+    const int was = int(j["version"].as_int());
+    const std::string status = j["status"].str_or("");
+    return was >= version || (was >= found && status != "not_found" && status != "needs_choice");
+}
+
+// Loads what the services know about a game: iiDB match, name and whether it still has to be
+// searched. LaunchBox is searched again if the name changed.
+static void know(Game& g) {
+    const Json iidb = json_of(g.media_dir() / "iidb.json"), launchbox = json_of(g.media_dir() / "launchbox.json");
+    g.iidb = iidb["parent"]["id"].as_int(), g.iidb_name = iidb["parent"]["name"].str_or("");
+    g.chosen = iidb["by"].str_or("") == kByPlayer && !g.iidb_name.empty();
+    g.name = g.chosen ? g.iidb_name : g.named;
+    g.media = looked_for(iidb, kMediaVersion, kMediaFound);
+    g.launchbox = looked_for(launchbox, kLaunchBoxVersion, kLaunchBoxFound) && launchbox["asked"].str_or(g.named) == g.name;
+}
+
+// First image from iiDB or LaunchBox. Imported ones are only used if chosen.
+static fs::path first_art(const Game& g) {
+    const std::vector<fs::path> art = art_of(g);
+    return art.empty() || art.front().parent_path() != g.media_dir() ? fs::path() : art.front();
+}
+
+// Implements `catui core-options <core> <pt|en>`. Prints the options as JSON.
+int print_core_options(const fs::path& core, bool portuguese) {
+    set_portuguese(portuguese);
+    const GameOptions options = declared_options(core);
+    Json out = Json::object(), groups = Json::array(), all = Json::array();
+    for (const auto& [key, name] : options.groups) {
+        Json g = Json::array();
+        g.push(key), g.push(name), groups.push(g);
+    }
+    for (const GameOption& o : options.all) {
+        Json one = Json::object(), values = Json::array();
+        one["key"] = o.key, one["group"] = o.group, one["label"] = o.label, one["info"] = o.info, one["fallback"] = o.fallback;
+        for (const auto& [value, name] : o.values) {
+            Json v = Json::array();
+            v.push(value), v.push(name), values.push(v);
+        }
+        one["values"] = values, all.push(one);
+    }
+    out["groups"] = groups, out["all"] = all;
+    std::fputs(out.dump().c_str(), stdout);
+    return 0;
+}
+
+const GameOptions& Library::core_options(const Core& core) {
+    if (const auto it = core_options_.find(core.path); it != core_options_.end()) return it->second;
+    static const GameOptions none;
+    // Don't retry on every frame, or a core that always crashes would slow everything down.
+    if (const auto failed = core_failed_.find(core.path); failed != core_failed_.end() && SDL_GetTicks() - failed->second < 10000) return none;
+    const std::string self = self_path().string(), path = core.path.string(), language = portuguese() ? "pt" : "en";
+    const char* args[] = {self.c_str(), "core-options", path.c_str(), language.c_str(), nullptr};
+    SDL_Process* process = SDL_CreateProcess(args, true);
+    if (!process) return log("core-options %s: no process", path.c_str()), none;
+    size_t size = 0;
+    int code = -1;
+    // This blocks, but loading a core only for its options is fast.
+    char* text = static_cast<char*>(SDL_ReadProcess(process, &size, &code));
+    SDL_DestroyProcess(process);
+    // Failures are not cached, so they are retried.
+    GameOptions out;
+    bool answered = false;
+    try {
+        if (code == 0 && text) {
+            const Json j = Json::parse(std::string_view(text, size));
+            for (const Json& g : j["groups"].arr()) out.groups.push_back({g.arr().at(0).str_or(""), g.arr().at(1).str_or("")});
+            for (const Json& o : j["all"].arr()) {
+                GameOption one{o["key"].str_or(""), o["group"].str_or(""), o["label"].str_or(""), o["info"].str_or("")};
+                for (const Json& v : o["values"].arr()) one.values.push_back({v.arr().at(0).str_or(""), v.arr().at(1).str_or("")});
+                one.fallback = one.value = o["fallback"].str_or("");
+                if (!one.key.empty() && !one.values.empty()) out.all.push_back(std::move(one));
+            }
+            answered = true;
+        } else log("core-options %s: no answer (code %d)", path.c_str(), code);
+    } catch (const std::exception& e) {
+        log("core-options %s: %s", path.c_str(), e.what());
+    }
+    SDL_free(text);
+    if (!answered) return core_failed_[core.path] = SDL_GetTicks(), none;
+    core_failed_.erase(core.path);
+    return core_options_[core.path] = std::move(out);
+}
+
+void Library::scan(const std::vector<fs::path>& folders, const std::vector<Core>& installed, const std::vector<fs::path>& pc_games, const fs::path& proton,
+                   const std::map<std::string, std::string>& chosen) {
+    pause();
+    core_options_.clear(), core_failed_.clear();
+    games_.clear(), waiting_.clear(), cores_.clear(), ++changes_;
+    next_ = media_next_ = 0, media_stop_ = MediaState::Off, launchbox_offline_ = false;
+    std::error_code ec;
+    for (const Core& c : installed)
+        if (fs::is_regular_file(c.path, ec)) cores_.push_back({c.id, c.path, c.games, {}});
+    std::sort(cores_.begin(), cores_.end(), [](const Core& a, const Core& b) { return lower(a.id) < lower(b.id); });
+    // Core for each system, the first one installed from its list.
+    std::vector<int> core_of(systems().size(), -1);
+    for (size_t i = 0; i < systems().size(); ++i)
+        for (const char* id : systems()[i].cores) {
+            const auto it = std::find_if(cores_.begin(), cores_.end(), [&](const Core& c) { return c.id == id; });
+            if (it == cores_.end()) continue;
+            core_of[i] = int(it - cores_.begin()), it->systems.push_back(&systems()[i]);
+            break;
+        }
+    // Shared folders, plus the folders assigned to a single core.
+    std::vector<std::pair<fs::path, int>> places;
+    for (const fs::path& f : folders) places.push_back({f, -1});
+    for (size_t c = 0; c < cores_.size(); ++c)
+        if (!cores_[c].games.empty()) places.push_back({cores_[c].games, int(c)});
+
+    programs_.clear();
+    for (const Emulator& e : emulators())
+        if (fs::path p = emulator_program(e); !p.empty()) programs_[e.id] = std::move(p);
+    std::unordered_set<std::string> seen;
+    for (const auto& [folder, own] : places)
+        for (auto it = fs::recursive_directory_iterator(folder, fs::directory_options::skip_permission_denied, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+            if (!it->is_regular_file(ec)) continue;
+            const System* s = system_of(it->path());
+            if (!s) continue;
+            const int core = core_of[size_t(s - systems().data())];
+            if (own >= 0 ? core != own : core >= 0 && !cores_[size_t(core)].games.empty()) continue;
+            if (!seen.insert(it->path().string()).second) continue;
+            Game g;
+            const bool files = lower(it->path().filename().string()) == "eboot.bin";
+            g.name = g.named = clean_name(files ? game_folder(it->path()).filename().string() : it->path().stem().string());
+            g.path = it->path();
+            g.system = s;
+            if (core >= 0) g.core = cores_[size_t(core)].path, g.core_id = cores_[size_t(core)].id;
+            if (core < 0)
+                for (const char* id : s->emulators)
+                    if (g.emulator.empty() && programs_.count(id)) g.emulator = programs_[id], g.emulator_id = id;
+            // Use the player's choice if it's still installed.
+            if (const auto c = chosen.find(g.path.string()); c != chosen.end()) run_with(g, c->second);
+            // Without a core or emulator the game stays out of the library, and nothing is
+            // downloaded for it.
+            if (!g.runner()) {
+                waiting_.push_back(std::move(g));
+                continue;
+            }
+            g.cover = load_image(g.cover_path().string());
+            know(g);
+            note_arrivals(g), g.art = first_art(g);
+            games_.push_back(std::move(g));
+        }
+    for (const fs::path& exe : pc_games) {
+        if (!fs::is_regular_file(exe, ec) || !seen.insert(exe.string()).second) continue;
+        const bool windows = is_windows(head_of(exe));
+        Game g;
+        g.name = g.named = pc_name(exe), g.path = exe;
+        g.system = &*std::find_if(systems().begin(), systems().end(), [&](const System& s) { return std::string(s.id) == (windows ? "windows" : "linux"); });
+        if (windows) g.proton = proton;
+        g.cover = load_image(g.cover_path().string());
+        know(g);
+        note_arrivals(g), g.art = first_art(g);
+        games_.push_back(std::move(g));
+    }
+    std::sort(games_.begin(), games_.end(), [](const Game& a, const Game& b) { return lower(a.name) < lower(b.name); });
+}
+
+bool Job::start(const std::vector<std::string>& args, const char* variable, const std::string& value) {
+    std::vector<const char*> argv;
+    for (const std::string& a : args) argv.push_back(a.c_str());
+    argv.push_back(nullptr);
+// Windows includes curl, but not Python. We ship our own (platforms/windows/build.sh).
+#ifdef _WIN32
+    const std::string python = (self_path().parent_path() / "python" / "python.exe").string();
+    if (!args.empty() && args[0] == "python3") argv[0] = python.c_str();
+#endif
+    SDL_Environment* env = SDL_CreateEnvironment(true);
+    if (env && variable) SDL_SetEnvironmentVariable(env, variable, value.c_str(), true);
+    const SDL_PropertiesID props = SDL_CreateProperties();
+    SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, argv.data());
+    if (env) SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ENVIRONMENT_POINTER, env);
+#ifdef _WIN32
+    // Don't open a console window.
+    SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN, true);
+#endif
+    process_ = SDL_CreateProcessWithProperties(props);
+    SDL_DestroyProperties(props);
+    if (env) SDL_DestroyEnvironment(env);
+    return process_;
+}
+
+bool Job::ended(int& code) {
+    if (!process_ || !SDL_WaitProcess(process_, false, &code)) return false;
+#ifdef _WIN32  // SDL always returns 0 for background processes.
+    code = exit_code(SDL_GetNumberProperty(SDL_GetProcessProperties(process_), SDL_PROP_PROCESS_PID_NUMBER, 0));
+#endif
+    SDL_DestroyProcess(process_);
+    process_ = nullptr;
+    return true;
+}
+
+void Job::stop() {
+    if (!process_) return;
+    SDL_KillProcess(process_, true);
+    int code;
+    SDL_WaitProcess(process_, true, &code);
+    SDL_DestroyProcess(process_);
+    process_ = nullptr;
+}
+
+bool Library::make_covers() {
+    if (int code = 0; covers_.busy()) {
+        if (!covers_.ended(code)) return false;
+        Game& g = games_[next_++];
+        g.cover = load_image(g.cover_path().string());
+        if (g.cover.empty()) log("no cover for %s (code %d)", g.name.c_str(), code);
+        return !g.cover.empty();
+    }
+    while (next_ < games_.size() && (!games_[next_].cover.empty() || games_[next_].core.empty())) ++next_;
+    if (next_ >= games_.size()) return false;
+    const Game& g = games_[next_];
+    if (!covers_.start({self_path().string(), "cover", g.core.string(), g.path.string(), g.cover_path().string()})) ++next_;
+    return false;
+}
+
+void Library::set_media_key(const std::string& key) {
+    if (key == media_key_) return;
+    media_.stop();
+    media_key_ = key, media_next_ = 0, media_stop_ = MediaState::Off;
+}
+
+void Library::set_launchbox(bool on) {
+    if (on == launchbox_on_) return;
+    media_.stop();
+    launchbox_on_ = on, media_next_ = 0, launchbox_offline_ = false;
+}
+
+void Library::list_gallery(const Game& game) {
+    std::error_code ec;
+    if (media_key_.empty() || std::find(listed_.begin(), listed_.end(), game.media_dir()) != listed_.end() || !fs::exists(game.media_dir() / "iidb.json", ec)) return;
+    listed_.push_back(game.media_dir());
+    gets_.emplace_front(game.media_dir(), 0);
+    if (gets_.size() > 1 && get_.busy()) std::swap(gets_[0], gets_[1]);
+}
+
+void Library::download(const Game& game, int64_t id) {
+    if (!downloading(game, id)) gets_.emplace_back(game.media_dir(), id);
+}
+
+bool Library::downloading(const Game& game, int64_t id) const {
+    return std::find(gets_.begin(), gets_.end(), std::pair(game.media_dir(), id)) != gets_.end();
+}
+
+static fs::path media_program() { return beside(kMediaProgram); }
+static fs::path found_dir() { return data_dir() / "iidb"; }
+
+void Library::read_candidates() {
+    const Json found = json_of(found_dir() / kMediaFoundFile);
+    if (found["query"].str_or("") != find_name_) return;
+    candidates_.clear(), boxes_.clear(), finding_ = Finding::Done;
+    std::error_code ec;
+    for (const Json& g : found["games"].is_array() ? found["games"].arr() : Json::Array{}) {
+        candidates_.push_back({g["id"].as_int(), g["name"].str_or(""), g["platform"].str_or(""), int(g["more"].as_int()), int(g["year"].as_int()), int(g["media"].as_int(-1))});
+        const int64_t id = candidates_.back().id;
+        if (const fs::path box = found_dir() / (std::to_string(id) + ".png"); fs::is_regular_file(box, ec)) boxes_[id] = box;
+        else if (g["box"].str_or("").empty()) boxes_[id] = "";
+    }
+}
+
+void Library::find(const std::string& name) {
+    if (name == find_name_ && (finding_ == Finding::Looking || finding_ == Finding::Done)) return;
+    find_.stop(), box_.stop(), box_wanted_ = box_asked_ = 0;
+    find_name_ = name, finding_ = Finding::Looking;
+    read_candidates();
+}
+
+void Library::want_box(int64_t id) {
+    if (!boxes_.count(id)) box_wanted_ = id;
+}
+
+fs::path Library::box_of(int64_t id) const {
+    const auto it = boxes_.find(id);
+    return it == boxes_.end() ? fs::path() : it->second;
+}
+
+void Library::look_up() {
+    if (int code = 0; find_.busy() && find_.ended(code)) {
+        finding_ = code == int(Fetched::Refused) ? Finding::Refused : Finding::Offline;
+        if (code == int(Fetched::Done)) read_candidates();
+    } else if (!find_.busy() && finding_ == Finding::Looking)
+        if (!find_.start({media_program().string(), kMediaFind, find_name_, found_dir().string()}, kMediaKeyVariable, media_key_)) finding_ = Finding::Offline;
+    if (int code = 0; box_.busy() && box_.ended(code))
+        boxes_[box_asked_] = code == int(Fetched::Done) ? found_dir() / (std::to_string(box_asked_) + ".png") : fs::path();
+    if (!box_.busy() && box_wanted_ && finding_ == Finding::Done) {
+        box_asked_ = std::exchange(box_wanted_, 0);
+        if (!box_.start({media_program().string(), kMediaBox, found_dir().string(), std::to_string(box_asked_)})) boxes_[box_asked_] = "";
+    }
+}
+
+void Library::choose(const Game& game, int64_t id) {
+    const fs::path folder = game.media_dir();
+    // Stop it, both would write to the same iidb.json.
+    if (!gets_.empty() && gets_.front().first == folder) get_.stop();
+    std::erase_if(gets_, [&](const auto& g) { return g.first == folder; });
+    std::erase(listed_, folder);
+    media_.stop();
+    choice_ = {game.path, id};
+    if (media_stop_ == MediaState::Offline) media_stop_ = MediaState::Off;
+}
+
+void Library::fetch_media() {
+    look_up();
+    // The player is waiting for this, so it goes first.
+    if (int code = 0; get_.busy() && get_.ended(code)) {
+        if (code != int(Fetched::Done)) log("iidb: %lld not %s (code %d)", static_cast<long long>(gets_.front().second), gets_.front().second ? "downloaded" : "listed", code);
+        gets_.pop_front(), ++art_changes_;
+    }
+    // Not while another process is writing to the same iidb.json.
+    if (!get_.busy() && !gets_.empty() && !(media_.busy() && gets_.front().first == games_[media_next_].media_dir())) {
+        const fs::path program = media_program();
+        const auto& [folder, id] = gets_.front();
+        if (!(id ? get_.start({program.string(), kMediaGet, folder.string(), std::to_string(id)})
+                 : get_.start({program.string(), kMediaGallery, folder.string()}, kMediaKeyVariable, media_key_)))
+            gets_.pop_front(), ++art_changes_;
+    }
+    const bool iidb = !media_key_.empty() && media_stop_ == MediaState::Off, launchbox = launchbox_on_ && !launchbox_offline_;
+    if (int code = 0; media_.busy()) {
+        if (!media_.ended(code)) return;
+        Game& g = games_[media_next_];
+        const char* who = asking_launchbox_ ? "launchbox" : "iidb";
+        if (choosing(g) && !asking_launchbox_) {
+            choice_ = {}, media_next_ = 0, ++art_changes_, ++changes_;
+            if (code != int(Fetched::Done)) return log("iidb: %s is not another game now (code %d)", g.name.c_str(), code);
+            return know(g), note_arrivals(g), void(g.art = first_art(g));
+        }
+        if (code == int(Fetched::Refused)) return media_stop_ = MediaState::Refused, log("iidb: the key was refused");
+        if (code == int(Fetched::Offline)) {
+            if (asking_launchbox_) launchbox_offline_ = true;
+            else media_stop_ = MediaState::Offline;
+            return log("%s: no answer; again at the next start", who);
+        }
+        if (code != int(Fetched::Done)) log("%s: nothing for %s (code %d)", who, g.name.c_str(), code);
+        if (asking_launchbox_) g.launchbox = true;
+        else know(g), g.media = true;
+        note_arrivals(g);
+        if (fs::path art = first_art(g); art != g.art) g.art = std::move(art), ++art_changes_;
+        ++changes_;
+        return;
+    }
+    if (!choice_.first.empty()) {
+        const auto it = std::find_if(games_.begin(), games_.end(), [&](const Game& g) { return g.path == choice_.first; });
+        if (it == games_.end()) return void(choice_ = {});
+        media_next_ = size_t(it - games_.begin()), asking_launchbox_ = false;
+        if (!media_.start({media_program().string(), "iidb", it->system->iidb, it->path.string(), it->named, it->media_dir().string(), std::to_string(choice_.second)},
+                          kMediaKeyVariable, media_key_))
+            choice_ = {}, media_next_ = 0, ++art_changes_;
+        return;
+    }
+    // iiDB goes before LaunchBox for each game, and both finish before moving on to the next.
+    auto wants_iidb = [&](const Game& g) { return iidb && !g.media && *g.system->iidb; };
+    auto wants_launchbox = [&](const Game& g) { return launchbox && !g.launchbox && *g.system->launchbox && !wants_iidb(g); };
+    while (media_next_ < games_.size() && !wants_iidb(games_[media_next_]) && !wants_launchbox(games_[media_next_])) ++media_next_;
+    if (media_next_ >= games_.size()) return;
+    const Game& g = games_[media_next_];
+    asking_launchbox_ = !wants_iidb(g);
+    const std::vector<std::string> args = {media_program().string(), asking_launchbox_ ? "launchbox" : "iidb", asking_launchbox_ ? g.system->launchbox : g.system->iidb,
+                                           g.path.string(), asking_launchbox_ ? g.name : g.named, g.media_dir().string()};
+    if (!(asking_launchbox_ ? media_.start(args) : media_.start(args, kMediaKeyVariable, media_key_))) ++media_next_;
+}
+
+const Game* Library::fetching() const { return media_.busy() && media_next_ < games_.size() ? &games_[media_next_] : nullptr; }
+
+MediaState Library::launchbox() const {
+    MediaState s;
+    for (const Game& g : games_)
+        if (*g.system->launchbox) ++s.total, s.have += g.launchbox;
+    if (!launchbox_on_) s.kind = MediaState::Off;
+    else if (launchbox_offline_) s.kind = MediaState::Offline;
+    else if (media_.busy() && asking_launchbox_ && media_next_ < games_.size()) s.kind = MediaState::Working, s.now = games_[media_next_].name;
+    else s.kind = s.have < s.total ? MediaState::Working : MediaState::Done;
+    return s;
+}
+
+void Library::fake_media(double seconds) {
+    fake_from_ = SDL_GetTicksNS(), fake_until_ = fake_from_ + uint64_t(seconds * 1e9);
+}
+
+MediaState Library::media() const {
+    MediaState s;
+    for (const Game& g : games_)
+        if (*g.system->iidb) ++s.total, s.have += g.media;
+    if (const uint64_t now = SDL_GetTicksNS(); now < fake_until_ && !games_.empty()) {
+        const double k = double(now - fake_from_) / double(fake_until_ - fake_from_);
+        s.total = std::max(s.total, int(std::min<size_t>(games_.size(), 24))), s.have = int(k * s.total);
+        s.kind = MediaState::Working, s.now = games_[size_t(s.have) % games_.size()].name;
+        return s;
+    }
+    if (media_key_.empty()) s.kind = MediaState::Off;
+    else if (media_stop_ != MediaState::Off) s.kind = media_stop_;
+    else if (media_.busy() && !asking_launchbox_ && media_next_ < games_.size()) s.kind = MediaState::Working, s.now = games_[media_next_].name;
+    else s.kind = s.have < s.total ? MediaState::Working : MediaState::Done;
+    return s;
+}
+
+void Library::pause() {
+    covers_.stop();
+    media_.stop();
+    get_.stop();  // Interrupted downloads are started again later.
+    find_.stop(), box_.stop();
+}
+
+// Scores a frame by its number of colors, as long as none of them fills the screen. Title screens
+// score high, logos on black score low.
+static double detail(const Frame& f) {
+    std::unordered_map<uint32_t, int> colors;
+    int edges = 0, total = 0, dark = 0;
+    for (int y = 0; y + 1 < f.height; y += 2)
+        for (int x = 0; x + 1 < f.width; x += 2, ++total) {
+            uint32_t c = f.pixels[y * f.stride + x];
+            ++colors[c];
+            edges += c != f.pixels[y * f.stride + x + 1];
+            dark += std::max({c & 255, c >> 8 & 255, c >> 16 & 255}) < 48;
+        }
+    int most = 0;
+    for (auto& [color, n] : colors) most = std::max(most, n);
+    double all = std::max(1, total);
+    return std::sqrt(double(std::min<size_t>(colors.size(), 120))) * std::min(edges / all, 0.4) * (1 - most / all) * (1 - 0.7 * dark / all);
+}
+
+Image copy(const Frame& f) {
+    if (!f.pixels) return {};
+    Image out(f.width, f.height);
+    for (int y = 0; y < f.height; ++y) std::copy_n(f.pixels + y * f.stride, f.width, &out.at(0, y));
+    if (f.bgra)
+        for (uint32_t& c : out.px) c = (c & 0xff00ff00u) | (c >> 16 & 0xff) | (c & 0xff) << 16;
+    return out;
+}
+
+bool make_cover(const Launch& launch, const fs::path& out) {
+    struct Silence : AudioSink {
+        void play(const int16_t*, size_t) override {}
+    } silence;
+    std::string error;
+    Launch alone = launch;
+    alone.save.clear();  // Don't touch the player's saves.
+    auto session = open_libretro(alone, error);
+    if (!session) {
+        log("%s: %s", launch.game.string().c_str(), error.c_str());
+        return false;
+    }
+    Image best;
+    double score = 0;
+    for (int i = 0; i < 60 * 40; ++i) {
+        session->step({}, silence);
+        if (i < 90 || i % 20) continue;
+        Frame f = session->frame();
+        double d = f.pixels ? detail(f) : 0;
+        if (d <= score * 1.05) continue;
+        score = d;
+        best = copy(f);
+    }
+    return !best.empty() && save_png(out.string(), best);
+}
+
+}  // namespace catui

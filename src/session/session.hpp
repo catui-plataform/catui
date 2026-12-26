@@ -1,0 +1,157 @@
+// A running game. Screens only use this interface: an image, input and what the session supports.
+// Libretro cores run inside the app. Seamless runs external programs (PC games, Proton, emulators)
+// off-screen and shows their window.
+#pragma once
+#include <array>
+#include <atomic>
+#include <bitset>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace catui {
+
+enum class Pad : uint8_t { B, Y, Select, Start, Up, Down, Left, Right, A, X, L, R, L2, R2, L3, R3, Count };
+struct PadState {
+    uint16_t buttons = 0;
+    // left x, left y, right x, right y (positive is right and down)
+    std::array<int16_t, 4> sticks{};
+    // left, right (0..32767). L2 and R2 are also set as buttons when pressed past a third.
+    std::array<int16_t, 2> triggers{};
+    bool held(Pad p) const { return buttons >> int(p) & 1; }
+    void set(Pad p, bool on) { buttons = uint16_t(on ? buttons | 1 << int(p) : buttons & ~(1 << int(p))); }
+};
+// Maximum number of players, player 1 first (Input::players).
+inline constexpr int kPlayers = 4;
+using Players = std::array<PadState, kPlayers>;
+
+// Frame that is already on the GPU (dmabuf on Linux, Direct3D 11 texture on Windows). The session
+// owns the descriptors and keeps them open while the frame is in use.
+struct GpuImage {
+    int planes = 0;
+    int fd[4] = {-1, -1, -1, -1};
+    uint32_t offset[4] = {}, stride[4] = {};
+    uint32_t fourcc = 0;  // DRM_FORMAT_*
+    uint64_t modifier = 0;
+    uint64_t id = 0;  // Identifies the buffer, so the presenter can reuse its import.
+    std::shared_ptr<void> device, texture;  // Windows only: ID3D11Device and ID3D11Texture2D.
+};
+// Set by the presenter if the GPU supports importing them.
+inline std::atomic<bool> gpu_images{false};
+
+struct Frame {
+    // 0xAABBGGRR, or 0xAARRGGBB if `bgra` is set. stride is in pixels.
+    const uint32_t* pixels = nullptr;
+    const GpuImage* gpu = nullptr;
+    int width = 0, height = 0, stride = 0;
+    bool bgra = false;
+    float aspect = 0;  // Display aspect ratio, 0 for square pixels.
+    uint64_t serial = 0;
+    double at = 0;  // Time of the frame in seconds (steady clock), or 0 if unknown.
+    bool seen() const { return (pixels || gpu) && width > 0 && height > 0; }
+};
+
+class AudioSink {
+public:
+    virtual ~AudioSink() = default;
+    virtual void play(const int16_t* stereo, size_t frames) = 0;
+};
+
+struct Desktop {
+    std::bitset<512> keys;  // SDL_Scancode
+    float x = -1, y = -1;  // Relative to the image, from 0 to 1. Negative when outside.
+    uint8_t buttons = 0;  // 1 left, 2 middle, 4 right
+    int wheel = 0;  // Notches since the last frame, positive is away from the user.
+};
+
+// Option declared by the core or emulator itself, so we don't need a list for each one.
+struct GameOption {
+    std::string key, group, label, info;  // group: key in `groups`, may be empty.
+    std::vector<std::pair<std::string, std::string>> values;
+    std::string value, fallback;
+    bool shown = true;
+};
+struct GameOptions {
+    std::vector<std::pair<std::string, std::string>> groups;
+    std::vector<GameOption> all;
+};
+
+bool says_yes(const std::string& value);
+bool is_switch(const GameOption& o);  // True if the values are a yes and a no. Shown as a toggle.
+// Options grouped in the order given by the core. Ungrouped options go first (empty name), those
+// with an undeclared group last ("?").
+std::vector<std::pair<std::string, std::vector<const GameOption*>>> by_group(const GameOptions& options);
+// Loads the core without a game to read its options. Run this in a separate process (catui
+// core-options), the core may crash.
+GameOptions declared_options(const std::filesystem::path& core);
+
+struct Launch {
+    std::filesystem::path game, core, save, state;
+    std::map<std::string, std::string> options;
+    // External program (Seamless). Empty for libretro cores.
+    std::filesystem::path program, workdir;
+    std::vector<std::string> args;
+    std::vector<std::pair<std::string, std::string>> env;
+    bool wine = false;  // Proton needs special handling for inherited descriptors and mouse input.
+    // Number of virtual controllers (session/guard/sdl_pads.hpp) and the SDL version of the
+    // program, 2 or 3. With 0 pads it reads the real controllers.
+    int pads = 0, sdl = 0;
+    double wait = 90;
+    double refresh = 60;  // Refresh rate of the monitor, used to limit Proton games.
+    bool seamless() const { return !program.empty(); }
+};
+
+class Session {
+public:
+    virtual ~Session() = default;
+    std::shared_ptr<void> holds;  // Released when the session closes, like the lock of an emulator.
+    virtual double fps() const = 0;  // 0 if the program runs at its own pace.
+    virtual double sample_rate() const = 0;  // 0 if the program plays its own audio.
+    virtual void step(const Players& pads, AudioSink& audio) = 0;
+    virtual Frame frame() const = 0;
+    virtual bool running() const = 0;
+
+    // PIDs of the game, for the performance stats. Can be called from another thread, even after
+    // the session is closed.
+    virtual std::function<std::vector<int>()> processes() const = 0;
+    // Frame times since the last call, for programs that run at their own pace.
+    virtual void take_pictures(std::vector<float>& since) { since.clear(); }
+
+    virtual bool can_save_state() const { return false; }
+    virtual bool save_state(const std::filesystem::path&) { return false; }
+    virtual bool load_state(const std::filesystem::path&) { return false; }
+    virtual void reset() {}
+    // Used by netplay: full state, core name and version, a hash of the memory to detect desyncs,
+    // and the number of players.
+    virtual std::vector<uint8_t> whole() { return {}; }
+    virtual bool whole(const std::vector<uint8_t>&) { return false; }
+    virtual std::string kind() const { return ""; }
+    virtual uint64_t mark() { return 0; }
+    virtual void seats(int) {}
+    virtual void flush() {}
+    virtual void pause(bool) {}  // Called when the dock opens. External programs are suspended.
+    virtual void desktop(const Desktop&) {}
+    virtual bool pointer() const { return true; }
+    // The window is rendered for the full screen, so only show it at that size (Fit::Whole).
+    virtual bool fills() const { return false; }
+    virtual Frame grab() { return frame(); }  // Image as pixels, even if it lives on the GPU. Slow.
+    virtual const GameOptions* options() const { return nullptr; }
+    virtual void set_option(const std::string&, const std::string&) {}
+    // Renders one more frame without advancing the game, to preview a changed option. Same as
+    // grab() if not supported.
+    virtual Frame preview() { return grab(); }
+};
+
+// Returns nullptr and sets `error` on failure.
+std::unique_ptr<Session> open_libretro(const Launch& launch, std::string& error);
+// Blocks until the first frame, or until `abandoned` is set.
+std::unique_ptr<Session> open_seamless(const Launch& launch, std::string& error, const std::atomic<bool>& abandoned);
+// Entry point of `catui seamless-host`, the supervisor of an external program.
+int seamless_host(int argc, char** argv);
+
+}  // namespace catui

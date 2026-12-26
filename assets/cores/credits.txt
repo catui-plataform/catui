@@ -1,0 +1,20 @@
+Emulator icons, resized for CATui. Each icon belongs to its own project.
+
+cemu.png  Cemu  https://github.com/cemu-project/Cemu
+citra.png  Citra  https://github.com/citra-emu/citra
+dolphin.png  Dolphin  https://github.com/libretro/dolphin
+eden.png  Eden  https://git.eden-emu.dev/eden-emu/eden
+eglantine.png  Eglantine  https://github.com/Djihads80/Eglantine
+flycast.png  Flycast  https://github.com/flyinghead/flycast
+genesis_plus_gx.png  Genesis Plus GX  https://github.com/ekeeke/Genesis-Plus-GX
+lichii.png  Lichii  https://github.com/zortos293/Lichii
+melonds.png  melonDS  https://github.com/libretro/melonDS
+mesen.png  Mesen  https://github.com/SourMesen/Mesen2
+mgba.png  mGBA  https://github.com/mgba-emu/mgba
+mupen64plus_next.png  Mupen64Plus-Next  https://github.com/libretro/mupen64plus-libretro-nx
+pcsx2.png  PCSX2  https://github.com/PCSX2/pcsx2
+ppsspp.png  PPSSPP  https://github.com/hrydgard/ppsspp
+rpcs3.png  RPCS3  https://github.com/RPCS3/rpcs3
+shadps4.png  shadPS4  https://github.com/shadps4-emu/shadPS4
+snes9x.png  Snes9x  https://github.com/snes9xgit/snes9x
+swanstation.png  SwanStation  https://github.com/libretro/swanstation

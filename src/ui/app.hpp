@@ -1,0 +1,469 @@
+#pragma once
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string_view>
+#include <string>
+#include <vector>
+
+#include "audio/mixer.hpp"
+#include "core/discord.hpp"
+#include "core/party.hpp"
+#include "core/account.hpp"
+#include "core/party_link.hpp"
+#include "session/netplay.hpp"
+#include "core/profiles.hpp"
+#include "core/sensors.hpp"
+#include "gfx/canvas.hpp"
+#include "gfx/cursor.hpp"
+#include "gfx/present.hpp"
+#include "input/input.hpp"
+#include "library/animated.hpp"
+#include "library/art.hpp"
+#include "library/library.hpp"
+#include "library/mods.hpp"
+#include "library/proton.hpp"
+#include "library/emulators.hpp"
+#include "library/store.hpp"
+#include "library/updates.hpp"
+#include "ui/debug.hpp"
+#include "ui/spots.hpp"
+#include "ui/dock.hpp"
+#include "ui/notices.hpp"
+#include "ui/player_bubble.hpp"
+#include "ui/player_page.hpp"
+#include "ui/pretend.hpp"
+#include "ui/prompts.hpp"
+#include "ui/stats.hpp"
+
+namespace catui {
+
+struct Theme {
+    Color back, pattern, panel, panel_light, edge, text, dim, shadow;
+};
+const Theme& dark_theme();
+const Theme& light_theme();
+// Panel color, stored by id in the profile. The accent color and corner radius are part of Look.
+struct Tint {
+    const char *id, *pt, *en;
+    Color hue;
+};
+const std::vector<Tint>& tints();
+const Tint& tint_of(std::string_view id);
+const Theme& theme_colors(bool dark, std::string_view tint);
+struct FocusColors {
+    const char *pt, *en;
+    Color from, to;
+};
+const std::vector<FocusColors>& focus_colors();
+struct Corners {
+    const char *pt, *en;
+    float roundness;
+};
+const std::vector<Corners>& corners();
+// Add new languages here. pt and en are used when our font can't display the native name.
+struct LanguageChoice {
+    const char* code;
+    const char *name, *pt, *en;
+    bool portuguese, soon;
+};
+const std::vector<LanguageChoice>& languages();
+
+namespace brand {
+constexpr Color orange = rgb(0xffb320), green = rgb(0x86d11f), leaf = rgb(0x4f9e12),
+                cream = rgb(0xfffaf0), ink = rgb(0x2b1608), black = rgb(0x000000);
+}
+
+// Visual settings. Screens should always read these values instead of hardcoding them.
+struct Look {
+    Color accent = rgb(0x4fd46a), accent_to = rgb(0xffe352);
+    float speed = 0.22f;
+    float roundness = 1;  // 0 is square, 2 is twice as round.
+    float panel_radius = 10, tile_radius = 8, key_radius = 5;
+    float prompt_size = 1.25f;
+    float glass = 0.74f, front_glass = 0.8f, shadow = 1;
+    // Panel material: 0 solid, 1 frosted, 2 liquid (GlassLook). glass_blur is in canvas pixels.
+    float material = 0, clear_glass = 0.5f, glass_blur = 5, refraction = 1, sheen = 1;
+    float halo = 1, room = 1, melt = 1;
+    float zoom = 0.11f, floating = 3;
+    float drift = 2.5f;
+    float opening = 1, bounce = 2.4f;
+    float bubble_time = 1.6f;
+    float alert_time = 2.5f;
+    float notice_time = 4;
+    float dock_size = 30, dock_zoom = 1.3f, dock_lift = 12;
+    float dock_radius = 22;
+    float game_radius = 12;
+    int version = 0;  // Incremented on every change, so cached drawings are updated.
+    bool still = false;
+
+    int round(float radius) const { return int(radius * roundness + 0.5f); }
+    int panel() const { return round(panel_radius); }
+    int tile() const { return round(tile_radius); }
+    int dock() const { return round(dock_radius); }
+    int dock_icon(int size) const { return round(float(size) * 0.36f); }
+    int key() const { return round(key_radius); }
+    int game() const { return round(game_radius); }
+    // Low end interface: no animations or effects, solid panels. Never saved.
+    Look lighter() const;
+    Look calmer() const;  // Reduced motion: no animations, but keeps the glass and lights.
+};
+enum class LookTab { Focus, Home, Panel, Button, Dock, Alert, Notice, General, Profile, Count };
+const char* name_of(LookTab tab);
+struct LookSetting {
+    LookTab tab;
+    const char *id, *pt, *en;
+    float Look::*value;
+    float least, most;
+};
+const std::vector<LookSetting>& look_settings();
+// Regular games use the first two modes, external programs the last two (`ways_of`).
+struct FitName {
+    Fit fit;
+    const char *id, *pt, *en;
+};
+const std::vector<FitName>& fit_names();
+std::vector<FitName> ways_of(bool own_program);
+struct GameView {
+    Fit fit = Fit::Adjust;
+    int size = kFitSizes.fallback;
+};
+
+// Wallpaper that replaces the cat pattern (ui/wallpaper): image, GIF or video. veil is the opacity
+// of the theme color on top of it, to keep panels readable.
+struct Wallpaper {
+    fs::path file;
+    Motion motion;
+    int veil = 30;
+    // Files the player added, newest first. Removing one doesn't delete the file.
+    std::vector<fs::path> mine;
+    static constexpr int kVeilStep = 10, kVeilMost = 80;
+};
+
+enum class InGame { News, Always, Never, Count };
+
+struct Settings {
+    int refuses = 0;
+    bool inside = false;  // False until a profile is selected. The default look is used until then.
+    std::string tint = "graphite";
+    bool dark = true, fullscreen = false, portuguese = false;
+    bool screen_keyboard = true;
+    bool adaptive_text = false;
+    bool low_end = false;
+    // text_color: 0 theme, 1 white, 2 black.
+    int text_color = 0, colorblind = 0;  // 0 off, 1 protanopia, 2 deuteranopia, 3 tritanopia
+    bool reduce_motion = false, strong_focus = false;
+    // bubble_stay: 0 default, then 1, 2, 3 or 5 seconds, 5 always. bubble_wait: 0 short, 1 normal,
+    // 2 long.
+    bool bubble_on = true;
+    float bubble_opacity = 1;
+    int bubble_stay = 0, bubble_wait = 1;
+    Wallpaper wallpaper;
+    float volume = 0.8f;
+    float music_volume = 1, interface_volume = 1, games_volume = 1;
+    Look look;
+    // Look in the code plus assets/look.json, which is edited with the debug panel (F8).
+    Look defaults;
+    Look shipped;
+    // config.json as this window last saw it. Only changed values are written, since another window
+    // may have changed the rest.
+    mutable Json computer;
+    std::string player;
+    std::string prompts = kDefaultPrompts;
+    std::string sounds;
+    Status status = Status::Free;
+    InGame in_game = InGame::News;
+    int notice_corner = 0;
+    // Options changed by the player for each core or emulator. Default values are not stored.
+    std::map<std::string, std::map<std::string, std::string>> core_options;
+    std::string option(const std::string& core, const GameOption& o) const;
+    void choose_option(const std::string& core, const GameOption& o, const std::string& value);
+    // Settings of a single game. They override those of its core or emulator.
+    struct GameOwn {
+        bool viewed = false;
+        GameView view;
+        bool hide_mouse = false;
+        FrameGenLook lossless;
+        GameFilter filter;
+        std::map<std::string, std::string> options;  // Only the ones that differ from core_options.
+        bool empty() const { return !viewed && !hide_mouse && filter.id.empty() && lossless == FrameGenLook{} && options.empty(); }
+    };
+    std::map<std::string, GameOwn> games_own;
+    GameView view(const Game& g) const;
+    void set_view(const Game& g, std::optional<GameView> view);
+    bool hides_mouse(const Game& g) const;
+    GameFilter filter(const Game& g) const;
+    void set_filter(const Game& g, const GameFilter& filter);
+    FrameGenLook lossless(const Game& g) const;
+    void set_lossless(const Game& g, const FrameGenLook& look);
+    void set_hide_mouse(const Game& g, bool hide);
+    std::string option(const Game& g, const std::string& runner, const GameOption& o) const;
+    void choose_option(const Game& g, const std::string& runner, const GameOption& o, const std::string& value);
+    std::map<std::string, std::string> options(const Game& g, const std::string& runner) const;
+    // Core or emulator selected for a game file, if there is more than one (Library::runners).
+    std::map<std::string, std::string> game_cores;
+    // pad_order is per computer. mappings only has the ones that differ from Mapping::standard.
+    std::vector<std::string> pad_order;
+    bool nintendo_face = false;
+    std::map<std::string, Mapping> mappings;
+    const Mapping& mapping(const std::string& runner) const;
+    void controls(Input& input) const;
+    struct GamePanel {
+        bool left = false, blur = true;
+        float opacity = 1;
+    } game_panel;
+    Stats stats;
+    std::vector<fs::path> game_folders;  // Games folders shared by all cores.
+    std::vector<Core> cores;
+    std::vector<fs::path> pc_games;
+    std::string proton;
+    std::string iidb_key;
+    bool launchbox = false;
+    bool updates = true;
+    fs::path lossless_file;
+    bool discord = true;
+    void load();  // On the first start, also looks for games in common folders.
+    void wear(bool in);  // Applies the look and wallpaper of the profile, or the defaults.
+    void save() const;  // The look only stores what differs from the defaults.
+    void save_defaults();
+};
+
+const Theme& theme_of(const Profile& p);
+
+inline constexpr const char* kVersion = CATUI_VERSION;
+inline constexpr int kBuild = 1;  // Increase it for every release.
+
+class App;
+
+class Screen {
+public:
+    virtual ~Screen() = default;
+    virtual const char* name() const = 0;  // Name used by the API, like "home" or "play".
+    virtual bool pointer() const { return true; }
+    // False if Act::Back does nothing. The right mouse button then opens the dock (Spots).
+    virtual bool goes_back() const { return true; }
+    virtual bool backdrop() const { return false; }
+    virtual int lines() const { return 360; }  // Approximate canvas height.
+    virtual bool player() const { return false; }
+    virtual bool views() const { return false; }
+    // No profile is active yet, so use the default look.
+    virtual bool outside() const { return false; }
+    virtual bool typing() const { return false; }
+    // A menu or popup is open, so the player page can't be opened.
+    virtual bool busy() const { return false; }
+    virtual const char* music() const { return ""; }
+    virtual void act(App&, Act) {}
+    virtual void update(App&, double) {}
+    virtual void draw(App&, Canvas&) = 0;
+    virtual void draw_over(App&, Canvas&) {}
+    virtual void reload(App&) {}
+    // The system is suspending the app and may kill it (Android). Save everything here.
+    virtual void rest() {}
+    virtual const Frame* game() const { return nullptr; }
+    virtual Rect game_place() const { return {}; }
+    virtual GameFilter game_filter(const App&) const { return {}; }
+    virtual FrameGenLook frame_gen(const App&) const { return {}; }
+    // Position of a game on this screen in canvas pixels, for the closing animation. radius is -1
+    // for the default corners of a tile.
+    virtual Rect landing(int& radius) const { return radius = -1, Rect{}; }
+    virtual const Game* open_game() const { return nullptr; }
+    virtual void game_menu(App&, std::vector<Menu::Item>&) {}
+    virtual const GameOptions* game_options() const { return nullptr; }
+    virtual bool own_program() const { return false; }
+    virtual void set_game_option(App&, const std::string&, const std::string&) {}
+};
+
+class App {
+public:
+    App(bool visible);
+    void show(std::unique_ptr<Screen> next) { next_ = std::move(next); }
+    // Only one game can be open. It stays paused while another screen is visible.
+    Screen* open_game();
+    void leave_game(std::unique_ptr<Screen> next);
+    void open_settings(std::string_view part, std::string_view option);
+    void back_to_game();
+    void drop_kept_game();
+    void rest();
+    // Animates a closed game back to its position on the next screen (`landing()`).
+    void close_game_juice(Image around, Image game, Rect at, int radius);
+    // Shows the next screen behind an image that fades out. front draws that image on a canvas with
+    // the given number of lines.
+    void uncover(int lines, std::function<void(Canvas&)> front);
+    // Short reply to something the player did. For anything else use `notices`.
+    void alert(std::string text);
+    void rescan();
+    void use_profile(const std::string& id);
+    // A profile can only be active in one window, or they would overwrite each other's changes.
+    bool plays_elsewhere(const std::string& id) const;
+    void wear_mods();
+    // Closes the paused game first, so it doesn't write any files afterwards.
+    void remove_profile();
+
+    void tick(double dt);
+    void draw(int window_w, int window_h);
+    Screen& screen() { return *screen_; }
+    bool on(const std::string& name) const { return screen_ && screen_->name() == name; }
+
+    const Theme& theme() const;
+    Profiles profiles;
+    Settings settings;
+    // settings.look with the accessibility options applied. Recalculated every frame, so don't
+    // change it directly.
+    Look look;
+    void wear_look();
+    Mouse mouse() const;
+    bool leads_mouse() const { return !on("play") || dock.is_open() || player_page.is_open(); }
+    Pointer pointer() const { return leads_mouse() && spots.hand() ? Pointer::Hand : Pointer::Arrow; }
+    Spots spots;
+    Library library;
+    ArtBook art;
+    Animations animations;
+    std::vector<ProtonPackage> protons;
+    ProtonStore proton_store;
+    Store store;
+    Updates updates;
+    Mods mods;
+    Placing placing;
+    Mixer mixer;
+    Input input;
+    Canvas canvas;
+    Sheet guide;
+    Sheet guide_run;
+    Prompts prompts;
+    Dock dock;
+    Notices notices;
+    Party party;
+    Pretend pretend;
+    FriendsLink friends;
+    Account account;
+    const std::string& my_key() const { return account.token; }
+    const std::string guest;  // Guest name used in parties while CATui is open.
+    void sign_in(const AccountLink::Answer& a);
+    void sign_out();  // Used when deleting a profile. The account itself is not deleted.
+    void lose_account();  // The account no longer exists, so the player becomes a guest.
+    PartyLink party_link;
+    void enter_party(const std::string& code = "");
+    void leave_party();
+    void invite(const Friend& who);
+    bool called(const Friend& who) const;
+    void say(const std::string& text, const Friend* to = nullptr);
+    const Image* picture_of(const Friend& f);
+    const Friend* person(const std::string& key) const;
+    void set_party(const PartySetup& setup);
+    bool leads() const { return in_party() && party.leader.empty(); }
+    bool in_party() const { return party_link.on() || pretend.party() || !party.friends().empty(); }
+    bool party_open() const { return party_link.state() == PartyLink::State::On || pretend.party(); }
+    std::string party_code() const { return pretend.party() ? "F8TEST" : party_link.code(); }
+    void came(const Friend& who);
+    // Current netplay session of the party. Set from the loading screen until the player leaves.
+    // The leader starts it and the others join automatically, unless they are in another game.
+    std::unique_ptr<Netplay> net;
+    void play_party();
+    void say_net(const std::string& line);
+    void join_run();
+    void close_games();
+    void end_net();
+    const Netplay::Start* party_run() const { return running_ ? &*running_ : nullptr; }
+    // Round trip time in ms. Empty if connected through the server.
+    std::optional<int> way_to(const std::string& id) const;
+    void chose(const Friend& who, const PartySetup& setup);
+    void heard(const Friend& from, const std::string& text, bool mine, const std::string& with = "");
+    PlayerBubble player_bubble;
+    PlayerPage player_page;
+    // Simulates a party event for the debug panel and the `party` command. Returns false if it's
+    // unknown.
+    bool fake_party(std::string_view what);
+    Sensors sensors;
+    Discord discord;
+    // Fixed values when there is no window, so screenshots are always the same.
+    Reading reading(const Sensors::Processes& game = nullptr);
+    double time = 0;
+    double refresh = 60;
+    int window_w = 0, window_h = 0;
+    fs::path lossless_dll;
+    FrameGenState frame_gen;
+    std::string gpu;
+    bool quit = false;
+    bool visible;
+    bool fake_widgets = false;
+    bool fake_saves = false;
+
+private:
+    std::unique_ptr<Screen> screen_, next_, kept_;
+    bool keep_ = false;
+    std::string alert_;
+    struct Closing {
+        Image around, game;
+        Rect at;
+        int radius = 0;
+        double from = -1;
+    } closing_;
+    void draw_closing();
+    struct Cover {
+        int lines = 0;
+        std::function<void(Canvas&)> front;
+        Image small;
+        std::shared_ptr<const Image> fine;  // Upscaled without filtering, to keep the pixels square.
+        float time = 0;
+    } cover_;
+    void draw_cover();
+    bool opens_player();
+    void together();
+    void meet(bool coming);
+    void hear_net();
+    void tell_net();
+    std::optional<Netplay::Start> running_;
+    std::map<std::string, int> ways_;
+    std::string inviting_;  // Friend to invite once the party is open.
+    std::map<std::string, Image> pictures_;
+    std::string my_picture_, my_mark_, my_picture_of_;
+    std::map<std::string, double> called_;
+    Hold playing_;
+    std::string account_of_;
+    AccountLink goodbye_;
+    void wear_card(const Friend& card, int banner, const std::string& pixels);
+    std::string coming_picture_;  // Hash of a picture being downloaded from the account.
+    double coming_since_ = 0;
+    double look_next_ = 20;  // Delay the first check a bit, then check every 12 hours.
+    double friends_next_ = 0;
+    void with_friends(const Friend& me);
+    void presence();
+    const Game* presence_game_ = nullptr;
+    int64_t presence_since_ = 0;
+    unsigned presence_changes_ = 0;
+    bool presence_on_ = false;
+    int64_t started_ = 0;
+    double alert_from_ = 0, alert_until_ = 0;
+    float alert_floor_ = -1;
+    Debug debug_;
+    float scale_ = 1;
+};
+
+std::unique_ptr<Screen> make_boot(App& app);
+std::unique_ptr<Screen> make_home(App& app, const fs::path& focus = {});
+std::unique_ptr<Screen> make_library(App& app, const fs::path& focus = {});
+// part and option are the English names of the section and option to open. Pass nothing for the
+// first section.
+std::unique_ptr<Screen> make_settings(App& app, std::string_view part = {}, std::string_view option = {});
+std::unique_ptr<Screen> make_saves(App& app);
+std::unique_ptr<Screen> make_store(App& app);
+std::unique_ptr<Screen> make_profile_page(App& app);
+// from is the Screen::name the game was opened from.
+std::unique_ptr<Screen> make_back(App& app, const std::string& from, const fs::path& game);
+std::unique_ptr<Screen> make_profiles(App& app, bool behind = false);
+// first: first start of CATui. Otherwise only shows the steps for a new profile.
+std::unique_ptr<Screen> make_welcome(App& app, bool first);
+// Passed to the loading screen for the opening animation.
+struct Handoff {
+    Image icon;
+    Rect at;
+    int radius = 0;
+    Canvas::Kept under;
+    std::shared_ptr<const Image> fine;
+    Crop crop;
+};
+// Returns to the previous screen and shows an alert if the game can't start.
+std::unique_ptr<Screen> make_loading(App& app, const Game& game, Handoff from = {});
+
+}  // namespace catui

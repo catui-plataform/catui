@@ -1,0 +1,7 @@
+Interface sounds were made for CATui, except for the following.
+
+flash.wav
+    Based on "camera-shutter.wav" from KDE's Oxygen sounds, by caseymoura
+    https://freesound.org/people/caseymoura/sounds/445482
+    License: CC BY 3.0, https://creativecommons.org/licenses/by/3.0/
+    Changes: trimmed by KDE; softened and mixed with a synthesized tone for CATui.

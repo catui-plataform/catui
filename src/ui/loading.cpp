@@ -1,0 +1,150 @@
+// Loading screen, based on game_load.gd. The image of the game turns into its logo, which fills up
+// as it loads. The game is opened in another thread, to keep the animation running. `Play` then
+// takes over the loading card until the game shows its first frame.
+#include <cmath>
+#include <atomic>
+#include <mutex>
+#include <thread>
+
+#include "core/platform.hpp"
+#include "library/proton.hpp"
+#include "library/emulators.hpp"
+#include "library/saves.hpp"
+#include "ui/tiles.hpp"
+
+namespace catui {
+namespace {
+
+constexpr double kHand = 0.45;  // Minimum time before switching to Play, to let the image fade out.
+
+// Shared with the thread. If the user cancels, the thread closes the session itself.
+struct Job {
+    std::mutex lock;
+    bool done = false;
+    // Also checked by external programs while waiting for their first frame.
+    std::atomic<bool> abandoned = false;
+    std::unique_ptr<Session> session;
+    std::string error;
+};
+
+class Loading final : public Screen {
+public:
+    const char* name() const override { return "loading"; }
+    bool busy() const override { return true; }
+    bool pointer() const override { return false; }
+    Loading(App& app, const Game& game, Handoff from)
+        : game_(game), from_(std::move(from)), card_(app, game, !from_.icon.empty()), back_to_(app.on("library") ? "library" : "home"), job_(std::make_shared<Job>()) {
+        app.drop_kept_game();
+        const Emulator* own = game.emulator.empty() ? nullptr : emulator(game.emulator_id);
+        const auto chosen = app.settings.options(game, game.emulator.empty() ? game.core_id : game.emulator_id);
+        Launch launch = game.launch(game.emulator.empty() ? std::map<std::string, std::string>{} : chosen);
+        launch.refresh = app.refresh;
+        if (const FrameGenLook look = app.settings.lossless(game); look.on && look.limit > 0 && !app.lossless_dll.empty()) launch.refresh = look.limit;
+        if (game.emulator.empty()) launch.options = chosen;
+        if (app.net) {  // Netplay uses the host's options and save, so don't touch the player's own.
+            launch.options = app.net->start().options;
+            if (!app.net->hosts()) launch.save.clear();
+        }
+        std::thread([job = job_, launch, own] {
+            std::string error;
+            std::unique_ptr<Session> session;
+            auto emulator = std::make_shared<Hold>();
+            bool free = !own || emulator->take(hold_of(*own));
+            // The previous instance may still be closing.
+            for (int i = 0; !free && i < 40 && !job->abandoned; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100)), free = emulator->take(hold_of(*own));
+            if (!free) error = tr("esse emulador está aberto em outra janela", "that emulator is open in another window");
+            else {
+                if (own) settle_saves(*own);
+                prepare_prefix(launch);
+                session = launch.seamless() ? open_seamless(launch, error, job->abandoned) : open_libretro(launch, error);
+                if (session) session->holds = emulator;
+            }
+            std::lock_guard hold(job->lock);
+            job->done = true;
+            if (job->abandoned) return;  // The session is destroyed here, in this thread.
+            job->session = std::move(session), job->error = std::move(error);
+        }).detach();
+    }
+    ~Loading() override {
+        std::lock_guard hold(job_->lock);
+        job_->abandoned = true;
+    }
+
+    void act(App& app, Act a) override {
+        if (a == Act::Back) {
+            app.mixer.sfx("back");
+            back(app);
+        }
+    }
+
+    void update(App& app, double dt) override {
+        time_ += dt;
+        if (time_ > kCover) from_.under = {};
+        if (!ready_) {
+            std::unique_lock hold(job_->lock);
+            if (job_->done) ready_ = true, session_ = std::move(job_->session), error_ = std::move(job_->error);
+        }
+        if (ready_ && !session_) {
+            log("%s: %s", game_.path.string().c_str(), error_.c_str());
+            app.mixer.sfx("back");
+            app.alert(error_);
+            return back(app);
+        }
+        // Fake progress that slows down over time, so it never reaches the end before the game
+        // appears.
+        status_ = time_ < 0.5 ? tr("iniciando o jogo", "starting the game") : tr("carregando...", "loading...");
+        card_.update(dt, 0.04f + 0.8f * (1 - float(std::exp(-time_ / 1.5))), 10.f);
+        if (ready_ && time_ >= kHand) {
+            if (!gone_) gone_ = true, app.show(make_play(app, game_, std::move(session_), card_, back_to_, time_));
+        } else if (!ready_ && time_ >= kHand) {
+            // Without a window, app time runs faster than the thread.
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+    }
+
+    void draw(App& app, Canvas& c) override {
+        const Theme& t = app.theme();
+        const Canvas::Kept& under = from_.under;
+        if (time_ < kCover && under.image.w == c.w() && under.image.h == c.h()) c.restore(under), c.dim(t.back, std::sin(1.5707963f * float(time_ / kCover)));
+        else c.clear(t.back);
+        card_.draw(app, c, status_, 0);
+        // Timing from MENU_ICON_FADE_* in the Godot version.
+        const float k = std::clamp(float(time_ - 0.08) / 0.28f, 0.f, 1.f), going = k * k * k;
+        if (!from_.icon.empty() && going < 1) {
+            const Rect& r = from_.at;
+            const int w = int(std::lround(float(r.w) * (1 + 0.06f * going))), h = int(std::lround(float(r.h) * (1 + 0.06f * going)));
+            const Rect at{r.cx() - w / 2, r.cy() - h / 2, w, h};
+            const int radius = int(std::lround(float(from_.radius) * (1 + 0.06f * going)));
+            if (from_.fine) c.fine(from_.fine, from_.icon, at, radius, 1, 0, 0, 1 - going, from_.crop);
+            else c.picture(from_.icon, at, radius, 1, 0, 0, 1 - going);
+        }
+    }
+
+private:
+    void back(App& app) {
+        if (gone_) return;
+        gone_ = true, app.end_net();
+        app.show(make_back(app, back_to_, game_.path));
+    }
+
+    static constexpr double kCover = 0.36;  // backdrop_reveal_seconds in the Godot version.
+    Game game_;
+    Handoff from_;
+    LoadCard card_;
+    std::string back_to_;
+    std::shared_ptr<Job> job_;
+    std::unique_ptr<Session> session_;
+    std::string error_, status_;
+    double time_ = 0;
+    bool ready_ = false, gone_ = false;
+};
+
+}  // namespace
+
+std::unique_ptr<Screen> make_back(App& app, const std::string& from, const fs::path& game) {
+    return from == "library" ? make_library(app, game) : make_home(app, game);
+}
+
+std::unique_ptr<Screen> make_loading(App& app, const Game& game, Handoff from) { return std::make_unique<Loading>(app, game, std::move(from)); }
+
+}  // namespace catui
