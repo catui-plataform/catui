@@ -1,0 +1,142 @@
+# Builds CATui for Windows and Linux with platforms/<name>/build.sh, and tests the Linux package on several distributions.
+# Manual runs only create the packages. Version tags (v1.0.0) also sign the Windows one with SignPath, if it's set up
+# (docs/code-signing.md), and create a draft release that has to be published by hand. Actions are pinned to a commit, since the result
+# gets signed.
+name: release
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: the version, one in all of it
+        id: version
+        run: |
+          version="$(sed -n 's/^project(CATui VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
+          case "$GITHUB_REF" in refs/tags/*) [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "the tag $GITHUB_REF_NAME is not v$version"; exit 1; } ;; esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+  windows:
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90  # SignPath approvals can take up to 50 minutes
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash platforms/windows/build.sh
+      - name: the folder, unsigned
+        id: unsigned
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: CATui-windows-unsigned
+          path: dist/CATui-windows
+          if-no-files-found: error
+      - name: signed, once a person approves it at SignPath
+        if: startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb  # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: catui
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: 3000
+          output-artifact-directory: dist/signed
+          parameters: |
+            version: ${{ toJSON(needs.version.outputs.version) }}
+      - name: what the release gives
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          mkdir dist/release
+          if [ -d dist/signed ]; then mv dist/signed "dist/CATui"; name="CATui-$VERSION-windows"
+          else mv dist/CATui-windows "dist/CATui"; name="CATui-$VERSION-windows-unsigned"; fi
+          (cd dist && zip -qr "release/$name.zip" CATui)
+      - if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: release-windows
+          path: dist/release
+          if-no-files-found: error
+  linux:
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container: ubuntu:22.04  # the oldest glibc supported
+    steps:
+      - run: |
+          apt-get -q update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends ca-certificates cmake g++-12 ninja-build pkg-config python3 \
+            zip libasound2-dev libdbus-1-dev libdecor-0-dev libegl-dev libgl-dev libgles-dev libpipewire-0.3-dev libpulse-dev libssl-dev libudev-dev \
+            libwayland-dev libx11-dev libx11-xcb-dev libxcb-composite0-dev libxcb-dri3-dev libxcb1-dev libxcomposite-dev libxcursor-dev libxdamage-dev \
+            libxext-dev libxi-dev libxkbcommon-dev libxrandr-dev libxss-dev libxtst-dev
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash platforms/linux/build.sh --portable
+        env:
+          CC: gcc-12
+          CXX: g++-12
+      - name: what the release gives
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          mkdir dist/release
+          mv dist/CATui-linux dist/CATui
+          cd dist && zip -qry "release/CATui-$VERSION-linux.zip" CATui
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: release-linux
+          path: dist/release
+          if-no-files-found: error
+  linux-test:
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["ubuntu:22.04", "ubuntu:24.04", "debian:12", "debian:13", "fedora:latest", "opensuse/leap:latest", "archlinux:latest"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name release-linux --dir release
+          unzip -q release/*.zip -d package
+      - env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          docker run --rm -v "$PWD:/catui:ro" "$IMAGE" bash -c '
+            bash /catui/platforms/linux/test.sh --setup > /tmp/setup.log 2>&1 || { tail -40 /tmp/setup.log; exit 1; }
+            bash /catui/platforms/linux/test.sh /catui/package/CATui'
+  draft:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [version, windows, linux, linux-test]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          for name in windows linux; do gh run download "$GITHUB_RUN_ID" --name "release-$name" --dir release; done
+          (cd release && sha256sum -- *.zip > SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" release/* --draft --verify-tag --title "CATui $VERSION" \
+            --notes "[Code signing policy](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/code-signing.md) - [Privacy](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/privacy.md)"

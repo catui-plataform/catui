@@ -21,7 +21,7 @@ Only these files are signed:
 - `catui_media.exe`
 - `catui_party.exe`
 
-They are built from the release tag of this repository by [GitHub Actions](../.github/workflows/windows.yml), never on a personal computer. Windows shows SignPath Foundation as the publisher because the certificate belongs to them.
+They are built from the release tag of this repository by [GitHub Actions](../.github/workflows/release.yml), never on a personal computer. Windows shows SignPath Foundation as the publisher because the certificate belongs to them.
 
 The package also includes an unmodified copy of Python from [python.org](https://www.python.org). Emulators and cores from the store belong to their own projects. They are not included in the package or signed by CATui.
 
@@ -50,8 +50,8 @@ For maintainers:
    git tag v1.0.0 && git push origin v1.0.0
    ```
 
-3. GitHub Actions builds the release and requests a signature from SignPath. Approve it there within 50 minutes.
-4. Review the draft release on GitHub and publish it. If SignPath is not configured, the file name includes `unsigned`.
+3. GitHub Actions builds the Windows and Linux packages, tests the Linux one on several distributions and requests a signature for the Windows one from SignPath. Approve it there within 50 minutes.
+4. Review the draft release on GitHub and publish it. If SignPath is not configured, the name of the Windows file includes `unsigned`.
 
 Publishing the release is what offers it to everyone: CATui finds the highest version by itself ([Updates](architecture.md#updates)). Do not rename its files, and mark it as a pre-release if it should not be offered. The repository must be public.
 

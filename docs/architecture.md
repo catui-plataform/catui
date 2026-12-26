@@ -1277,7 +1277,7 @@ Cores, standalone emulators (Seamless) and the tools CATui uses (`category` "too
 
 ### Installing
 
-`Store` works like `ProtonStore`: curl downloads the file, and python3 checks its SHA-256 and puts it in place. Each step is a separate process, so the network never delays a frame.
+`Store` works like `ProtonStore`: `catui_media` downloads the file (curl on Windows, see `download_command`), and python3 checks its SHA-256 and puts it in place. Each step is a separate process, so the network never delays a frame.
 
 | Type | Destination |
 |---|---|
@@ -1323,12 +1323,12 @@ Earlier designs, a column of shelves with a large showcase and a strip describin
 CATui updates itself (`library/updates`, `app.updates`). It reads the releases of `catui-plataform/catui` from the GitHub API (`kReleases`) and takes the highest version, without drafts and pre-releases. It does not ask for the one GitHub calls the latest, because that repository also has the releases of the Godot version (`build-zero(0.4.0)`), which are skipped by their tags. It looks 20 seconds after opening and then every 12 hours, never during a game, unless `Settings::updates` is off. Nothing is downloaded until the player asks for it, on the updates page of the system section.
 
 1. **Look.** The tag of the release is the version (`v1.1.0`). Its package is `CATui-<version>-windows.zip`, or `-windows-unsigned.zip` when there is no signed one, and its SHA-256 is the `digest` GitHub gives.
-2. **Download.** curl brings it, and the same script as the store (`place_package`) checks it and extracts it to `update/new`. `update/ready.json` is written last, so an update that is downloaded but not installed is still offered the next time CATui opens.
+2. **Download.** `download_command` brings it, and the same script as the store (`place_package`) checks it and extracts it to `update/new`. `update/ready.json` is written last, so an update that is downloaded but not installed is still offered the next time CATui opens.
 3. **Restart.** CATui starts the new program from `update/new` with `update-into <folder> <process>` and closes. A running program cannot be overwritten on Windows, so the new one waits for the old one to end, replaces its files and opens it from its usual folder.
 
 The new files are first copied beside the old ones, and then each name is swapped with a rename. If one fails, those already swapped go back, the old version opens and the page says so. Only the names in the package are replaced: anything else in the folder stays.
 
-Only Windows has a package. On Linux and Android, and for a CATui built from source (without `assets` and `python` beside it), the page and the notification still say that there is a new version, and the button opens its page on GitHub.
+Only the Windows package is installed like this. On Linux and Android, and for a CATui built from source (without `assets` and `python` beside it), the page and the notification still say that there is a new version, and the button opens its page on GitHub.
 
 ## Mods
 
@@ -1374,7 +1374,7 @@ Without a window (tests, `shot`), CATui never connects to Discord.
 - **Folders.** The activity sets them in the same environment variables as on Linux. Settings and data are inside the app, and `HOME` is the `CATui` folder in the device's storage, which contains `roms`. The app targets Android 9 (`targetSdkVersion` 28), because later versions do not let apps read a folder as regular files. The assets are one ZIP in the package, extracted once per installation.
 - **Background.** Android may end the app without warning, so the game writes its battery memory as soon as another app comes to the front (`Screen::rest`).
 - **The SNES core is included** (`libsnes9x_libretro.so`), so there is something to play without a connection, and the store shows it as installed. It is always built from the same commit, so everyone in a party runs the same code. A 64-bit PC and a 32-bit projector stay in sync, in both state and memory.
-- **The store** has cores for 32-bit devices (`android/arm32`). Android has no Python and older versions have no curl, so `catui_media` does the download and a small shell script checks the hash and installs the file (`download_command` and `place_package` in `library/store`). On the reference device Mesen only reaches 34 frames per second, so FCEUmm is the NES core. Snes9x is too slow there for games with the SA-1 chip, like Kirby Super Star (about 25 frames per second), and Snes9x 2010 is the alternative (about 54).
+- **The store** has cores for 32-bit devices (`android/arm32`). Android has no Python, so a small shell script checks the hash and installs the file (`download_command` and `place_package` in `library/store`). On the reference device Mesen only reaches 34 frames per second, so FCEUmm is the NES core. Snes9x is too slow there for games with the SA-1 chip, like Kirby Super Star (about 25 frames per second), and Snes9x 2010 is the alternative (about 54).
 - **Performance stats.** Temperatures come from the thermal zones of the kernel. Many devices do not let apps read `/proc/stat`, and then only the usage of the game is shown. The reference device does not report the usage of its GPU.
 - **Slow processors.** The reference device has a Cortex-A53 at 1.3 GHz and a Mali-G31 (720p), and runs the home and SNES games at nearly 60 frames per second. This is thanks to `kPlain` and the three rotating textures (see [Presenter on slow graphics cards](#presenter-on-slow-graphics-cards)), and to compiling for the features every processor with Android 9 has.
 - **Remote controls** work as a keyboard with directions, Ok, back and menu. In a game, back opens the dock and Ok is A. Back also opens the dock on the home and the apps screen, because some devices keep the menu button for themselves.
@@ -1398,7 +1398,7 @@ This runs the script words of `catui window` with separate folders. `adb logcat 
 `platforms/windows/build.sh` uses the same compiler and steps on Linux and Windows, so what is tested on one is what the other builds. The result is a single folder that needs no installation. The differences are:
 
 - **UTF-8.** The manifest (`platforms/windows/utf8.manifest`) makes Windows use UTF-8 for text. Paths are `std::string`, as on Linux, and wide strings are used only for starting programs.
-- **Version.** It comes from `project()` in `CMakeLists.txt`, and `platforms/windows/program.rc.in` adds it to the three programs, because code signing requires them to match. `.github/workflows/windows.yml` builds a release from its tag and has it signed (`docs/code-signing.md`).
+- **Version.** It comes from `project()` in `CMakeLists.txt`, and `platforms/windows/program.rc.in` adds it to the three programs, because code signing requires them to match. `.github/workflows/release.yml` builds a release from its tag and has it signed (`docs/code-signing.md`).
 - **Python** is included (`python/`) for the store's scripts, because Windows does not have it. `Job` uses it in place of `python3`. curl is the system's. In scripts passed to it, write a backslash as `'\\'` and never put one before a double quote: SDL miscounts it on the Windows command line, and Python receives a truncated script.
 - **Log.** `find_terminal` writes to the terminal CATui was opened from. If there is none, it writes to `logs/catui.txt`. A crash records its location there, by module and offset.
 - **`catui_party`** sets its pipes to binary mode. In the Windows text mode the data was altered, and a four-player party lost sync.
