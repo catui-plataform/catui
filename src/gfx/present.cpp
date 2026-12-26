@@ -458,6 +458,7 @@ bool Presenter::init(SDL_Window* window) {
 // them. The oldest one is dropped when a new one comes in, and all of them when they are no longer
 // used.
 uint32_t Presenter::gpu_texture(const Frame& f) {
+    if (f.gpu->gl) return f.gpu->gl;
     auto image = [](const Imported& i) { return static_cast<card::Image>(i.image); };
     for (Imported& i : imported_)
         if (i.id == f.gpu->id && i.texture) return i.used = ++uses_, card::use(image(i)) ? i.texture : 0;

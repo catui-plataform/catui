@@ -1,6 +1,8 @@
 // Loading screen, based on game_load.gd. The image of the game turns into its logo, which fills up
 // as it loads. The game is opened in another thread, to keep the animation running. `Play` then
 // takes over the loading card until the game shows its first frame.
+#include <SDL3/SDL_init.h>
+
 #include <cmath>
 #include <atomic>
 #include <mutex>
@@ -61,7 +63,12 @@ public:
             }
             std::lock_guard hold(job->lock);
             job->done = true;
-            if (job->abandoned) return;  // The session is destroyed here, in this thread.
+            if (job->abandoned) {
+                // Cores may have to be closed in the main thread (session/libretro). Programs can take
+                // a while, so they are closed here.
+                if (session && !launch.seamless()) SDL_RunOnMainThread([](void* s) { delete static_cast<Session*>(s); }, session.release(), false);
+                return;
+            }
             job->session = std::move(session), job->error = std::move(error);
         }).detach();
     }

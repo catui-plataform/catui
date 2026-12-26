@@ -40,6 +40,9 @@ struct GpuImage {
     uint64_t modifier = 0;
     uint64_t id = 0;  // Identifies the buffer, so the presenter can reuse its import.
     std::shared_ptr<void> device, texture;  // Windows only: ID3D11Device and ID3D11Texture2D.
+    // Texture in a context that shares with the one of the window, so there is nothing to import. 0
+    // for the others.
+    uint32_t gl = 0;
 };
 // Set by the presenter if the GPU supports importing them.
 inline std::atomic<bool> gpu_images{false};

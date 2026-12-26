@@ -137,6 +137,7 @@ static int run(First first, std::vector<std::string> script = {}, const std::str
                     if (took < least) SDL_DelayNS(least - took);
                 }
                 SDL_RemoveEventWatch(rest, &app);
+                app.close_games();  // A core may be using a context shared with the presenter's.
             } else {
                 code = 1;
                 // Usually a missing or outdated driver. Without a message the app would just close.

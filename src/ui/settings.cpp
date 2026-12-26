@@ -854,6 +854,7 @@ std::vector<Option> emulation(App& app) {
              for (const System& s : systems())
                  for (const char* e : s.extensions) extensions += ";" + std::string(e + 1);
 #ifdef _WIN32
+             for (const char* e : disc_extensions()) extensions += ";" + std::string(e + 1);
              extensions += ";exe";
 #elif !defined(__ANDROID__)
              // PC games. Files without an extension need "all files".

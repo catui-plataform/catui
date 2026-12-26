@@ -1,6 +1,8 @@
-// Runs libretro cores inside the app. Only software rendered cores are supported for now, not the
-// ones that need OpenGL or Vulkan.
+// Runs libretro cores inside the app, those that draw by themselves and those that need OpenGL
+// (core_gl). Vulkan isn't supported.
+#include <SDL3/SDL_init.h>
 #include <SDL3/SDL_loadso.h>
+#include <SDL3/SDL_timer.h>
 
 #include <algorithm>
 #include <atomic>
@@ -9,12 +11,14 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <string_view>
 #include <thread>
 #include <vector>
 
 #include "core/pack.hpp"
 #include "core/platform.hpp"
 #include "libretro.h"
+#include "session/core_gl.hpp"
 #include "session/session.hpp"
 
 namespace catui {
@@ -225,15 +229,32 @@ bool weak_states(const fs::path& core) {
     return std::any_of(std::begin(kWeak), std::end(kWeak), [&](const char* weak) { return id == weak; });
 }
 
+// Cores with coroutines use fibers on Windows, which only work in the thread that created them.
+[[maybe_unused]] bool uses_fibers(const fs::path& core) {
+    const auto data = read_file(core);
+    constexpr std::string_view name = "SwitchToFiber";
+    return data && std::search(data->begin(), data->end(), name.begin(), name.end()) != data->end();
+}
+
 class Libretro final : public Session {
 public:
     Libretro() { ++g_open; }
     ~Libretro() override {
-        if (loaded_) {
-            flush();
-            api_.unload_game();
+        // Some cores crash when they are unloaded without ever getting their context (Mupen64Plus,
+        // Dolphin) or while they are still starting in a thread (PPSSPP), so let them live for a moment
+        // first. If there is no context, it's better to leave them loaded.
+        constexpr uint64_t kLeast = 1000;
+        if (loaded_ && gl_.asked() && !gl_.ready() && !shutdown_ && !start_gl()) library_ = nullptr;
+        else {
+            const CoreGl::Inside inside(gl_);
+            while (loaded_ && gl_.ready() && !shutdown_ && SDL_GetTicks() - gl_from_ < kLeast) api_.run(), SDL_Delay(1);
+            if (loaded_) {
+                flush();
+                gl_.stop();
+                api_.unload_game();
+            }
+            if (ready_) api_.deinit();
         }
-        if (ready_) api_.deinit();
         if (library_) SDL_UnloadObject(library_);
         if (g_active == this) g_active = nullptr;
         --g_open;
@@ -256,6 +277,25 @@ public:
         if (!complete || api_.api_version() != RETRO_API_VERSION) return error = tr("este arquivo não é um core Libretro", "this file is not a Libretro core"), false;
 
         g_active = this;
+#ifdef _WIN32
+        // The loading screen stops for a moment, but the game runs in the main thread.
+        if (uses_fibers(launch.core)) {
+            struct Start {
+                Libretro* self;
+                std::string* error;
+                bool ok = false;
+            } start{this, &error};
+            SDL_RunOnMainThread([](void* data) { auto& s = *static_cast<Start*>(data); s.ok = s.self->load(*s.error); }, &start, true);
+            return start.ok;
+        }
+#endif
+        return load(error);
+    }
+
+    // Starts the core and the game. Everything after this has to run in the same thread for some
+    // cores.
+    bool load(std::string& error) {
+        const Launch& launch = launch_;
         system_dir_ = (data_dir() / "system").string();
         save_dir_ = (launch.save.empty() ? fs::temp_directory_path() / "catui2" : launch.save.parent_path()).string();
         std::error_code ec;
@@ -287,7 +327,7 @@ public:
             game.size = rom_.size();
         }
         if (!api_.load_game(&game))
-            return error = refused_gpu_ ? tr("este core precisa da placa de vídeo, ainda não dá", "this core needs the graphics card: not yet")
+            return error = refused_gpu_ ? tr("este core só roda com vulkan, ainda não dá", "this core only runs with vulkan: not yet")
                                         : tr("o core recusou este jogo", "the core refused this game"), false;
         loaded_ = true;
         api_.get_system_av_info(&av_);
@@ -313,12 +353,17 @@ public:
 
     void step(const Players& pads, AudioSink& audio) override {
         pads_ = pads;
-        // The left stick also acts as the d-pad, since these consoles don't have one.
+        // The left stick also acts as the d-pad on consoles without one.
         for (PadState& pad : pads_) {
+            if (sticks_) break;
             pad.set(Pad::Left, pad.held(Pad::Left) || pad.sticks[0] < -16000), pad.set(Pad::Right, pad.held(Pad::Right) || pad.sticks[0] > 16000);
             pad.set(Pad::Up, pad.held(Pad::Up) || pad.sticks[1] < -16000), pad.set(Pad::Down, pad.held(Pad::Down) || pad.sticks[1] > 16000);
         }
         sound_.clear();
+        // The context has to be created on the main thread, which is the one that calls this.
+        if (gl_.asked() && !gl_.ready() && !shutdown_ && !start_gl()) shutdown_ = true;
+        if (shutdown_) return;
+        const CoreGl::Inside inside(gl_);
         api_.run();
         if (!sound_.empty()) audio.play(sound_.data(), sound_.size() / 2);
         // Save the battery memory every 10 seconds, in case we crash.
@@ -328,7 +373,16 @@ public:
     Frame frame() const override {
         float aspect = av_.geometry.aspect_ratio;
         Frame f;
-        f.pixels = picture_.data(), f.width = width_, f.height = height_, f.stride = width_, f.aspect = aspect > 0 ? aspect : 0, f.serial = serial_;
+        if (drawn_) f.gpu = gl_.image();
+        f.pixels = f.gpu ? nullptr : picture_.data(), f.width = width_, f.height = height_, f.stride = width_, f.aspect = aspect > 0 ? aspect : 0, f.serial = serial_;
+        return f;
+    }
+    Frame grab() override {
+        Frame f = frame();
+        if (!f.gpu) return f;
+        const CoreGl::Inside inside(gl_);
+        gl_.read(picture_);
+        f.gpu = nullptr, f.pixels = picture_.data();
         return f;
     }
 
@@ -337,10 +391,12 @@ public:
         GameOption* o = option(key);
         if (!o || o->value == value) return;
         o->value = value, options_changed_ = true;
+        const CoreGl::Inside inside(gl_);
         // Visible options may depend on the value that was changed.
         if (update_display_) update_display_();
     }
     Frame preview() override {  // Runs one frame and restores the state, keeping only the image.
+        if (gl_.asked()) return grab();  // Their states are too big for this.
         std::vector<uint8_t> was(loaded_ ? api_.serialize_size() : 0);
         if (was.empty() || !api_.serialize(was.data(), was.size())) return frame();
         const Players held = pads_;
@@ -354,24 +410,36 @@ public:
     // Only offer save slots if they can be trusted (docs/architecture.md, Saves). Asked every time,
     // since some cores only support states once the game is running.
     bool can_save_state() const override {
+        if (gl_.asked() && !gl_.ready()) return false;
+        const CoreGl::Inside inside(gl_);
         return !(quirks_ & (RETRO_SERIALIZATION_QUIRK_INCOMPLETE | RETRO_SERIALIZATION_QUIRK_SINGLE_SESSION)) && !weak_states(launch_.core) && api_.serialize_size() > 0;
     }
     bool save_state(const fs::path& file) override {
+        const CoreGl::Inside inside(gl_);
         std::vector<uint8_t> data(api_.serialize_size());
         return !data.empty() && api_.serialize(data.data(), data.size()) && write_file(file, data.data(), data.size());
     }
     bool load_state(const fs::path& file) override {
         auto data = read_file(file);
+        const CoreGl::Inside inside(gl_);
         return data && api_.unserialize(data->data(), data->size());
     }
-    void reset() override { api_.reset(); }
+    void reset() override {
+        const CoreGl::Inside inside(gl_);
+        api_.reset();
+    }
+    void desktop(const Desktop& d) override { mouse_ = d; }
 
     std::vector<uint8_t> whole() override {
+        const CoreGl::Inside inside(gl_);
         std::vector<uint8_t> data(api_.serialize_size());
         if (data.empty() || !api_.serialize(data.data(), data.size())) data.clear();
         return data;
     }
-    bool whole(const std::vector<uint8_t>& data) override { return !data.empty() && api_.unserialize(data.data(), data.size()); }
+    bool whole(const std::vector<uint8_t>& data) override {
+        const CoreGl::Inside inside(gl_);
+        return !data.empty() && api_.unserialize(data.data(), data.size());
+    }
     std::string kind() const override { return kind_; }
     uint64_t mark() override {
         if (const void* ram = api_.get_memory_data(RETRO_MEMORY_SYSTEM_RAM))
@@ -395,6 +463,7 @@ public:
     }
 
 private:
+    bool start_gl() { return gl_from_ = SDL_GetTicks(), gl_.start(int(av_.geometry.max_width), int(av_.geometry.max_height)); }
     std::vector<uint8_t> memory(unsigned which) const {
         auto* at = static_cast<const uint8_t*>(api_.get_memory_data(which));
         return at ? std::vector<uint8_t>(at, at + api_.get_memory_size(which)) : std::vector<uint8_t>();
@@ -410,7 +479,7 @@ private:
             case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY: *static_cast<const char**>(data) = save_dir_.c_str(); return true;
             case RETRO_ENVIRONMENT_GET_LOG_INTERFACE: static_cast<retro_log_callback*>(data)->log = core_log; return true;
             case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT: format_ = *static_cast<const retro_pixel_format*>(data); return true;
-            case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO: av_ = *static_cast<const retro_system_av_info*>(data); return true;
+            case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO: av_ = *static_cast<const retro_system_av_info*>(data), gl_.resize(int(av_.geometry.max_width), int(av_.geometry.max_height)); return true;
             case RETRO_ENVIRONMENT_SET_GEOMETRY: av_.geometry = *static_cast<const retro_game_geometry*>(data); return true;
             // Same call as above, using the number from the original libretro.h that some cores
             // were built with.
@@ -430,7 +499,10 @@ private:
                 return true;
             }
             case RETRO_ENVIRONMENT_SHUTDOWN: shutdown_ = true; return true;
-            case RETRO_ENVIRONMENT_SET_HW_RENDER: refused_gpu_ = true; return false;
+            case RETRO_ENVIRONMENT_SET_HW_RENDER: return refused_gpu_ = !gl_.ask(*static_cast<retro_hw_render_callback*>(data)), !refused_gpu_;
+            case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER: *static_cast<unsigned*>(data) = CoreGl::preferred(); return true;
+            case RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT: return true;
+            case RETRO_ENVIRONMENT_SET_MESSAGE: log("core: %s", static_cast<const retro_message*>(data)->msg); return true;
             case RETRO_ENVIRONMENT_GET_LANGUAGE:
                 *static_cast<unsigned*>(data) = portuguese() ? RETRO_LANGUAGE_PORTUGUESE_BRAZIL : RETRO_LANGUAGE_ENGLISH;
                 return true;
@@ -467,9 +539,15 @@ private:
 
     void video(const void* data, int w, int h, size_t pitch) {
         ++serial_;
-        if (!data || data == RETRO_HW_FRAME_BUFFER_VALID) return;
+        if (!data) return;
         width_ = w;
         height_ = h;
+        drawn_ = data == RETRO_HW_FRAME_BUFFER_VALID;
+        if (drawn_) {
+            gl_.take(w, h);
+            if (!gl_.image()) gl_.read(picture_);
+            return;
+        }
         picture_.resize(size_t(w) * h);
         for (int y = 0; y < h; ++y) {
             const uint8_t* line = static_cast<const uint8_t*>(data) + size_t(y) * pitch;
@@ -505,15 +583,31 @@ private:
         options_ = std::move(declared);
     }
 
-    int16_t input(unsigned port, unsigned device, unsigned index, unsigned id) const {
+    int16_t input(unsigned port, unsigned device, unsigned index, unsigned id) {
+        // Touch screens (DS, 3DS), used with the mouse.
+        if (device == RETRO_DEVICE_POINTER && port == 0 && index == 0) {
+            const bool there = mouse_.x >= 0 && mouse_.y >= 0;
+            if (id == RETRO_DEVICE_ID_POINTER_X) return int16_t(there ? mouse_.x * 65534 - 32767 : 0);
+            if (id == RETRO_DEVICE_ID_POINTER_Y) return int16_t(there ? mouse_.y * 65534 - 32767 : 0);
+            return id == RETRO_DEVICE_ID_POINTER_PRESSED || id == RETRO_DEVICE_ID_POINTER_COUNT ? there && (mouse_.buttons & 1) : 0;
+        }
         if (port >= kPlayers) return 0;
         const PadState& pad = pads_[port];
         if (device == RETRO_DEVICE_JOYPAD) return id == RETRO_DEVICE_ID_JOYPAD_MASK ? int16_t(pad.buttons) : int16_t(id < 16 ? pad.buttons >> id & 1 : 0);
-        if (device == RETRO_DEVICE_ANALOG && index < 2 && id < 2) return pad.sticks[index * 2 + id];
+        if (device == RETRO_DEVICE_ANALOG && index < 2 && id < 2) return sticks_ = true, pad.sticks[index * 2 + id];
+        if (device == RETRO_DEVICE_ANALOG && index == RETRO_DEVICE_INDEX_ANALOG_BUTTON && id < 16) {
+            const int trigger = id == RETRO_DEVICE_ID_JOYPAD_L2 ? pad.triggers[0] : id == RETRO_DEVICE_ID_JOYPAD_R2 ? pad.triggers[1] : 0;
+            return int16_t(trigger ? trigger : pad.buttons >> id & 1 ? 0x7fff : 0);
+        }
         return 0;
     }
 
     Launch launch_;
+    CoreGl gl_;
+    uint64_t gl_from_ = 0;  // When it got its context.
+    bool drawn_ = false;  // The last frame was drawn with OpenGL.
+    bool sticks_ = false;  // The core reads the analog sticks.
+    Desktop mouse_;
     SDL_SharedObject* library_ = nullptr;
     Api api_{};
     bool ready_ = false, loaded_ = false, shutdown_ = false, refused_gpu_ = false;

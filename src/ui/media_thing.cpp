@@ -15,7 +15,7 @@ MediaShape media_shape(const std::string& console) {
     static const std::pair<const char*, MediaShape> all[] = {
         {"snes", MediaShape::Snes}, {"supernintendo", MediaShape::Snes}, {"nes", MediaShape::Nes}, {"nintendinho", MediaShape::Nes}, {"gb", MediaShape::GameBoy},
         {"gameboy", MediaShape::GameBoy}, {"gba", MediaShape::Advance}, {"megadrive", MediaShape::MegaDrive}, {"md", MediaShape::MegaDrive}, {"n64", MediaShape::Nintendo64},
-        {"ps1", MediaShape::Disc}, {"ps2", MediaShape::Disc}, {"psp", MediaShape::Disc}, {"dreamcast", MediaShape::Disc}, {"gamecubewii", MediaShape::Disc},
+        {"ps1", MediaShape::Disc}, {"ps2", MediaShape::Disc}, {"psp", MediaShape::Disc}, {"dreamcast", MediaShape::Disc}, {"gamecubewii", MediaShape::Disc}, {"gamecube", MediaShape::Disc}, {"wii", MediaShape::Disc},
         {"ps3", MediaShape::BlueDisc}, {"ps4", MediaShape::BlueDisc}, {"wiiu", MediaShape::BlueDisc}};
     for (const auto& [id, shape] : all)
         if (name == id) return shape;

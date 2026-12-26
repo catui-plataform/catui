@@ -62,7 +62,7 @@ std::vector<Row> rows_of(const std::string& console) {
                     {Pad::L2, "zl", "zl"}, {Pad::R2, "zr", "zr"}, {Pad::L3, "l3", "l3"}, {Pad::R3, "r3", "r3"},
                     {Pad::Select, "menos", "minus"}, {Pad::Start, "mais", "plus"}}},
     };
-    const auto found = consoles.find(console == "ps3" ? "ps2" : console);
+    const auto found = consoles.find(console == "ps3" || console == "ps1" || console == "psp" ? "ps2" : console);
     if (found == consoles.end()) return every();
     std::vector<Row> out;
     for (const Row& d : every()) {  // Keep the order of every(), so groups stay together.

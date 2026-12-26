@@ -8,6 +8,7 @@
 #include "library/proton.hpp"
 #include "library/saves.hpp"
 
+#include <SDL3/SDL_endian.h>
 #include <SDL3/SDL_process.h>
 #include <SDL3/SDL_timer.h>
 
@@ -19,18 +20,29 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "stb_image.h"
+
 namespace catui {
 
 const std::vector<System>& systems() {
     static const std::vector<System> all = {
-        {"snes", "Super Nintendo", "SNES", {".sfc", ".smc"}, {"snes9x"}, 0x8f7ad6, "snes", "Super Nintendo Entertainment System"},
-        {"gba", "Game Boy Advance", "GBA", {".gba"}, {"mgba"}, 0x5c6bd0, "gba", "Nintendo Game Boy Advance"},
+        {"snes", "Super Nintendo", "SNES", {".sfc", ".smc"}, {"snes9x", "snes9x2010"}, 0x8f7ad6, "snes", "Super Nintendo Entertainment System"},
+        {"gba", "Game Boy Advance", "GBA", {".gba"}, {"mgba", "gpsp"}, 0x5c6bd0, "gba", "Nintendo Game Boy Advance"},
         {"gb", "Game Boy", "GB", {".gb", ".gbc"}, {"mgba"}, 0x86a11f, "gb", "Nintendo Game Boy|Nintendo Game Boy Color"},
         {"nes", "Nintendinho", "NES", {".nes"}, {"mesen", "nestopia", "fceumm"}, 0xd8433b, "nes", "Nintendo Entertainment System"},
-        {"megadrive", "Mega Drive", "MD", {".md", ".gen", ".smd"}, {"genesis_plus_gx"}, 0x2f7fd6, "megadrive", "Sega Genesis"},
-        // These use standalone emulators (library/emulators). ISO files are checked to make sure
-        // they are PS2 games, and eboot.bin files are identified by their folder (system_of).
-        {"ps2", "PlayStation 2", "PS2", {".iso", ".chd", ".cso"}, {}, 0x3f51b5, "ps2", "Sony Playstation 2", {"pcsx2_standalone"}},
+        {"megadrive", "Mega Drive", "MD", {".md", ".gen", ".smd"}, {"genesis_plus_gx", "picodrive"}, 0x2f7fd6, "megadrive", "Sega Genesis"},
+        {"n64", "Nintendo 64", "N64", {".z64", ".n64", ".v64"}, {"mupen64plus_next", "mupen64plus_next_gles3", "parallel_n64"}, 0x3f9b4b, "n64", "Nintendo 64"},
+        {"nds", "Nintendo DS", "NDS", {".nds"}, {"melondsds", "melonds", "desmume"}, 0x8c8f98, "nds", "Nintendo DS"},
+        {"3ds", "Nintendo 3DS", "3DS", {".3ds", ".cci", ".cxi", ".3dsx"}, {"citra", "azahar", "panda3ds"}, 0xce3b3b, "3ds", "Nintendo 3DS"},
+        // The extensions of discs are shared by several consoles (disc_system).
+        {"gamecube", "GameCube", "GC", {".gcm", ".dol"}, {"dolphin"}, 0x6a55c9, "gamecube", "Nintendo GameCube"},
+        {"wii", "Wii", "WII", {".wbfs", ".wad"}, {"dolphin"}, 0x4fa9c9, "wii", "Nintendo Wii"},
+        {"dreamcast", "Dreamcast", "DC", {".gdi", ".cdi"}, {"flycast"}, 0xe8892a, "dreamcast", "Sega Dreamcast"},
+        {"ps1", "PlayStation", "PS1", {}, {"swanstation", "pcsx_rearmed", "mednafen_psx_hw"}, 0x8a8f9c, "ps1", "Sony Playstation"},
+        {"psp", "PlayStation Portable", "PSP", {}, {"ppsspp"}, 0x4a4f63, "psp", "Sony PSP"},
+        // These use standalone emulators (library/emulators). eboot.bin files are identified by
+        // their folder (system_of).
+        {"ps2", "PlayStation 2", "PS2", {}, {}, 0x3f51b5, "ps2", "Sony Playstation 2", {"pcsx2_standalone"}},
         {"ps3", "PlayStation 3", "PS3", {}, {}, 0x5d6b82, "ps3", "Sony Playstation 3", {"rpcs3_standalone"}},
         {"ps4", "PlayStation 4", "PS4", {}, {}, 0x2f6fd9, "ps4", "Sony Playstation 4", {"shadps4_standalone"}},
         {"switch", "Nintendo Switch", "SWITCH", {".nsp", ".xci"}, {}, 0xe4002b, "switch", "Nintendo Switch", {"eden_standalone"}},
@@ -198,22 +210,109 @@ static uint32_t le32(const std::string& b, size_t at) {
     return at + 4 <= b.size() ? uint32_t(uint8_t(b[at])) | uint32_t(uint8_t(b[at + 1])) << 8 | uint32_t(uint8_t(b[at + 2])) << 16 | uint32_t(uint8_t(b[at + 3])) << 24 : 0;
 }
 
-// Reads the boot path from SYSTEM.CNF on a PlayStation disc, or returns an empty string.
-static std::string disc_boot(const fs::path& file) {
-    std::ifstream in(file, std::ios::binary);
-    const std::string pvd = read_at(in, 16 * 2048, 2048);
-    if (pvd.size() < 2048 || pvd[0] != 1 || pvd.compare(1, 5, "CD001") != 0) return "";
-    const std::string root = read_at(in, uint64_t(le32(pvd, 158)) * 2048, std::min<size_t>(le32(pvd, 166), 64 * 1024));
-    for (size_t at = 0; at < root.size() && uint8_t(root[at]) > 33;) {
-        const size_t length = uint8_t(root[at]), name = uint8_t(root[at + 32]);
-        if (at + 33 + name <= root.size() && root.compare(at + 33, std::min<size_t>(name, 10), "SYSTEM.CNF") == 0)
-            return read_at(in, uint64_t(le32(root, at + 2)) * 2048, std::min<size_t>(le32(root, at + 10), 4096));
-        at += length;
+static uint32_t be32(const std::string& b, size_t at) { return SDL_Swap32(le32(b, at)); }
+
+// Reads the ISO 9660 sectors of a disc image: plain (.iso), raw (.bin) or compressed (.cso).
+class DiscReader {
+public:
+    explicit DiscReader(const fs::path& file) : in_(file, std::ios::binary) {
+        const std::string head = read_at(in_, 0, 24);
+        if (head.compare(0, 4, "CISO") == 0) block_ = le32(head, 16), align_ = head.size() > 21 ? uint8_t(head[21]) : 0;
+        else if (head.compare(0, 12, std::string("\0\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\0", 12)) == 0) raw_ = head.size() > 15 && head[15] == 2 ? 24 : 16;
     }
-    return "";
+    std::string sector(uint32_t n) {
+        if (raw_) return read_at(in_, uint64_t(n) * 2352 + uint64_t(raw_), 2048);
+        if (!block_) return read_at(in_, uint64_t(n) * 2048, 2048);
+        if (block_ != 2048) return "";
+        const std::string index = read_at(in_, 24 + uint64_t(n) * 4, 8);
+        const uint32_t from = le32(index, 0), to = le32(index, 4);
+        const uint64_t at = uint64_t(from & 0x7fffffff) << align_, end = uint64_t(to & 0x7fffffff) << align_;
+        if (index.size() < 8 || end <= at || end - at > 1 << 16) return "";
+        std::string packed = read_at(in_, at, size_t(end - at));
+        if (from >> 31) return packed.substr(0, 2048);
+        packed.append(8, '\0');  // The decoder of stb reads a little past the end.
+        std::string out(2048, '\0');
+        const int size = stbi_zlib_decode_noheader_buffer(out.data(), int(out.size()), packed.data(), int(packed.size()));
+        return size == 2048 ? out : "";
+    }
+    std::string sectors(uint32_t from, size_t size) {
+        std::string out;
+        for (uint32_t i = 0; out.size() < size; ++i) {
+            const std::string one = sector(from + i);
+            if (one.empty()) break;
+            out += one;
+        }
+        return out.substr(0, size);
+    }
+    // Contents of a file or folder in the root of the disc, up to `most` bytes.
+    std::string find(std::string_view wanted, size_t most) {
+        const std::string pvd = sector(16);
+        if (pvd.size() < 2048 || pvd[0] != 1 || pvd.compare(1, 5, "CD001") != 0) return "";
+        const std::string root = sectors(le32(pvd, 158), std::min<size_t>(le32(pvd, 166), 64 * 1024));
+        for (size_t at = 0; at < root.size() && uint8_t(root[at]) > 33;) {
+            const size_t length = uint8_t(root[at]), name = uint8_t(root[at + 32]);
+            if (at + 33 + name <= root.size() && root.compare(at + 33, std::min(name, wanted.size()), wanted) == 0)
+                return sectors(le32(root, at + 2), std::min<size_t>(le32(root, at + 10), most));
+            at += length;
+        }
+        return "";
+    }
+
+private:
+    std::ifstream in_;
+    uint32_t block_ = 0;
+    int align_ = 0, raw_ = 0;  // raw_: where the data of a raw sector starts.
+};
+
+// Reads the boot path from SYSTEM.CNF on a PlayStation disc, or returns an empty string.
+static std::string disc_boot(const fs::path& file) { return DiscReader(file).find("SYSTEM.CNF", 4096); }
+
+// Console of a disc image, from its contents. Returns nullptr if it's not known.
+static const System* disc_system(const fs::path& file, const std::string& extension) {
+    std::ifstream in(file, std::ios::binary);
+    if (extension == ".pbp") {  // PSP programs, and PS1 games made for the PSP (category ME).
+        const std::string head = read_at(in, 0, 16);
+        if (head.compare(0, 4, std::string("\0PBP", 4)) != 0) return nullptr;
+        const uint32_t from = le32(head, 8), to = le32(head, 12);
+        const std::string sfo = to > from && to - from < 1 << 16 ? read_at(in, from, to - from) : "";
+        return system_named(sfo_text({sfo.begin(), sfo.end()}, "CATEGORY") == "ME" ? "ps1" : "psp");
+    }
+    if (extension == ".rvz") {
+        const uint32_t kind = be32(read_at(in, 0x48, 4), 0);
+        return kind == 1 ? system_named("gamecube") : kind == 2 ? system_named("wii") : nullptr;
+    }
+    if (extension == ".chd") {  // The contents are compressed, but the metadata has the kind of disc.
+        const std::string head = read_at(in, 0, 64);
+        if (head.size() < 64 || head.compare(0, 8, "MComprHD") != 0) return nullptr;
+        std::string tag;  // Older versions keep it elsewhere.
+        if (be32(head, 12) == 5) tag = read_at(in, uint64_t(be32(head, 48)) << 32 | be32(head, 52), 4);
+        if (tag == "CHGD" || tag == "CHGT") return system_named("dreamcast");
+        // DVDs are sometimes stored as CDs too. A few PS2 games are real CDs, and PSP games look like
+        // DVDs, so trust their folder.
+        constexpr uint64_t kLargestCd = 900ull << 20;
+        const bool cd = (tag == "CHT2" || tag == "CHTR") && (uint64_t(be32(head, 32)) << 32 | be32(head, 36)) < kLargestCd;
+        const std::string folder = lower(file.parent_path().filename().string());
+        return system_named(folder == "psp" ? "psp" : cd && folder != "ps2" ? "ps1" : "ps2");
+    }
+    if (extension == ".cue") {
+        std::ifstream text(file);
+        std::error_code ec;
+        for (std::string line; std::getline(text, line);) {
+            const size_t open = line.find('"'), close = line.rfind('"');
+            if (lower(line).find("file") != std::string::npos && close != open)
+                if (const fs::path bin = file.parent_path() / line.substr(open + 1, close - open - 1); fs::is_regular_file(bin, ec)) return disc_system(bin, "");
+        }
+        return nullptr;
+    }
+    if (const std::string head = read_at(in, 0, 32); be32(head, 0x1c) == 0xc2339f3d) return system_named("gamecube");
+    else if (be32(head, 0x18) == 0x5d1c9ea3) return system_named("wii");
+    // Its .cue file is listed instead.
+    std::error_code ec;
+    if (extension == ".bin" && fs::exists(fs::path(file).replace_extension(".cue"), ec)) return nullptr;
+    DiscReader disc(file);
+    if (const std::string boot = disc.find("SYSTEM.CNF", 4096); !boot.empty()) return system_named(boot.find("BOOT2") != std::string::npos ? "ps2" : "ps1");
+    return disc.find("PSP_GAME", 1).empty() ? nullptr : system_named("psp");
 }
-// PS2 discs use BOOT2, PS1 discs use BOOT.
-static bool ps2_disc(const fs::path& file) { return disc_boot(file).find("BOOT2") != std::string::npos; }
 
 // Title ID of a Switch package, from its ticket (<rights id>.tik) or from the content list on
 // Switch 2 (.nup). Falls back to the file name ([0100...]). Base games end in 000, updates in 800
@@ -287,6 +386,14 @@ std::string console_number(const Game& game) {
     return "";
 }
 
+const std::vector<const char*>& disc_extensions() {
+    static const std::vector<const char*> all{".iso", ".bin", ".cue", ".chd", ".cso", ".pbp", ".rvz"};
+    return all;
+}
+static bool is_disc(const std::string& extension) {
+    return std::any_of(disc_extensions().begin(), disc_extensions().end(), [&](const char* e) { return extension == e; });
+}
+
 static const System* system_of(const fs::path& file) {
     const std::string extension = lower(file.extension().string()), name = lower(file.filename().string());
     if (name == "eboot.bin") {  // Loose files: PS3_GAME/USRDIR on PS3, next to sce_sys on PS4.
@@ -296,9 +403,9 @@ static const System* system_of(const fs::path& file) {
         if (lower(folder.filename().string()).find("update") != std::string::npos) return nullptr;
         return fs::is_directory(folder / "sce_sys", ec) ? system_named("ps4") : nullptr;
     }
+    if (is_disc(extension)) return disc_system(file, extension);
     for (const System& s : systems())
         if (std::any_of(s.extensions.begin(), s.extensions.end(), [&](const char* e) { return extension == e; })) {
-            if (extension == ".iso" && !ps2_disc(file)) return nullptr;  // Not a PS2 disc.
             if (std::string(s.id) == "switch") {
                 const std::string title = switch_title(file);
                 if (title.size() == 16 && title.compare(13, 3, "000") != 0) return nullptr;
@@ -671,12 +778,16 @@ void Library::look_up() {
     }
 }
 
-void Library::choose(const Game& game, int64_t id) {
+void Library::forget_gallery(const Game& game) {
     const fs::path folder = game.media_dir();
     // Stop it, both would write to the same iidb.json.
     if (!gets_.empty() && gets_.front().first == folder) get_.stop();
     std::erase_if(gets_, [&](const auto& g) { return g.first == folder; });
     std::erase(listed_, folder);
+}
+
+void Library::choose(const Game& game, int64_t id) {
+    forget_gallery(game);
     media_.stop();
     choice_ = {game.path, id};
     if (media_stop_ == MediaState::Offline) media_stop_ = MediaState::Off;

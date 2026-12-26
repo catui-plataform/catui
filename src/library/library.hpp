@@ -29,6 +29,8 @@ struct System {
     std::vector<const char*> emulators = {};
 };
 const std::vector<System>& systems();
+// Extensions of disc images, which are shared by several consoles and identified by their contents.
+const std::vector<const char*>& disc_extensions();
 
 struct Game {
     // Name from iiDB if the player selected the game (Library::choose), otherwise `named`.
@@ -178,6 +180,8 @@ public:
     unsigned art_changes() const { return art_changes_; }
     // Incremented after a scan, or when the media of a game arrive.
     unsigned changes() const { return changes_; }
+    // Drops the gallery and pending downloads of a game, because its match is changing.
+    void forget_gallery(const Game& game);
     void set_media_key(const std::string& key);
     void set_launchbox(bool on);
     MediaState media() const;

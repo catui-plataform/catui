@@ -15,3 +15,7 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/tests)
   add_executable(pads_fixture EXCLUDE_FROM_ALL tests/pads_fixture.c)  # simulated emulator, for the controller tests
   target_link_libraries(pads_fixture PRIVATE SDL3::SDL3)
 endif()
+# Functions of session/core_gl.cpp that cores have to find before the ones in libGL.
+foreach(name glXGetProcAddress glXGetProcAddressARB glXQueryVersion glXGetClientString)
+  target_link_options(catui PRIVATE LINKER:--export-dynamic-symbol=${name})
+endforeach()

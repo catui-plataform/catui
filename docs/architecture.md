@@ -902,6 +902,22 @@ It is designed for Cloudflare's free plan: an object with no activity sleeps, an
 
 Only one session can be active, because Libretro callbacks carry no context (`g_active`).
 
+### Cores that draw with the graphics card
+
+Cores for newer consoles (3DS, N64, PSP, Dreamcast, GameCube...) ask for OpenGL with `SET_HW_RENDER`. `CoreGl` (`session/core_gl`) gives each one a context of its own, so it cannot disturb the state of the interface. It is made only with SDL, so it is the same on Linux, Windows and Android (OpenGL ES there).
+
+- **The picture never leaves the card.** The context shares its textures with the one of the window. The core draws to a framebuffer, the visible part is copied to a texture with the first row at the top, and the presenter shows it as any other `GpuImage`. Pixels are only read back for screenshots, for the paused picture and when there is no window (`shot`, covers, tests).
+- **The context is created with the first frame**, because the core is loaded on another thread and contexts belong to the main one. Every call to the core after that is made inside it (`CoreGl::Inside`). If the player leaves while the game is loading, the core still gets its context and runs for a second before it is closed, because some crash without it or while they are starting.
+- **It has a hidden window of its own**, except on Android, which only has one window. There, processes without the activity cannot have OpenGL, so those games get no generated cover.
+- **PPSSPP and other cores built with GLEW** refuse to work without an X11 display, although CATui always uses EGL. `core_gl.cpp` provides the four GLX functions they ask, exported from the program so the core finds them first.
+- **Vulkan is not supported.** Cores that only have Vulkan are refused with a message.
+- **Fibers on Windows.** Cores with coroutines, like Mupen64Plus, use fibers there, which belong to the thread that created them. Those cores are loaded in the main thread, so the loading screen stops for a moment. The others load on their own thread as usual.
+- Cores that read the analog sticks get them as they are. For the others the left stick is also the d-pad. The mouse is the finger on the touch screens of the DS and 3DS.
+
+### Discs
+
+`.iso`, `.bin`, `.cue`, `.chd`, `.cso`, `.pbp` and `.rvz` are used by several consoles, so `disc_system` (`library`) looks inside: the boot file of the PlayStation consoles, the `PSP_GAME` folder, or the mark of Nintendo discs. A `.chd` is compressed, so only its kind and size are known: a CD is PS1 and a DVD is PS2, unless the game is in a folder called `ps2` or `psp`.
+
 ## Starting a game
 
 The animation and its timing come from the Godot version (`play_game_launch_juice` and `game_load.gd`). Every way of starting a game goes through `make_loading`: the buttons, `catui open` and the `open` command. Without a picture to hand over, the loading card appears by itself, growing slightly.
