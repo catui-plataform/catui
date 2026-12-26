@@ -1241,9 +1241,10 @@ void App::draw_cover() {
         Canvas own;
         own.resize(l.w, l.h), cover_.front(own), cover_.small = own.image();
         constexpr int kBlock = 10;
-        Image large(l.w * kBlock, l.h * kBlock);
+        // same width as the canvas, or the logo jumps sideways
+        Image large(int(std::lround(float(canvas.w() * l.h * kBlock) / float(canvas.h()))), l.h * kBlock);
         for (int y = 0; y < large.h; ++y)
-            for (int x = 0; x < large.w; ++x) large.at(x, y) = cover_.small.at(x / kBlock, y / kBlock) | 0xff000000u;
+            for (int x = 0; x < large.w; ++x) large.at(x, y) = cover_.small.at(std::min(x / kBlock, l.w - 1), y / kBlock) | 0xff000000u;
         cover_.fine = std::make_shared<const Image>(std::move(large));
     }
     const float t = cover_.time / kUncover;
