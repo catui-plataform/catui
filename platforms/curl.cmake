@@ -16,10 +16,10 @@ else()
   set(OPENSSL_USE_STATIC_LIBS ON)
   set(CURL_DISABLE_OPENSSL_AUTO_LOAD_CONFIG ON)  # it may be for another version of OpenSSL
   # Each distribution keeps its certificates elsewhere, see core/certificates.hpp.
-  # curl only understands "none" from the cache.
+  # These have to be in the cache, curl ignores normal variables for them.
   set(CURL_CA_BUNDLE none CACHE STRING "" FORCE)
   set(CURL_CA_PATH none CACHE STRING "" FORCE)
-  set(CURL_CA_FALLBACK ON)
+  set(CURL_CA_FALLBACK ON CACHE BOOL "" FORCE)
 endif()
 set(CURL_USE_LIBPSL OFF)
 set(CURL_USE_LIBSSH2 OFF)
