@@ -1063,7 +1063,7 @@ std::vector<Option> controls(App& app) {
 }
 
 // The first option is always the next step: check, download or restart. If there is no package for
-// this system (Linux, source builds), it opens the release page.
+// this system (Android, source builds), it opens the release page.
 std::vector<Option> updates_page(App& app) {
     const Updates& u = app.updates;
     const std::string name = "catui " + (u.newer ? u.newer->version : std::string(kVersion));

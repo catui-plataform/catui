@@ -18,6 +18,8 @@ namespace {
 // Platform name used in release packages, e.g. CATui-1.1.0-windows.zip
 #if defined(_WIN32) && (defined(__x86_64__) || defined(_M_X64))
 constexpr const char* kPackage = "windows";
+#elif defined(CATUI_PORTABLE) && defined(__x86_64__)
+constexpr const char* kPackage = "linux";
 #else
 constexpr const char* kPackage = "";
 #endif
@@ -52,7 +54,12 @@ std::string program_inside() { return "CATui/" + self_path().filename().string()
 // Source builds read their assets from the source tree. We don't want to touch those.
 bool from_package() {
     std::error_code ec;
-    return *kPackage && fs::is_directory(home() / "assets", ec) && fs::is_directory(home() / "python", ec);
+    if (!*kPackage || !fs::is_directory(home() / "assets", ec)) return false;
+#ifdef _WIN32
+    return fs::is_directory(home() / "python", ec);
+#else
+    return true;
+#endif
 }
 
 }  // namespace

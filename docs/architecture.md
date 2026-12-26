@@ -1331,13 +1331,13 @@ Earlier designs, a column of shelves with a large showcase and a strip describin
 
 CATui updates itself (`library/updates`, `app.updates`). It reads the releases of `catui-plataform/catui` from the GitHub API (`kReleases`) and takes the highest version, without drafts and pre-releases. It does not ask for the one GitHub calls the latest, because that repository also has the releases of the Godot version (`build-zero(0.4.0)`), which are skipped by their tags. It looks 20 seconds after opening and then every 12 hours, never during a game, unless `Settings::updates` is off. Nothing is downloaded until the player asks for it, on the updates page of the system section.
 
-1. **Look.** The tag of the release is the version (`v1.1.0`). Its package is `CATui-<version>-windows.zip`, or `-windows-unsigned.zip` when there is no signed one, and its SHA-256 is the `digest` GitHub gives.
+1. **Look.** The tag of the release is the version (`v1.1.0`). Its package is `CATui-<version>-linux.zip` or `CATui-<version>-windows.zip` (`-windows-unsigned.zip` when there is no signed one), and its SHA-256 is the `digest` GitHub gives.
 2. **Download.** `download_command` brings it, and the same script as the store (`place_package`) checks it and extracts it to `update/new`. `update/ready.json` is written last, so an update that is downloaded but not installed is still offered the next time CATui opens.
 3. **Restart.** CATui starts the new program from `update/new` with `update-into <folder> <process>` and closes. A running program cannot be overwritten on Windows, so the new one waits for the old one to end, replaces its files and opens it from its usual folder.
 
 The new files are first copied beside the old ones, and then each name is swapped with a rename. If one fails, those already swapped go back, the old version opens and the page says so. Only the names in the package are replaced: anything else in the folder stays.
 
-Only the Windows package is installed like this. On Linux and Android, and for a CATui built from source (without `assets` and `python` beside it), the page and the notification still say that there is a new version, and the button opens its page on GitHub.
+Only the packages of the releases are installed like this: Windows, and Linux since 1.0.1 (`CATUI_PORTABLE`). On Android, and for a CATui built from source (without `assets` beside it), the page and the notification still say that there is a new version, and the button opens its page on GitHub.
 
 ## Mods
 
