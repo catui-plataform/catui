@@ -42,6 +42,7 @@ enum class Fetched {
 //
 // catui_media file <url> <out>
 //   Downloads a file, for systems without the curl program (download_command in library/store).
+//   Refused means the server answered with an error.
 inline constexpr const char* kMediaFile = "file";
 //
 // catui_media app <title> <folder> [id]

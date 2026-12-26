@@ -115,7 +115,7 @@ mkdir -p "$(dirname "$3")" && chmod 700 "$1" && mv -f "$1" "$3"
 }  // namespace
 
 std::vector<std::string> download_command(const std::string& url, const fs::path& to, [[maybe_unused]] bool small) {
-#ifdef __ANDROID__  // Older versions don't have curl.
+#ifndef _WIN32  // Android and many distributions don't come with the curl program.
     return {beside(kMediaProgram).string(), kMediaFile, url, to.string()};
 #else
     std::vector<std::string> args{"curl", "-fsSL", "-A", "CATui", "-o", to.string(), url};

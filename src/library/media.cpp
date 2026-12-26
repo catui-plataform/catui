@@ -115,6 +115,7 @@ Fetched download_file(const std::string& url, const fs::path& out) {
     const CURLcode code = curl_easy_perform(curl);
     curl_easy_cleanup(curl);
     if (code != CURLE_OK) log("%s: %s", url.c_str(), curl_easy_strerror(code));
+    if (code == CURLE_HTTP_RETURNED_ERROR) return std::fclose(file), Fetched::Refused;
     return std::fclose(file) == 0 && code == CURLE_OK ? Fetched::Done : code == CURLE_OK ? Fetched::Failed : Fetched::Offline;
 }
 
@@ -947,8 +948,8 @@ Fetched fetch_app(const std::string& title, const fs::path& out, const std::stri
 int main(int argc, char** argv) {
     using namespace catui;
     const char* key = std::getenv(kMediaKeyVariable);
-    curl_global_init(CURL_GLOBAL_DEFAULT);
     find_certificates();
+    curl_global_init(CURL_GLOBAL_DEFAULT);
     if (argc == 4 && std::string(argv[1]) == kMediaGet) return int(get_one(argv[2], std::strtoll(argv[3], nullptr, 10)));
     if (argc == 3 && std::string(argv[1]) == kMediaGallery) return int(list_one(argv[2], key ? key : ""));
     if (argc == 4 && std::string(argv[1]) == kMediaFind) return int(find_games(argv[2], argv[3], key ? key : ""));

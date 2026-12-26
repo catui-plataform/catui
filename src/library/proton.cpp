@@ -9,6 +9,7 @@
 #include <regex>
 
 #include "core/json.hpp"
+#include "library/store.hpp"
 
 namespace catui {
 
@@ -302,7 +303,7 @@ void ProtonStore::refresh() {
     staging_ = proton_folder() / ".list";
     fs::create_directories(staging_, ec);
     failed = false, status = tr("procurando as versões...", "looking for versions..."), progress = -1;
-    if (run({"curl", "-fsSL", "--max-time", "30", "-A", "CATui", "-H", "Accept: application/vnd.github+json", "-o", (staging_ / "list.json").string(), kReleases}))
+    if (run(download_command(kReleases, staging_ / "list.json", true)))
         step_ = Step::List;
 }
 
@@ -317,7 +318,7 @@ void ProtonStore::install(const Release& r) {
     staging_ = proton_folder() / "packages" / (".download-" + std::to_string(SDL_GetTicksNS()));
     fs::create_directories(staging_, ec);
     failed = false, status = tr("baixando ", "downloading ") + r.name + "...", progress = 0;
-    if (run({"curl", "-fsSL", "--max-time", "30", "-A", "CATui", "-o", (staging_ / "sum").string(), r.checksum})) step_ = Step::Checksum;
+    if (run(download_command(r.checksum, staging_ / "sum", true))) step_ = Step::Checksum;
 }
 
 void ProtonStore::update() {
@@ -369,7 +370,7 @@ void ProtonStore::update() {
             break;
         }
         case Step::Checksum:
-            if (run({"curl", "-fsSL", "-A", "CATui", "-o", (staging_ / "package.tar.gz").string(), release_.url})) step_ = Step::Package;
+            if (run(download_command(release_.url, staging_ / "package.tar.gz"))) step_ = Step::Package;
             break;
         case Step::Package:
             status = tr("conferindo e abrindo ", "checking and opening ") + release_.name + "...", progress = -1;

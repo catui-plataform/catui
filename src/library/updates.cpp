@@ -8,6 +8,7 @@
 #include <charconv>
 
 #include "core/json.hpp"
+#include "library/media.hpp"
 #include "library/store.hpp"
 
 namespace catui {
@@ -103,7 +104,7 @@ void Updates::look(bool asked) {
     std::error_code ec;
     fs::create_directories(staging(), ec);
     asked_ = asked;
-    run(Step::Look, {"curl", "-fsSL", "--max-time", "30", "-A", "CATui", "-H", "Accept: application/vnd.github+json", "-o", (staging() / "releases.json").string(), kReleases});
+    run(Step::Look, download_command(kReleases, staging() / "releases.json", true));
 }
 
 void Updates::read_releases(const std::string& text) {
@@ -155,7 +156,7 @@ void Updates::bring() {
     if (ec) return void(said = tr("o catui não pode escrever na pasta onde ele está", "catui cannot write in the folder it is in"));
     fs::remove_all(probe, ec);
     fs::create_directories(staging(), ec);
-    run(Step::Package, {"curl", "-fsSL", "-A", "CATui", "-o", (staging() / "package").string(), newer->url});
+    run(Step::Package, download_command(newer->url, staging() / "package"));
 }
 
 void Updates::update() {
@@ -175,7 +176,7 @@ void Updates::update() {
     switch (step_) {
         case Step::Look:
             // Most likely the API rate limit.
-            if (code == 22) return fail(tr("o github recusou o pedido: tente mais tarde", "github refused the request: try later"));
+            if (code == 22 || code == int(Fetched::Refused)) return fail(tr("o github recusou o pedido: tente mais tarde", "github refused the request: try later"));
             if (code != 0) return fail(tr("sem conexão com o github: tente mais tarde", "no connection to github: try later"));
             return read_releases(read_text(staging() / "releases.json"));
         case Step::Package: {
