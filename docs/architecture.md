@@ -611,7 +611,7 @@ Only the differences are implemented there:
 - The buttons are in the footer, under a line, not in a panel over it.
 - The page colour (`PageColor`) is one of `tints()`, drawn over the wall or wallpaper and solid at the top.
 
-The profile itself is edited in a popup (`ProfileEdit`), which uses `AvatarPicker` and `CoverPicker`, the same components as the first-time setup, and `AccountPage` for the account name.
+The profile itself is edited in a popup (`ProfileEdit`), which uses `AvatarPicker` and `CoverPicker`, the same components as the first-time setup, and `AccountPage` for the account name. In both pickers an imported image has its own place, before the one that imports another. There is only one: importing again replaces it, and Edit removes it.
 
 Text (`ui/words`) and dividers (`draw_divider`) are regular tiles, also available on the home. A divider is a horizontal or vertical line without a box, of any length. It is changed in its options and has nothing to open.
 

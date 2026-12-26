@@ -102,10 +102,16 @@ void ProfileEdit::open_page(App& app, Row row) {
 void ProfileEdit::leave_page(App& app, const char* sound) {
     Profile me = *app.profiles.active();
     if (page_ == Photo) {
-        if (photo_.avatar.picture) save_png((profile_folder(me) / "avatar.png").string(), photo_.picture), forget_profile_pictures();
-        me.avatar = photo_.avatar, app.profiles.update(me);
+        const fs::path file = profile_folder(me) / "avatar.png";
+        std::error_code ec;
+        if (photo_.avatar.picture) save_png(file.string(), photo_.picture);
+        else fs::remove(file, ec);
+        me.avatar = photo_.avatar, app.profiles.update(me), app.picture_changed();
     } else if (page_ == Cover) {
-        if (cover_.banner == kOwnBanner) save_png((profile_folder(me) / "banner.png").string(), own_ = cover_.own);
+        const fs::path file = profile_folder(me) / "banner.png";
+        std::error_code ec;
+        if (cover_.banner == kOwnBanner) save_png(file.string(), own_ = cover_.own);
+        else fs::remove(file, ec);
         me.banner = cover_.banner, app.profiles.update(me), card_cover_.forget();
     } else if (page_ == Name) {
         me.name = app.settings.player = entry_.text;
@@ -170,7 +176,7 @@ void ProfileEdit::draw(App& app, Canvas& c) {
     if (!is_seen()) return;
     std::vector<Hint> hints;
     if (page_ == Photo) hints = photo_.hints(tr("pronto", "done"));
-    else if (page_ == Cover) hints = {{Act::Ok, cover_.verb()}, {Act::Back, tr("voltar", "back")}};
+    else if (page_ == Cover) hints = cover_.hints();
     else if (page_ == Handle) hints = handle_.hints(app);
     else if (page_ < kRows) hints = entry_.hints(app, tr("voltar", "back"));
     else if (row_ == Colour) hints = {{Act::Left, tr("trocar", "change")}, {Act::Back, tr("fechar", "close")}};

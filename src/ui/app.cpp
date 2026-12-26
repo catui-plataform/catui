@@ -628,6 +628,7 @@ void App::use_profile(const std::string& id) {
     if (visible) playing_.take(Profiles::hold_of(id));
     profiles.use(id);
     profiles.save();
+    picture_changed();
     settings.inside = true;
     settings.load();
     settings.controls(input);
@@ -851,10 +852,12 @@ void App::wear_card(const Friend& card, int banner, const std::string& pixels) {
     if (!pixels.empty()) {
         std::error_code ec;
         fs::create_directories(profile_folder(me), ec);
-        save_png((profile_folder(me) / "avatar.png").string(), picture_from(pixels)), forget_profile_pictures(), my_picture_of_.clear();
+        save_png((profile_folder(me) / "avatar.png").string(), picture_from(pixels)), picture_changed();
     }
     coming_picture_.clear(), profiles.update(me), settings.save();
 }
+
+void App::picture_changed() { forget_profile_pictures(), my_picture_of_.reset(); }
 
 void App::sign_in(const AccountLink::Answer& a) {
     leave_party(), friends.close(), friends_next_ = 0;

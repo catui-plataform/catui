@@ -349,6 +349,7 @@ public:
     const std::string& my_key() const { return account.token; }
     const std::string guest;  // Guest name used in parties while CATui is open.
     void sign_in(const AccountLink::Answer& a);
+    void picture_changed();  // Call after changing the custom picture, so the new one is sent.
     void sign_out();  // Used when deleting a profile. The account itself is not deleted.
     void lose_account();  // The account no longer exists, so the player becomes a guest.
     PartyLink party_link;
@@ -426,7 +427,8 @@ private:
     std::map<std::string, int> ways_;
     std::string inviting_;  // Friend to invite once the party is open.
     std::map<std::string, Image> pictures_;
-    std::string my_picture_, my_mark_, my_picture_of_;
+    std::string my_picture_, my_mark_;
+    std::optional<std::string> my_picture_of_;  // Profile of my_picture_. Reset to read it again.
     std::map<std::string, double> called_;
     Hold playing_;
     std::string account_of_;

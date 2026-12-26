@@ -645,7 +645,7 @@ private:
             case Step::Name: return name_.hints(app, tr("voltar", "back"));
             case Step::Done:
                 if (row_ == 1) return {{Act::Ok, tr("concluir", "finish")}, {Act::Back, tr("voltar", "back")}};
-                return {{Act::Ok, covers_.verb()}, {Act::Back, tr("voltar", "back")}};
+                return covers_.hints();
             case Step::Language: return {{Act::Ok, !picker_.last() ? app.canvas.w() < 300 ? tr("próxima", "next") : tr("próxima parte", "next part") : tr("continuar", "next")}, {Act::Back, tr("voltar", "back")}};
             case Step::Cat: return cat_.hints(tr("continuar", "next"));
             case Step::Discord: return {{Act::Ok, tr("escolher", "select")}, {Act::Back, tr("voltar", "back")}};
