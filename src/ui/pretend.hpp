@@ -32,6 +32,7 @@ public:
 
 private:
     void show(App& app);
+    void dress(App& app, Friend& f, int n);  // Gives them a profile page.
     void later(App& app, double seconds, std::function<void()> run);
     Friend* find(const std::string& address);
     PartySetup some_game(App& app);

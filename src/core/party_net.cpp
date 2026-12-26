@@ -40,6 +40,7 @@ int account_main(const std::string& server);
 namespace {
 
 using Clock = std::chrono::steady_clock;
+constexpr size_t kLongest = 192 * 1024;  // Longest message from the server, a piece of a page.
 double since(Clock::time_point t) { return std::chrono::duration<double>(Clock::now() - t).count(); }
 
 CURLM* waiting = nullptr;
@@ -140,7 +141,7 @@ bool talk(CURL* curl, std::string& code) {
         heard = Clock::now();
         if (!(frame->flags & CURLWS_TEXT)) continue;
         whole.append(part, n);
-        if (whole.size() > 64 * 1024) return false;
+        if (whole.size() > kLongest) return false;
         if (frame->bytesleft || frame->flags & CURLWS_CONT) continue;
         if (whole[0] == '~') {
             const size_t bar = whole.find('|');

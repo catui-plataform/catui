@@ -21,6 +21,7 @@ struct Notice;
 struct Hint;
 class TextEntry;
 class GamePicker;
+class FriendPage;
 class HoldAsk;
 class Menu;
 
@@ -57,7 +58,7 @@ private:
         bool member() const { return kind == Setup || kind == Of || kind == Leave; }
     };
     std::vector<Line> lines(const App& app) const;
-    enum class Choice { Call, Befriend, Remove, Accept, Refuse, Join, Dismiss, Leave, Clear };
+    enum class Choice { Page, Talk, Call, Befriend, Remove, Accept, Refuse, Join, Dismiss, Leave, Clear };
     std::vector<Choice> choices(const App& app, const Line& l) const;
     Line chosen(const App& app) const;
     int high_of(const Line& l) const;
@@ -71,6 +72,11 @@ private:
     bool reads(const App& app) const;  // The selected item has content to show.
     float opened(const App& app) const;
     bool chats(const App& app) const;
+    // The content shows the profile page of the selected friend instead of the conversation.
+    bool visits(const App& app) const;
+    void to_page(App& app);
+    void act_page(App& app, Act a);
+    void draw_page(App& app, Canvas& c, const Rect& r);
     // Key of the selected conversation, empty for the party.
     std::string with(const App& app) const;
     void turn(App& app, Place to);
@@ -165,6 +171,8 @@ struct Row {
     std::unique_ptr<HoldAsk> ask_;
     std::string leaving_;
     Rect row_at_;
+    std::unique_ptr<FriendPage> page_;
+    bool paging_ = false;  // Kept while the content closes, see `visits`.
     std::unique_ptr<GamePicker> picker_;
     bool picking_ = false;
     // Guides the leader through choosing a mode and a game after creating a party.

@@ -46,9 +46,12 @@ public:
     // Draws the label of a tile. game selects the icon: the image used in the library, -1 for the
     // player's own files, or kNoMark. art replaces it. For slideshows, n is the number of files, k
     // the current one and gone its progress. Falls back to Minimal or nothing if the tile is too
-    // small.
+    // small. picture is the image of `art` when it isn't a file.
     void draw_detail(App& app, Canvas& c, const Rect& r, int radius, Detail d, int game, const std::string& name, int n = 1, int k = 0, float gone = 0,
-                     const fs::path& art = {});
+                     const fs::path& art = {}, const std::shared_ptr<const Image>& picture = nullptr);
+    // Image received from a friend, already with the shape of the tile. mark identifies it. clear:
+    // it has transparency.
+    void draw_received(App& app, Canvas& c, const std::string& mark, const std::shared_ptr<const Image>& image, bool clear, const Rect& r, int radius);
 
 private:
     template <class Make>

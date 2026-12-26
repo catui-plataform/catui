@@ -85,6 +85,7 @@ Friend friend_of(const Json& m) {
     Friend f{m["id"].str_or(""), m["name"].str_or("?"), {}, int(m["xp"].as_int()), Status(std::clamp(int(m["status"].as_int()), 0, int(Status::Count) - 1)), m["playing"].str_or("")};
     f.avatar.face = int(a["face"].as_int()), f.avatar.fur = int(a["fur"].as_int()), f.avatar.marks = int(a["marks"].as_int()), f.avatar.color = int(a["color"].as_int()), f.avatar.back = int(a["back"].as_int());
     f.picture = a["picture"].str_or(""), f.address = m["address"].str_or(""), f.handle = m["handle"].str_or(""), f.here = m["here"].as_bool();
+    f.page = m["page"].str_or(""), f.banner = int(m["banner"].as_int());
     if (f.id.empty()) f.id = f.address;
     return f;
 }
@@ -100,6 +101,9 @@ static Json line_of(const Friend& me) {
 void FriendsLink::close() { link_.stop(), known_ = false, name_.clear(), address_.clear(), card_.reset(), told_.clear(), shown_.clear(), friends_ = made_up_, asks_ = made_up_asks_;
     // Request missing pictures again after reconnecting.
     std::erase_if(pictures_, [](const auto& one) { return one.second.empty(); });
+    for (auto& [_, visit] : visits_)
+        if (!visit.page || visit.page->of != visit.asked) visit.asked.clear();
+    sending_ = {}, kept_.clear();
 }
 
 void FriendsLink::tell(const Friend& me, int banner, int refuses, int seen) {
@@ -141,6 +145,28 @@ const std::string* FriendsLink::picture_of(const Friend& f) {
     else if (!it->second.empty()) return &it->second;
     return nullptr;
 }
+
+void FriendsLink::publish(SharedPage page) {
+    if (!known_) return;
+    Json j = Json::object();
+    j["type"] = "page", j["of"] = page.of, j["page"] = page_json(page);
+    if (link_.write(j.dump())) sending_ = std::move(page);
+}
+
+void FriendsLink::visit(const Friend& f) {
+    if (f.page.empty() || f.address.empty()) return;
+    Visit& visit = visits_[f.address];
+    visit.used = ++uses_;
+    if (visit.asked != f.page && known_ && f.address.rfind(kMadeUp, 0) != 0) visit.asked = f.page, order("visit", "address", f.address);
+    if (visits_.size() > kVisits) visits_.erase(std::min_element(visits_.begin(), visits_.end(), [](const auto& a, const auto& b) { return a.second.used < b.second.used; }));
+}
+
+const SharedPage* FriendsLink::page_of(const Friend& f) const {
+    const auto it = visits_.find(f.address);
+    return f.page.empty() || it == visits_.end() || !it->second.page ? nullptr : &*it->second.page;
+}
+
+void FriendsLink::make_up_page(const std::string& address, SharedPage page) { visits_[address] = {page.of, std::move(page), ++uses_}; }
 
 void FriendsLink::make_up(std::vector<Friend> friends, std::vector<Friend> asks) {
     for (std::vector<Friend>* all : {&friends_, &asks_}) std::erase_if(*all, [](const Friend& f) { return f.address.rfind(kMadeUp, 0) == 0; });
@@ -189,6 +215,21 @@ std::vector<FriendsLink::News> FriendsLink::update() {
             } else if (type == "picture") {
                 const std::string pixels = from_base64(j["data"].str_or("")), mark = j["of"].str_or("");
                 if (pixels.size() == size_t(kSide * kSide * 3) && mark_of(pixels) == mark) pictures_[mark] = pixels;
+            } else if (type == "want") {
+                const std::string of = j["of"].str_or("");
+                if (const auto it = sending_.pieces.find(of); it != sending_.pieces.end()) {
+                    Json piece = Json::object();
+                    piece["type"] = "piece", piece["of"] = of, piece["w"] = it->second.w, piece["h"] = it->second.h, piece["clear"] = it->second.clear, piece["data"] = base64(it->second.data);
+                    link_.write(piece.dump());
+                }
+            } else if (type == "kept") {
+                if (j["of"].str_or("") == sending_.of) kept_ = sending_.of, sending_ = {};
+            } else if (type == "page") {
+                if (const auto it = visits_.find(j["from"].str_or("")); it != visits_.end()) it->second.page = page_from(j["page"]), it->second.page->of = j["of"].str_or("");
+            } else if (type == "piece") {
+                const auto it = visits_.find(j["from"].str_or(""));
+                if (it != visits_.end() && it->second.page)
+                    it->second.page->pieces[j["of"].str_or("")] = {int(j["w"].as_int()), int(j["h"].as_int()), j["clear"].as_bool(), from_base64(j["data"].str_or(""))};
             } else if (type == "said") out.push_back({What::Said, from, j["text"].str_or("")});
             else if (type == "invite") out.push_back({What::Called, from, party_code(j["code"].str_or(""))});
             else if (type == "asked") out.push_back({What::Asked, from, ""});

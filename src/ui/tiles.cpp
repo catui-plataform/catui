@@ -36,7 +36,7 @@ void Room::draw(App& app, Canvas& c, const Rect& panel, int x, Entrance& entranc
 }
 
 // Special values for the game index in cache keys.
-constexpr int kRim = Tiles::kRim, kEmpty = -2, kFinish = -3, kLarge = -1, kSmall = -4, kMark = -5, kBare = -6, kMediaBare = -7;
+constexpr int kRim = Tiles::kRim, kEmpty = -2, kFinish = -3, kLarge = -1, kSmall = -4, kMark = -5, kBare = -6, kMediaBare = -7, kReceived = -8;
 
 // Shadow, faded edges and highlight drawn over the image.
 static Image finish(const Theme& t, const Look& look, bool dark, int width, int height, int radius) {
@@ -160,7 +160,7 @@ void Tiles::draw_media(App& app, Canvas& c, MediaShown& s, const Media& m, const
 }
 
 void Tiles::draw_detail(App& app, Canvas& c, const Rect& r, int radius, Detail d, int game, const std::string& name, int n, int k, float gone,
-                        const fs::path& art) {
+                        const fs::path& art, const std::shared_ptr<const Image>& picture) {
     if (d == Detail::Off || r.w < 28 || r.h < 30) return;
     if (d == Detail::Detailed && r.w < 44) d = Detail::Minimal;
     const Theme& t = app.theme();
@@ -173,7 +173,9 @@ void Tiles::draw_detail(App& app, Canvas& c, const Rect& r, int radius, Detail d
     const Rect bar{r.x + 4, r.bottom() - 4 - kHigh, d == Detail::Minimal ? kHigh : std::min(r.w - 8, words), kHigh};
     draw_panel(app, c, bar, true, round);
     const Rect icon{bar.x + kMargin, bar.y + kMargin, side, side};
-    if (!art.empty() || game == kNoMark) {
+    if (picture) {
+        c.fine(picture, kept(app, kMark, icon, inner, [&] { return cover_fit(*picture, side, side); }, "|" + art.string()), icon, inner, 1, 0, 0);
+    } else if (!art.empty() || game == kNoMark) {
         const Image& mark = kept(app, kMark, icon, inner, [&] { return game_picture(app, -1, name, side, side, art); }, "|" + art.string());
         c.fine(art.empty() ? nullptr : app.art.image(art), mark, icon, inner, 1, 0, 0);
     } else if (game < 0) {
@@ -202,6 +204,13 @@ void Tiles::draw_detail(App& app, Canvas& c, const Rect& r, int radius, Detail d
         c.fill({x0, y, full, 2}, app.look.accent);
         if (full < x1 - x0 && filled > float(full)) c.fill({x0 + full, y, 1, 2}, mix(t.panel_light, app.look.accent, filled - float(full)));
     }
+}
+
+void Tiles::draw_received(App& app, Canvas& c, const std::string& mark, const std::shared_ptr<const Image>& image, bool clear, const Rect& r, int radius) {
+    const Image& small = kept(app, kReceived, r, radius, [&] { return cover_fit(*image, r.w, r.h); }, mark);
+    if (clear) return c.blend(small, r.x, r.y);
+    c.fine(image, small, r, radius, 1, 0, 0);
+    c.blend(kept(app, kFinish, r, radius, [&] { return finish(app.theme(), app.look, app.settings.dark, r.w, r.h, radius); }), r.x - kRim, r.y - kRim);
 }
 
 const char* detail_name(Detail d) {

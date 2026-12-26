@@ -31,6 +31,7 @@
 #include "ui/spots.hpp"
 #include "ui/dock.hpp"
 #include "ui/notices.hpp"
+#include "ui/page_share.hpp"
 #include "ui/player_bubble.hpp"
 #include "ui/player_page.hpp"
 #include "ui/pretend.hpp"
@@ -336,6 +337,7 @@ public:
     Party party;
     Pretend pretend;
     FriendsLink friends;
+    PageShare page_share;
     Account account;
     const std::string& my_key() const { return account.token; }
     const std::string guest;  // Guest name used in parties while CATui is open.

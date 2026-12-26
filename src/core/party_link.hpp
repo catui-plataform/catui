@@ -11,6 +11,7 @@
 
 #include "core/json.hpp"
 #include "core/party.hpp"
+#include "core/shared_page.hpp"
 
 struct SDL_Process;
 
@@ -77,6 +78,16 @@ public:
     void show(const std::string& mark, const std::string& pixels);
     // Requests the picture on the first call. Returns nullptr until it arrives.
     const std::string* picture_of(const Friend& f);
+    // Sends our profile page. The server asks for the pieces it doesn't have, and take_kept returns
+    // its hash once everything was stored.
+    void publish(SharedPage page);
+    bool publishing() const { return !sending_.of.empty(); }
+    std::string take_kept() { return std::exchange(kept_, {}); }
+    // Requests the page of a friend, if we don't have it or it changed. Call it while it's visible.
+    void visit(const Friend& f);
+    // Returns nullptr until it arrives. While a new version is on its way, this is the old one.
+    const SharedPage* page_of(const Friend& f) const;
+    void make_up_page(const std::string& address, SharedPage page);
     // Adds simulated friends (ui/pretend). Requests to them are never sent.
     void make_up(std::vector<Friend> friends, std::vector<Friend> asks);
     struct Order {
@@ -105,6 +116,16 @@ private:
     std::map<std::string, std::string> pictures_;
     void order(const char* type, const char* a, const std::string& av, const char* b = nullptr, const std::string& bv = "");
     void sort();
+    SharedPage sending_;
+    std::string kept_;
+    struct Visit {
+        std::string asked;  // Hash of the page that was requested last.
+        std::optional<SharedPage> page;
+        uint64_t used = 0;
+    };
+    static constexpr size_t kVisits = 8;
+    std::map<std::string, Visit> visits_;  // By address.
+    uint64_t uses_ = 0;
     PartyProcess link_;
     bool known_ = false, over_ = false;
     std::optional<Card> card_;

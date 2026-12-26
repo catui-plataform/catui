@@ -28,8 +28,8 @@ Some features need the internet. This page explains what each one sends, who rec
 | | |
 |---|---|
 | **When** | Only if you use an account |
-| **What is sent** | Your account name, a proof derived from your password (never the password itself), your card (name, cat or picture, and experience), your friends, your messages and what you are playing |
-| **Who receives it** | The CATui server |
+| **What is sent** | Your account name, a proof derived from your password (never the password itself), your card (name, cat or picture, and experience), your profile page (its cover, phrase, colour and tiles, with the names and pictures of what you put on it), your friends, your messages and what you are playing |
+| **Who receives it** | The CATui server. Your friends receive your card and, when they open it, your profile page |
 | **What is kept** | Everything except your messages and what you are playing, for as long as the account exists |
 
 ### The store

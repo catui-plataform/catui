@@ -801,6 +801,7 @@ void App::with_friends(const Friend& me) {
         if (card->newer) settings.refuses = card->refuses, wear_card(*card->newer, card->banner, "");
         if (card->version != account.version || card->discord != account.discord) account.version = card->version, account.discord = card->discord, account.save();
     }
+    page_share.update(*this);
     if (friends.took_over()) {
         account = {}, account.save(), alert(tr("entre de novo na sua conta", "sign in to your account again"));
     }

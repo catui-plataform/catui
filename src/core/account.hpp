@@ -1,5 +1,6 @@
-// Online account linked to a profile: name, avatar, experience and friends. Saves and games are
-// never uploaded. Players without an account are guests, and the server keeps nothing about them.
+// Online account linked to a profile: name, avatar, experience, friends and the profile page
+// (ui/page_share). Saves and games are never uploaded. Players without an account are guests, and
+// the server keeps nothing about them.
 // Requests go through catui_party (account_net.cpp). Only the session token is stored on disk,
 // never the password.
 #pragma once
@@ -20,6 +21,7 @@ struct Account {
     bool password = true;  // False for accounts created with Discord, until a password is set.
     // Version of the profile card we have. The server sends a newer one if there is one.
     int version = 0;
+    std::string page;  // Hash of the profile page we last sent. Empty if there is none.
     bool in() const { return !token.empty(); }
     void load();
     void save() const;

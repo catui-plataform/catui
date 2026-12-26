@@ -736,6 +736,7 @@ The status is in the options, the third section of the rail, with what the playe
 
 - Ok on a row enters it. On a friend, it opens the conversation. Only Ok does this, never a direction, because right used to call people by accident.
 - Everything else that can be done with a row is in a menu beside it (`Menu`: invite to the party, remove, by holding), always opened with Edit. No other button does the same.
+- The menu of a friend also opens their profile page (see below), and so does clicking their name above a conversation.
 - Leaving the party is a separate row, the last one on its card and always visible. Ok asks for confirmation.
 - Ok on a friend request or party invite opens the menu, to accept or refuse. A single press does neither.
 - Each friend has only one call at a time, the latest (`Notices::push`), and calls are at the top of the list.
@@ -750,9 +751,13 @@ In a party, the page opens on its conversation. With a keyboard, the player can 
 
 When the page is closed, the bubble shows who wrote and what, unless the player is busy.
 
+### Profile page of a friend
+
+It opens in the content part, like a conversation (`ui/friend_page`): the cover, the cat, the name, the phrase, the level, what they are playing and the tiles they arranged, over the colour of their page. It is only for display. Ok goes to the conversation. It also works while the friend is offline, because the page is on the server.
+
 ### Testing with simulated friends
 
-- The "friends" tab in F8 adds simulated friends to the list (`ui/pretend`), so everything can be tried alone and without a server, including being invited to someone else's party. Messages to them never reach the network (`FriendsLink::order`), and the party exists only on this computer.
+- The "friends" tab in F8 adds simulated friends to the list (`ui/pretend`), with different profile pages made from the library, so everything can be tried alone and without a server, including being invited to someone else's party. Messages to them never reach the network (`FriendsLink::order`), and the party exists only on this computer.
 - The "party" tab in F8 and the `party` command create simulated friends (`App::fake_party`) who join, leave, call, talk, play and are busy. `status` changes the status.
 - The `notify` command sends a letter from outside (`catui call notify`, or the script word `notify:mastery`). The "notice" tab in F8 sends each type, five at once, or a long one.
 
@@ -804,7 +809,7 @@ A direct connection over the internet reveals each player's IP address to the ot
 
 ## Accounts
 
-An account (`core/account`) makes the player the same person on any computer, with the same name, cat, experience, cover and friends. It never includes saves or games. Players sign in with a name and password, or with Discord.
+An account (`core/account`) makes the player the same person on any computer, with the same name, cat, experience, cover and friends. It also has the profile page, for their friends to see. It never includes saves or games. Players sign in with a name and password, or with Discord.
 
 Without an account the player is a guest, and nothing about them is saved on the server. Guests can create a party or join one with its code. They appear as `guest` plus four random digits (`App::guest`). The server accepts no other name from a guest, so nobody can pretend to be someone else. They have no friends list, and the button to add friends leads to the account page instead.
 
@@ -847,6 +852,18 @@ Players with an account are connected while their profile is open, but never in 
 
 Custom profile pictures are sent as pixels (32 x 32), never as a file, so nothing received from another computer has to be decoded. The card seen by friends and party members contains an identifier of the picture, which is used to request it once (`App::picture_of`).
 
+### Profile pages over the network
+
+`PageShare` (`ui/page_share`) sends the profile page when the player leaves it, or when they connect after changing it. The page (`core/shared_page`) has everything needed to draw it, because a friend may not have the same games: the text, the position of each tile, and an image of each one as it was cropped.
+
+- The images are BC1 blocks (`gfx/blocks`), with 4 bits of alpha when they are transparent. As with the profile pictures, an image file from another computer is never decoded. The size of the data is fixed by the size of the image, so there is nothing to parse.
+- An animation or a slideshow is sent as its first image.
+- They are prepared one per frame, and never during a game.
+- The page is identified by a hash of its files, not of its images, so nothing is loaded at the start when it has not changed. The hash of the last page stored by the server is in `account.json`.
+- A computer whose page is empty and never sent one does not replace the one on the server. Neither does one where the games of the page are missing, such as an unplugged disk, until the page is edited.
+- The server asks for the images it does not have, one at a time, and replaces the old page once it has them all. The hash is part of the card, so friends see that it changed and request it again if they are looking at it.
+- Only friends can request it.
+
 ### The connection
 
 The connection runs in a separate program, `catui_party`, which exchanges one line of JSON at a time with the app. It lives as long as the party. The app never waits for the network and never loads networking code. If the connection drops, it reconnects to the same party for up to two minutes, and the list of friends stays as it was.
@@ -856,7 +873,7 @@ The connection runs in a separate program, `catui_party`, which exchanges one li
 The server is a Cloudflare Worker in its own private repository, `catui-server`, with three types of object:
 
 - One per party. It only relays messages between the members, and forgets an empty party after ten minutes.
-- One per player, with their name, card, friends and pending requests. It never stores what they say or play.
+- One per player, with their name, card, profile page, friends and pending requests. It never stores what they say or play.
 - One per registered name.
 
 It is designed for Cloudflare's free plan: an object with no activity sleeps, and pings do not wake it.

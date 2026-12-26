@@ -4,12 +4,13 @@
 #include <utility>
 
 #include "ui/app.hpp"
+#include "ui/page_share.hpp"
 
 namespace catui {
 
 static Friend made_up(int n, bool here) {
     Friend f = made_up_friend(n);
-    f.address = kMadeUp + f.id, f.id = f.address, f.here = here;
+    f.handle = f.id, f.address = kMadeUp + f.id, f.id = f.address, f.here = here;
     return f;
 }
 
@@ -22,6 +23,55 @@ Friend* Pretend::find(const std::string& address) {
 
 void Pretend::later(App& app, double seconds, std::function<void()> run) { due_.push_back({app.time + seconds, std::move(run)}); }
 void Pretend::show(App& app) { app.friends.make_up(friends_, asks_); }
+
+// Different pages, made with the games of the library. The last one never arranged theirs.
+void Pretend::dress(App& app, Friend& f, int n) {
+    struct Block {
+        Tile::Kind kind;
+        Cells at;
+        Detail detail = Detail::Off;
+        const char *pt = "", *en = "";
+    };
+    struct Design {
+        const char *pt, *en, *color;
+        int banner;
+        std::vector<Block> blocks;
+    };
+    using enum Tile::Kind;
+    static const Design designs[] = {
+        {"só mais uma fase e eu durmo", "one more level and i sleep", "pink", 5,
+         {{Game, {0, 0, 2, 3}, Detail::Detailed}, {Words, {2, 0, 3, 1}, {}, "meus favoritos de sempre", "my all time favorites"}, {Game, {2, 1, 2, 2}}, {Game, {4, 1, 1, 1}}, {Game, {4, 2, 1, 1}},
+          {Media, {5, 0, 3, 2}}, {Game, {8, 0, 1, 1}}, {Game, {8, 1, 1, 1}}, {Game, {5, 2, 2, 1}, Detail::Detailed}, {Game, {7, 2, 2, 1}}}},
+        {"zerando tudo que tem gato", "finishing every game with a cat", "blue", 2,
+         {{Media, {0, 0, 3, 3}}, {Divider, {3, 0, 6, 1}}, {Game, {3, 1, 2, 2}, Detail::Detailed}, {Game, {5, 1, 2, 2}, Detail::Detailed}, {Game, {7, 1, 2, 2}, Detail::Detailed}}},
+        {"", "", "", 4, {{Game, {0, 0, 1, 1}}, {Game, {1, 0, 1, 1}}, {Game, {2, 0, 1, 1}}, {Game, {0, 1, 3, 2}, Detail::Detailed}, {Words, {4, 1, 4, 1}, {}, "aceito desafio no bomberman", "challenge me at bomberman"}}},
+        {"jogo de noite, me chama", "i play at night, call me", "purple", 0,
+         {{Game, {0, 0, 2, 2}}, {Game, {2, 0, 2, 2}}, {Game, {4, 0, 2, 2}}, {Media, {6, 0, 3, 2}}, {Words, {0, 2, 6, 1}, {}, "procurando gente pra party todo sábado", "looking for a party every saturday"}, {Game, {6, 2, 1, 1}}, {Game, {7, 2, 2, 1}}}},
+    };
+    if (n >= int(std::size(designs))) return void(f.banner = 6);
+    const Design& design = designs[n];
+    SharedPage page;
+    page.phrase = tr(design.pt, design.en), page.color = design.color, f.banner = design.banner;
+    std::vector<int> games;
+    for (int i = 0; i < int(app.library.games().size()); ++i)
+        if (!app.library.games()[size_t(i)].art.empty()) games.push_back(i);
+    size_t turn = size_t(n) * 7;
+    for (const Block& b : design.blocks) {
+        Tile t;
+        t.kind = b.kind, t.at = b.at, t.detail = b.detail, t.words = tr(b.pt, b.en);
+        if ((t.is_game() || t.is_media()) && !games.empty()) {
+            const int game = games[turn++ * 5 % games.size()];
+            const catui::Game& g = app.library.games()[size_t(game)];
+            if (t.is_game()) t.game = game, t.path = g.path;
+            else if (const std::vector<fs::path> seen = seen_of(g); !seen.empty()) t.media.files = {seen.back()};
+        }
+        SharedPiece piece;
+        SharedTile& out = page.tiles.emplace_back(shared_tile(app, t));
+        if (piece_of(app, t, piece, true) == PieceState::Ready) out.picture = add_piece(page, std::move(piece));
+    }
+    page.of = f.page = FriendsLink::mark_of(page_json(page).dump());
+    app.friends.make_up_page(f.address, std::move(page));
+}
 
 PartySetup Pretend::some_game(App& app) {
     PartySetup set;
@@ -39,6 +89,7 @@ void Pretend::turn(App& app, bool on) {
     on_ = on, due_.clear(), friends_.clear(), asks_.clear();
     if (on) {
         for (int i = 0; i < 5; ++i) friends_.push_back(made_up(i, i < 4));
+        for (int i = 0; i < 5; ++i) dress(app, friends_[size_t(i)], i);
         friends_[1].playing = some_game(app).game;
     } else if (party_) app.leave_party();
     show(app);

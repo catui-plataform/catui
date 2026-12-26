@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "ui/friend_page.hpp"
 #include "ui/game_picker.hpp"
 #include "ui/menu.hpp"
 #include "ui/notices.hpp"
@@ -49,7 +50,7 @@ static int draw_waiting(App& app, Canvas& c, int x, int cy, int count, float sin
 }
 static void draw_news_dot(App& app, Canvas& c, int x, int y) { c.fill_round({x, y, 6, 6}, app.theme().panel, 3), c.fill_round({x + 1, y + 1, 4, 4}, brand::orange, 2); }
 
-PlayerPage::PlayerPage() : entry_(std::make_unique<TextEntry>()), menu_(std::make_unique<Menu>()), ask_(std::make_unique<HoldAsk>()), picker_(std::make_unique<GamePicker>()) {}
+PlayerPage::PlayerPage() : entry_(std::make_unique<TextEntry>()), menu_(std::make_unique<Menu>()), ask_(std::make_unique<HoldAsk>()), page_(std::make_unique<FriendPage>()), picker_(std::make_unique<GamePicker>()) {}
 PlayerPage::~PlayerPage() = default;
 bool PlayerPage::typing() const { return typing_ != Typing::No || (picking_ && picker_->typing()); }
 
@@ -98,6 +99,10 @@ float PlayerPage::opened(const App& app) const { return still() ? float(wide_) :
 bool PlayerPage::chats(const App& app) const {
     const Line l = chosen(app);
     return l.kind == Line::All || l.kind == Line::Of || l.kind == Line::Friend;
+}
+bool PlayerPage::visits(const App& app) const {
+    const Line l = chosen(app);
+    return paging_ && (l.kind == Line::Of || l.kind == Line::Friend) && app.friends.find(l.who->address);
 }
 std::string PlayerPage::with(const App& app) const {
     const Line l = chosen(app);
@@ -218,8 +223,19 @@ void PlayerPage::say(App& app, const std::string& text) {
 
 void PlayerPage::write() { typing_ = Typing::Words, typing_t_ = 0, back_to_ = 0, entry_->start("", kPartySaid, true, true), entry_->both_cases(); }
 
+void PlayerPage::to_page(App& app) {
+    paging_ = true, typing_ = Typing::No, quick_ = -1, part_ = Part::Body, page_->open();
+    app.mixer.sfx("open");
+}
+
+void PlayerPage::act_page(App& app, Act a) {
+    if (a == Act::Left) return part_ = Part::List, app.mixer.sfx("nav");
+    if (a == Act::Ok) return to_chat(app), app.mixer.sfx("open");
+    if (a == Act::Edit) return open_menu(app);
+}
+
 void PlayerPage::to_chat(App& app) {
-    part_ = Part::Body, quick_ = -1;
+    part_ = Part::Body, quick_ = -1, paging_ = false;
     if (!app.input.using_gamepad()) write();
 }
 
@@ -325,6 +341,7 @@ void PlayerPage::press(App& app, Act a) {
     if (a == Act::Menu) return close(app);
     if (part_ == Part::Body) {
         if (a == Act::Back) return leave_chat(app);
+        if (visits(app)) return act_page(app, a);
         return chosen(app).kind == Line::Setup ? act_setup(app, a) : act_chat(app, a);
     }
     const bool pad = app.input.using_gamepad();
@@ -355,7 +372,9 @@ std::vector<PlayerPage::Choice> PlayerPage::choices(const App& app, const Line& 
     if (l.kind != Line::Friend && l.kind != Line::Of) return {};
     std::vector<Choice> out;
     const bool is_friend = app.friends.find(l.who->address);
+    if (part_ == Part::Body && visits(app)) out.push_back(Choice::Talk);
     if (l.kind == Line::Friend && l.who->here && !app.party.full()) out.push_back(Choice::Call);
+    if (is_friend && !(part_ == Part::Body && visits(app))) out.push_back(Choice::Page);
     if (!is_friend && !l.who->address.empty() && app.friends.known()) out.push_back(Choice::Befriend);
     if (is_friend) out.push_back(Choice::Remove);
     return out;
@@ -373,6 +392,8 @@ void PlayerPage::open_menu(App& app) {
         menu_->items.push_back({text, [this, run] { menu_->close(), run(); }, nullptr, nullptr, icon, danger});
     };
     for (const Choice one : all) switch (one) {
+            case Choice::Page: add(tr("ver perfil", "see profile"), mask::eye, false, [this, &app] { to_page(app); }); break;
+            case Choice::Talk: add(tr("conversar", "talk"), mask::chat, false, [this, &app] { to_chat(app); }); break;
             case Choice::Call: add(app.called(who) ? tr("chamar de novo", "call again") : tr("chamar pra party", "call to the party"), mask::people, false, [&app, who] { app.invite(who); }); break;
             case Choice::Befriend: add(tr("adicionar amigo", "add as a friend"), mask::people, false, [&app, who] { app.friends.befriend_address(who.address); }); break;
             case Choice::Remove: add(tr("remover amigo", "remove friend"), mask::trash, true, [this, &app, who] { leaving_ = who.address, ask_->open(app); }); break;
@@ -478,6 +499,7 @@ std::vector<Hint> PlayerPage::hints(App& app) const {
         else if (app.party_run()) out.insert(out.begin(), {Act::Ok, tr("entrar", "join")});
         return out;
     }
+    if (part_ == Part::Body && visits(app)) return {{Act::Edit, tr("opções", "options")}, {Act::Ok, tr("conversar", "talk")}, {Act::Back, tr("voltar", "back")}};
     if (place_ == Options && part_ == Part::List) return {{Act::Ok, option_ < int(Status::Count) ? tr("escolher", "select") : tr("mudar", "change")}, {Act::Back, tr("fechar", "close")}};
     std::vector<Hint> out;
     const std::vector<Line> all = lines(app);
@@ -514,7 +536,9 @@ void PlayerPage::update(App& app, double dt) {
     if (menu_->is_open() && (part_ == Part::Rail || choices(app, chosen(app)).empty())) menu_->close();
     menu_->update(dt);
     if (menu_->is_seen()) menu_->aim(row_at_, app.canvas.w(), app.canvas.h(), dt);
-    if (ask_->update(app, dt)) app.friends.unfriend(leaving_), app.mixer.sfx("back"), app.alert(tr("não é mais seu amigo", "is your friend no more"));
+    page_->update(dt);
+    if (part_ == Part::Body && visits(app)) app.friends.visit(*chosen(app).who);
+    if (ask_->update(app, dt)) part_ = Part::List, app.friends.unfriend(leaving_), app.mixer.sfx("back"), app.alert(tr("não é mais seu amigo", "is your friend no more"));
     if (part_ != Part::Body || chosen(app).kind != Line::Setup || !app.leads()) picking_ = making_ = false;
     if (picking_) picker_->update(app, dt);
     // Wait until the selection stops moving before expanding the content.
@@ -537,7 +561,7 @@ void PlayerPage::update(App& app, double dt) {
     at = std::clamp(at, 0, std::max(0, n - 1));
     if (place_ == Together) {
         if (const std::string now = with(app); now != with_) with_ = now, back_ = back_to_ = 0, shown_ = 0;
-        if (open_ && chats(app) && part_ == Part::Body) app.party.seen(with_);
+        if (open_ && chats(app) && part_ == Part::Body && !visits(app)) app.party.seen(with_);
         if (const std::string code = app.party_code(); made_ && !code.empty()) made_ = false, SDL_SetClipboardText(code.c_str()), app.alert(tr("código copiado", "code copied"));
     }
     if (open_ && place_ == Letters && n && !all[size_t(at)].letter->read && shown_ > 0.5f) app.notices.read(all[size_t(at)].letter->id);
@@ -599,6 +623,7 @@ void PlayerPage::draw_inside(App& app, Canvas& c, const Rect& body, int most) {
     if (!narrow) c.set_clip(intersect(was, {list.right() + 1, body.y + 1, body.right() - list.right() - 2, body.h - 1}));
     const Rect at = narrow ? rest : rest.moved(-int(std::lround((1 - std::min(1.f, opened(app))) * 60)), 0);
     if (place_ == Letters) draw_letter(app, c, at);
+    else if (visits(app)) draw_page(app, c, at);
     else if (chats(app)) draw_chat(app, c, at);
     else if (chosen(app).kind == Line::Setup) draw_setup(app, c, at);
     c.set_clip(was);
@@ -989,6 +1014,17 @@ void PlayerPage::draw_line(App& app, Canvas& c, const Line& l, const Rect& r, bo
     }
 }
 
+void PlayerPage::draw_page(App& app, Canvas& c, const Rect& r) {
+    const Friend& f = *chosen(app).who;
+    const Rect cover = page_->draw(app, c, r, f);
+    if (f.playing.empty()) return;
+    const int text = std::min(Canvas::text_width(f.playing, Font::Thin), cover.w / 2 - 30);
+    const Rect chip{cover.right() - 4 - text - 32, cover.bottom() - 4 - 21, text + 32, 21};
+    draw_panel(app, c, chip, true, std::min(app.look.tile(), 6));
+    draw_game(app, c, f.playing, chip.x + 18, chip.cy(), 15);
+    c.text(chip.x + 24, chip.cy() - 2, ellipsis(f.playing, text, Font::Thin), app.theme().text, Font::Thin);
+}
+
 void PlayerPage::draw_chat(App& app, Canvas& c, const Rect& r) {
     const Theme& t = app.theme();
     const Rect in{r.x + 12, r.y, r.w - 24, r.h};
@@ -996,7 +1032,9 @@ void PlayerPage::draw_chat(App& app, Canvas& c, const Rect& r) {
     const Friend* f = whom.empty() ? nullptr : app.person(whom);
     if (f) draw_friend(app, c, in.x + 11, r.y + 15, 23, *f, f->here || chosen(app).kind == Line::Of);
     const std::string whose = ellipsis(f ? f->name : "party", in.w - (f ? 90 : 0), Font::Big);
-    c.text(in.x + (f ? 31 : 0), r.y + 11, whose, t.text, Font::Big);
+    const bool opens = f && app.friends.find(f->address);
+    const bool under = opens && app.spots.add(c, {in.x, r.y + 3, 34 + Canvas::text_width(whose, Font::Big), kHead - 5}, nullptr, [this](App& app) { to_page(app); });
+    c.text(in.x + (f ? 31 : 0), r.y + 11, whose, under ? app.look.accent : t.text, Font::Big);
     if (f && !f->playing.empty()) {
         const int to = in.right() - draw_game(app, c, f->playing, in.right(), r.y + 16, 21), from = in.x + 31 + Canvas::text_width(whose, Font::Big) + 14;
         const std::string game = ellipsis(f->playing, std::max(0, to - from), Font::Thin);

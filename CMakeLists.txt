@@ -57,7 +57,7 @@ else()
 endif()
 target_include_directories(catui PRIVATE src)
 # Optimize for size, these are simple screens where the drawing is done by the canvas.
-set_source_files_properties(src/ui/settings.cpp src/ui/account_page.cpp src/ui/welcome.cpp src/ui/player_page.cpp src/ui/debug.cpp src/ui/pretend.cpp src/api/api.cpp src/core/account.cpp src/core/party_link.cpp src/session/netplay.cpp PROPERTIES COMPILE_OPTIONS -Os)
+set_source_files_properties(src/ui/settings.cpp src/ui/account_page.cpp src/ui/welcome.cpp src/ui/player_page.cpp src/ui/debug.cpp src/ui/pretend.cpp src/ui/page_share.cpp src/ui/friend_page.cpp src/api/api.cpp src/core/account.cpp src/core/party_link.cpp src/core/shared_page.cpp src/session/netplay.cpp PROPERTIES COMPILE_OPTIONS -Os)
 target_include_directories(catui SYSTEM PRIVATE third_party/stb third_party/dr_libs third_party/gl third_party/libretro third_party/vulkan)
 target_compile_definitions(catui PRIVATE CATUI_SOURCE_DIR="${CMAKE_SOURCE_DIR}" CATUI_VERSION="${PROJECT_VERSION}")
 target_link_libraries(catui PRIVATE SDL3::SDL3 ${CMAKE_DL_LIBS})  # dl: loads NVML (core/sensors)
