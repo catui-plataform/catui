@@ -235,7 +235,7 @@ struct Settings {
 const Theme& theme_of(const Profile& p);
 
 inline constexpr const char* kVersion = CATUI_VERSION;
-inline constexpr int kBuild = 1;  // Increase it for every release.
+inline constexpr int kBuild = 2;  // Increase it for every release.
 
 class App;
 
