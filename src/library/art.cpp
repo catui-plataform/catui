@@ -1,0 +1,466 @@
+#include "library/art.hpp"
+
+#include <algorithm>
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <thread>
+
+#include "core/json.hpp"
+#include "core/profiles.hpp"
+#include "library/media.hpp"
+
+namespace catui {
+
+static fs::path imported_dir(const Game& game) { return data_dir() / "art" / game.system->id / game.stem(); }
+
+// File names used by each service. Images are sorted by preference for a tile: the plain box comes
+// before iiSU's framed one.
+struct Service {
+    const char* name;
+    std::vector<const char*> art;
+    const char* logo;
+};
+static const std::vector<Service>& services() {
+    static const std::vector<Service> all = {
+        {"iidb", {"boxart", "icon", "hero", "banner", "screenshot"}, "logo"},
+        {"launchbox", {std::begin(kLaunchBoxArt), std::end(kLaunchBoxArt)}, kLaunchBoxLogo},
+    };
+    return all;
+}
+static fs::path arrivals_file(const Game& game) { return game.media_dir() / "arrivals.json"; }
+
+// Files that belong to another game it was wrongly matched with before (library/media).
+static std::vector<std::string> left_of(const Game& game) {
+    std::vector<std::string> out;
+    try {
+        if (const std::string text = read_text(game.media_dir() / kMediaLeft); !text.empty()) {
+            const Json names = Json::parse(text);
+            for (const Json& name : names.arr()) out.push_back(name.str_or(""));
+        }
+    } catch (const std::exception&) {
+    }
+    return out;
+}
+
+// Existing files for the given slots, following the names used by catui_media: numbered ones
+// (screenshot-2.png), then the ones picked from the gallery (screenshot-id4512.png).
+static std::vector<fs::path> files_of(const Game& game, const std::vector<const char*>& slots, const std::vector<const char*>& exts = {".png", ".jpg", ".jpeg", ".gif"}) {
+    std::vector<fs::path> out, chosen;
+    std::error_code ec;
+    const std::vector<std::string> left = left_of(game);
+    for (const char* slot : slots) {
+        for (int n = 1; n <= 6; ++n)
+            for (const char* ext : exts)
+                if (const fs::path p = game.media_dir() / (std::string(slot) + (n > 1 ? "-" + std::to_string(n) : "") + ext); fs::is_regular_file(p, ec)) out.push_back(p);
+        const std::string mark = std::string(slot) + "-id";
+        for (fs::directory_iterator it(game.media_dir(), ec), end; !ec && it != end; it.increment(ec)) {
+            const std::string stem = it->path().stem().string(), ext = it->path().extension().string();
+            if (stem.starts_with(mark) && std::find_if(exts.begin(), exts.end(), [&](const char* e) { return ext == e; }) != exts.end()) chosen.push_back(it->path());
+        }
+        std::sort(chosen.begin(), chosen.end());
+        out.insert(out.end(), chosen.begin(), chosen.end());
+        chosen.clear();
+    }
+    if (!left.empty()) std::erase_if(out, [&](const fs::path& p) { return std::find(left.begin(), left.end(), p.filename().string()) != left.end(); });
+    return out;
+}
+
+// Services sorted by arrivals.json. The ones not listed there keep their default order.
+static std::vector<const Service*> in_order(const Game& game) {
+    std::vector<const Service*> out;
+    try {
+        const Json names = Json::parse(read_text(arrivals_file(game)));
+        for (const Json& name : names.arr())
+            for (const Service& s : services())
+                if (name.str_or("") == s.name && std::find(out.begin(), out.end(), &s) == out.end()) out.push_back(&s);
+    } catch (const std::exception&) {
+    }
+    for (const Service& s : services())
+        if (std::find(out.begin(), out.end(), &s) == out.end()) out.push_back(&s);
+    return out;
+}
+
+void note_arrivals(const Game& game) {
+    std::vector<std::string> noted;
+    try {
+        const Json names = Json::parse(read_text(arrivals_file(game)));
+        for (const Json& name : names.arr()) noted.push_back(name.str_or(""));
+    } catch (const std::exception&) {
+    }
+    bool more = false;
+    for (const Service& s : services()) {
+        if (std::find(noted.begin(), noted.end(), s.name) != noted.end()) continue;
+        std::vector<const char*> all = s.art;
+        all.push_back(s.logo);
+        if (!files_of(game, all).empty()) noted.push_back(s.name), more = true;
+    }
+    if (!more) return;
+    Json list = Json::array();
+    for (const std::string& n : noted) list.push(n);
+    const std::string text = list.dump() + "\n";
+    write_file(arrivals_file(game), text.data(), text.size());
+}
+
+// Images or logos of all services, followed by the imported ones with the given prefix.
+static std::vector<fs::path> pictures(const Game& game, bool logo, const char* own) {
+    std::vector<fs::path> out;
+    std::error_code ec;
+    for (const Service* s : in_order(game)) {
+        const std::vector<fs::path> files = files_of(game, logo ? std::vector<const char*>{s->logo} : s->art);
+        out.insert(out.end(), files.begin(), files.end());
+    }
+    std::vector<fs::path> mine;
+    for (fs::directory_iterator it(imported_dir(game), ec), end; !ec && it != end; it.increment(ec))
+        if (it->is_regular_file(ec) && is_picture(it->path()) && it->path().filename().string().starts_with(own)) mine.push_back(it->path());
+    std::sort(mine.begin(), mine.end());
+    out.insert(out.end(), mine.begin(), mine.end());
+    return out;
+}
+
+bool is_picture(const fs::path& file) {
+    std::string e = file.extension().string();
+    std::transform(e.begin(), e.end(), e.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+    return e == ".png" || e == ".jpg" || e == ".jpeg" || e == ".bmp";
+}
+
+std::vector<fs::path> art_of(const Game& game) { return pictures(game, false, "own"); }
+std::vector<fs::path> logos_of(const Game& game) { return pictures(game, true, "logo"); }
+std::vector<fs::path> web_art_of(const Game& game) {
+    std::vector<fs::path> out = art_of(game);
+    const auto addresses = game.web_addresses();
+    std::erase_if(out, [&](const fs::path& p) { return p.parent_path() != game.media_dir() || !addresses.count(p.filename().string()); });
+    return out;
+}
+
+std::string media_name(const std::vector<fs::path>& files, size_t k) {
+    const fs::path media = data_dir() / "media";
+    auto of_game = [&](const fs::path& f) {
+        const auto [end, _] = std::mismatch(media.begin(), media.end(), f.begin(), f.end());
+        return end == media.end();
+    };
+    if (of_game(files[k])) return files[k].parent_path().filename().string();
+    const auto own = std::count_if(files.begin(), files.begin() + ptrdiff_t(k) + 1, [&](const fs::path& f) { return !of_game(f); });
+    return tr("custom ", "custom ") + std::to_string(own);
+}
+
+std::vector<fs::path> seen_of(const Game& game) {
+    std::vector<fs::path> out = art_of(game), moving;
+    std::error_code ec;
+    const std::vector<std::string> left = left_of(game);
+    for (fs::directory_iterator it(game.media_dir(), ec), end; !ec && it != end; it.increment(ec)) {
+        std::string e = it->path().extension().string();
+        std::transform(e.begin(), e.end(), e.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+        if (it->is_regular_file(ec) && (e == ".gif" || e == ".webp" || e == ".mp4" || e == ".webm") &&
+            std::find(left.begin(), left.end(), it->path().filename().string()) == left.end())
+            moving.push_back(it->path());
+    }
+    std::sort(moving.begin(), moving.end());
+    out.insert(out.end(), moving.begin(), moving.end());
+    return out;
+}
+
+bool is_sound(const fs::path& file) {
+    std::string e = file.extension().string();
+    std::transform(e.begin(), e.end(), e.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+    return e == ".mp3" || e == ".ogg" || e == ".wav";
+}
+
+std::vector<fs::path> sounds_of(const Game& game) {
+    std::vector<fs::path> out = files_of(game, {"soundbite"}, {".mp3", ".ogg", ".wav"}), mine;
+    std::error_code ec;
+    for (fs::directory_iterator it(imported_dir(game), ec), end; !ec && it != end; it.increment(ec))
+        if (it->is_regular_file(ec) && is_sound(it->path()) && it->path().filename().string().starts_with("sound")) mine.push_back(it->path());
+    std::sort(mine.begin(), mine.end());
+    out.insert(out.end(), mine.begin(), mine.end());
+    return out;
+}
+
+std::vector<Offer> offers_of(const Game& game, ArtKind kind) {
+    std::vector<Offer> out;
+    try {
+        const Json j = Json::parse(read_text(game.media_dir() / "iidb.json"));
+        std::map<int64_t, std::string> here;
+        for (const auto& [name, kept] : j["media"].obj()) here[kept["id"].as_int()] = kept["file"].str_or("");
+        const std::vector<const char*> slots = kind == ArtKind::Sound ? std::vector<const char*>{"soundbite"}
+                                               : kind == ArtKind::Logo ? std::vector<const char*>{"logo"}
+                                                                       : services().front().art;
+        std::error_code ec;
+        for (const char* slot : slots)
+            for (const Json& item : j["gallery"][slot].is_array() ? j["gallery"][slot].arr() : Json::Array{}) {
+                Offer o;
+                o.id = item["id"].as_int(), o.name = item["display_name"].str_or(""), o.seconds = int((item["duration_ms"].as_int() + 999) / 1000);
+                const std::string url = item["url"].str_or("");
+                o.moves = item["mime_type"].str_or("") == "image/gif" || url.substr(0, url.find('?')).ends_with(".gif");
+                if (const auto it = here.find(o.id); it != here.end() && fs::is_regular_file(game.media_dir() / it->second, ec)) o.file = game.media_dir() / it->second;
+                if (const fs::path t = game.media_dir() / item["thumb"].str_or("-"); o.file.empty() && fs::is_regular_file(t, ec)) o.thumb = t;
+                out.push_back(std::move(o));
+            }
+    } catch (const std::exception&) {
+    }
+    return out;
+}
+
+fs::path import_art(const Game& game, const fs::path& file, ArtKind as) {
+    if (as == ArtKind::Sound ? !is_sound(file) : load_image(file.string()).empty()) return {};
+    const fs::path dir = imported_dir(game);
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    for (int n = 1; n < 1000; ++n) {  // own1.png, own2.jpg... Never overwrite an existing file.
+        const char* name = as == ArtKind::Logo ? "logo" : as == ArtKind::Sound ? "sound" : "own";
+        const fs::path to = dir / (name + std::to_string(n) + file.extension().string());
+        if (fs::exists(to, ec)) continue;
+        return fs::copy_file(file, to, ec) ? to : fs::path();
+    }
+    return {};
+}
+
+static fs::path book_file() { return profile_config_dir() / "art.json"; }
+static const char* const kSounds[2] = {"hover_sound", "opening_sound"};
+// Keys in art.json, by ArtPlace: image and crop.
+static const char* const kNames[3][2] = {{"library", "crop"}, {"dock", "dock_crop"}, {"discord", "discord_crop"}};
+
+Json crop_json(const Crop& crop) {
+    Json j = Json::array();
+    j.push(crop.zoom), j.push(crop.x), j.push(crop.y);
+    return j;
+}
+
+Crop crop_of(const Json& j) {
+    if (!j.is_array() || j.arr().size() != 3) return {};
+    const auto& a = j.arr();
+    return {std::clamp(float(a[0].as_number(1)), 1.f, kMostCrop), std::clamp(float(a[1].as_number()), -1.f, 1.f), std::clamp(float(a[2].as_number()), -1.f, 1.f)};
+}
+
+void ArtBook::load() {
+    if (from_ == profile_config_dir()) return;
+    from_ = profile_config_dir(), logo_.clear(), sound_[0].clear(), sound_[1].clear();
+    for (Worn& p : places_) p = {};
+    try {
+        const std::string text = read_text(book_file());
+        if (text.empty()) return;
+        const Json j = Json::parse(text);
+        for (int p = 0; p < int(std::size(kNames)); ++p) {
+            for (const auto& [game, art] : j[kNames[p][0]].obj()) places_[p].art[game] = art.str_or("");
+            for (const auto& [game, crop] : j[kNames[p][1]].obj()) places_[p].crop[game] = crop_of(crop);
+        }
+        for (const auto& [game, logo] : j["logo"].obj()) logo_[game] = logo.str_or("");
+        for (int p = 0; p < 2; ++p)
+            for (const auto& [game, sound] : j[kSounds[p]].obj()) sound_[p][game] = sound.str_or("");
+    } catch (const std::exception& e) {
+        log("art.json: %s", e.what());
+    }
+}
+
+fs::path ArtBook::worn(ArtPlace place, const fs::path& game) {
+    load();
+    const auto& art = places_[int(place)].art;
+    const auto it = art.find(game.string());
+    return it == art.end() ? fs::path() : it->second;
+}
+
+Crop ArtBook::crop(ArtPlace place, const fs::path& game) {
+    load();
+    const auto& crop = places_[int(place)].crop;
+    const auto it = crop.find(game.string());
+    return it == crop.end() ? Crop{} : it->second;
+}
+
+void ArtBook::set(ArtPlace place, const fs::path& game, const fs::path& art, const Crop& crop) {
+    load();
+    Worn& p = places_[int(place)];
+    if (art.empty()) p.art.erase(game.string());
+    else p.art[game.string()] = art;
+    if (crop == Crop{}) p.crop.erase(game.string());
+    else p.crop[game.string()] = crop;
+    ++chosen_;
+    save();
+}
+
+fs::path ArtBook::logo(const Game& game) {
+    load();
+    std::error_code ec;
+    if (const auto it = logo_.find(game.path.string()); it != logo_.end() && (it->second.empty() || fs::exists(it->second, ec))) return it->second;
+    for (const fs::path& p : logos_of(game))
+        // Don't pick an imported image by default.
+        if (p.parent_path() == game.media_dir()) return p;
+    return {};
+}
+
+void ArtBook::set_logo(const fs::path& game, const fs::path& logo) {
+    load();
+    logo_[game.string()] = logo;
+    save();
+}
+
+std::string ArtBook::web_picture(const Game& game) {
+    if (const std::string url = game.web_address(worn(ArtPlace::Discord, game.path)); !url.empty()) return url;
+    const std::vector<fs::path> all = web_art_of(game);
+    return all.empty() ? "" : game.web_address(all.front());
+}
+
+fs::path ArtBook::sound(SoundPlace place, const Game& game) {
+    load();
+    const auto& chosen = sound_[int(place)];
+    std::error_code ec;
+    if (const auto it = chosen.find(game.path.string()); it != chosen.end() && (it->second == kSilence || fs::exists(it->second, ec))) return it->second;
+    if (place == SoundPlace::Opening) return {};
+    for (const fs::path& s : sounds_of(game))
+        // Don't pick an imported sound by default.
+        if (s.parent_path() == game.media_dir()) return s;
+    return {};
+}
+
+void ArtBook::set_sound(SoundPlace place, const fs::path& game, const fs::path& sound) {
+    load();
+    if (sound.empty()) sound_[int(place)].erase(game.string());
+    else sound_[int(place)][game.string()] = sound;
+    save();
+}
+
+void ArtBook::save() const {
+    Json j = Json::object();
+    j["logo"] = Json::object();
+    for (int p = 0; p < int(std::size(kNames)); ++p) {
+        j[kNames[p][0]] = Json::object(), j[kNames[p][1]] = Json::object();
+        for (const auto& [g, a] : places_[p].art) j[kNames[p][0]][g] = a.string();
+        for (const auto& [g, c] : places_[p].crop) j[kNames[p][1]][g] = crop_json(c);
+    }
+    for (const auto& [g, l] : logo_) j["logo"][g] = l.string();
+    for (int p = 0; p < 2; ++p) {
+        j[kSounds[p]] = Json::object();
+        for (const auto& [g, s] : sound_[p]) j[kSounds[p]][g] = s.string();
+    }
+    const std::string text = j.dump(2) + "\n";
+    write_file(book_file(), text.data(), text.size());
+}
+
+// Cache key: file, plus the size if it's not the one used for tiles.
+static std::string key_of(const fs::path& file, int longest) {
+    return longest == kTilePicture ? file.string() : std::to_string(longest) + "|" + file.string();
+}
+static fs::path file_of(const std::string& key, int& longest) {
+    const size_t bar = key.find('|');
+    longest = bar == std::string::npos || bar > 5 ? kTilePicture : std::stoi(key.substr(0, bar));
+    return longest == kTilePicture ? fs::path(key) : fs::path(key.substr(bar + 1));
+}
+
+// Loads an image at the given size. Resized copies are cached in art-small/, since decoding the
+// originals (1024 px or more) is ten times slower.
+static Image read_small(const fs::path& file, int most) {
+    std::error_code ec;
+    const auto size = fs::file_size(file, ec);
+    if (ec) return {};
+    const auto time = int64_t(fs::last_write_time(file, ec).time_since_epoch().count());
+    const fs::path small = data_dir() / "art-small" / (std::to_string(std::hash<std::string>{}(file.string())) + "-" + std::to_string(size) + "-" +
+                                                       std::to_string(time) + (most == kTilePicture ? "" : "-" + std::to_string(most)) + ".png");
+    if (Image kept = load_image(small.string()); !kept.empty()) return kept;
+    Image whole = load_image(file.string());
+    const int longest = std::max(whole.w, whole.h);
+    if (longest <= most) return whole;
+    whole = fit_inside(whole, int(int64_t(whole.w) * most / longest), int(int64_t(whole.h) * most / longest));
+    fs::create_directories(small.parent_path(), ec);
+    save_png(small.string(), whole);
+    return whole;
+}
+
+// Loader thread. Images needed by the current frame go first, newest first, then the preloaded
+// ones.
+struct ArtBook::Reader {
+    std::mutex lock;
+    std::condition_variable wake;
+    std::deque<std::string> first, later;
+    std::vector<std::pair<std::string, std::shared_ptr<const Image>>> came;
+    bool stop = false;
+    std::thread thread{[this] {
+        for (;;) {
+            std::string file;
+            {
+                std::unique_lock hold(lock);
+                wake.wait(hold, [&] { return stop || !first.empty() || !later.empty(); });
+                if (stop) return;
+                auto& from = first.empty() ? later : first;
+                file = std::move(from.front()), from.pop_front();
+            }
+            int longest = kTilePicture;
+            Image read = read_small(file_of(file, longest), longest);
+            std::lock_guard hold(lock);
+            came.emplace_back(std::move(file), read.empty() ? nullptr : std::make_shared<const Image>(std::move(read)));
+        }
+    }};
+    ~Reader() {
+        {
+            std::lock_guard hold(lock);
+            stop = true;
+        }
+        wake.notify_one();
+        thread.join();
+    }
+};
+
+ArtBook::ArtBook() = default;
+ArtBook::~ArtBook() = default;
+
+void ArtBook::read_apart(bool on) {
+    if (on && !reader_) reader_ = std::make_unique<Reader>();
+    if (!on) reader_.reset(), asked_.clear();
+}
+
+void ArtBook::want(const fs::path& file, bool first) {
+    const std::string key = file.string();
+    std::lock_guard hold(reader_->lock);
+    const auto [at, made] = asked_.try_emplace(key, first);
+    if (made) (first ? reader_->first.push_front(key) : reader_->later.push_back(key));
+    else if (first && !at->second) {  // It was being preloaded, but now a frame needs it.
+        at->second = true;
+        auto& later = reader_->later;
+        if (const auto it = std::find(later.begin(), later.end(), key); it != later.end()) later.erase(it), reader_->first.push_front(key);
+    }
+    reader_->wake.notify_one();
+}
+
+std::shared_ptr<const Image> ArtBook::keep(const std::string& file, std::shared_ptr<const Image> image) {
+    while (images_.size() >= 64) {
+        auto oldest = images_.end();
+        for (auto it = images_.begin(); it != images_.end(); ++it)
+            if (it->second.image.use_count() <= 1 && (oldest == images_.end() || it->second.used < oldest->second.used)) oldest = it;
+        if (oldest == images_.end()) break;
+        images_.erase(oldest);
+    }
+    Kept& k = images_[file];
+    return k.used = ++asks_, k.image = std::move(image);
+}
+
+std::shared_ptr<const Image> ArtBook::image(const fs::path& file, int longest) {
+    if (!reader_) return image_now(file, longest);
+    {
+        std::lock_guard hold(reader_->lock);
+        for (auto& [name, picture] : reader_->came) {
+            const auto it = asked_.find(name);
+            // Nobody is waiting for preloaded images, so don't trigger a redraw.
+            if (it != asked_.end() && it->second) ++arrived_;
+            keep(name, std::move(picture));
+            if (it != asked_.end()) asked_.erase(it);
+        }
+        reader_->came.clear();
+    }
+    const std::string key = key_of(file, longest);
+    if (const auto it = images_.find(key); it != images_.end()) return it->second.used = ++asks_, it->second.image;
+    want(key, true);
+    return nullptr;
+}
+
+void ArtBook::ahead(const fs::path& file) {
+    if (file.empty() || images_.count(file.string())) return;
+    if (!reader_) return void(image_now(file));
+    want(file, false);
+}
+
+std::shared_ptr<const Image> ArtBook::image_now(const fs::path& file, int longest) {
+    const std::string key = key_of(file, longest);
+    if (const auto it = images_.find(key); it != images_.end()) return it->second.used = ++asks_, it->second.image;
+    Image read = read_small(file, longest);
+    return keep(key, read.empty() ? nullptr : std::make_shared<const Image>(std::move(read)));
+}
+
+}  // namespace catui

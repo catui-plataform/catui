@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SignPath artifact configuration (docs/code-signing.md). Only signs our own executables, and checks their name and version.
+     This is a copy of the one configured on SignPath. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file-set product-name="CATui" product-version="${version}">
+      <include path="catui.exe" />
+      <include path="catui_media.exe" />
+      <include path="catui_party.exe" />
+      <for-each>
+        <authenticode-sign />
+      </for-each>
+    </pe-file-set>
+  </zip-file>
+</artifact-configuration>

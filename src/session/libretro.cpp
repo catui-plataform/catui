@@ -1,0 +1,546 @@
+// Runs libretro cores inside the app. Only software rendered cores are supported for now, not the
+// ones that need OpenGL or Vulkan.
+#include <SDL3/SDL_loadso.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cctype>
+#include <chrono>
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
+#include <thread>
+#include <vector>
+
+#include "core/pack.hpp"
+#include "core/platform.hpp"
+#include "libretro.h"
+#include "session/session.hpp"
+
+namespace catui {
+namespace {
+
+// Converts all three versions of the core options API to GameOptions. Uses the translated strings
+// if the core has them, like RetroArch.
+const char* first_of(std::initializer_list<const char*> texts) {
+    for (const char* t : texts)
+        if (t && *t) return t;
+    return "";
+}
+template <class Definition>
+const Definition* same_key(const Definition* list, const char* key) {
+    for (const Definition* d = list; d && d->key; ++d)
+        if (std::strcmp(d->key, key) == 0) return d;
+    return nullptr;
+}
+template <class Definition>
+void read_values(const Definition& d, const Definition* local, GameOption& o) {
+    for (int i = 0; i < RETRO_NUM_CORE_OPTION_VALUES_MAX && d.values[i].value; ++i) {
+        const char* translated = nullptr;
+        for (int k = 0; local && k < RETRO_NUM_CORE_OPTION_VALUES_MAX && local->values[k].value; ++k)
+            if (std::strcmp(local->values[k].value, d.values[i].value) == 0) translated = local->values[k].label;
+        // Translate common values like on and off. Anything else is shown as the core names it.
+        std::string name = first_of({translated, d.values[i].label, d.values[i].value}), word;
+        for (char ch : name) word += char(std::tolower(uint8_t(ch)));
+        if (word == "enabled" || word == "true" || word == "on") name = tr("ligado", "on");
+        else if (word == "disabled" || word == "false" || word == "off") name = tr("desligado", "off");
+        o.values.push_back({d.values[i].value, name});
+    }
+    const char* fallback = first_of({d.default_value});
+    o.fallback = o.values.empty() ? "" : o.values.front().first;
+    for (const auto& v : o.values)
+        if (v.first == fallback) o.fallback = fallback;
+}
+GameOptions read_v2(const retro_core_options_v2& us, const retro_core_options_v2* local) {
+    GameOptions out;
+    for (const retro_core_option_v2_category* c = us.categories; c && c->key; ++c) {
+        const retro_core_option_v2_category* l = nullptr;
+        for (const retro_core_option_v2_category* k = local ? local->categories : nullptr; k && k->key; ++k)
+            if (std::strcmp(k->key, c->key) == 0) l = k;
+        out.groups.push_back({c->key, first_of({l ? l->desc : nullptr, c->desc, c->key})});
+    }
+    for (const retro_core_option_v2_definition* d = us.definitions; d && d->key; ++d) {
+        const retro_core_option_v2_definition* l = local ? same_key(local->definitions, d->key) : nullptr;
+        GameOption o;
+        o.key = d->key, o.group = first_of({d->category_key});
+        // The shorter name is enough, since the group is shown too.
+        o.label = first_of({l ? l->desc_categorized : nullptr, d->desc_categorized, l ? l->desc : nullptr, d->desc, d->key});
+        o.info = first_of({l ? l->info_categorized : nullptr, d->info_categorized, l ? l->info : nullptr, d->info});
+        read_values(*d, l, o);
+        out.all.push_back(std::move(o));
+    }
+    return out;
+}
+GameOptions read_v1(const retro_core_option_definition* us, const retro_core_option_definition* local) {
+    GameOptions out;
+    for (const retro_core_option_definition* d = us; d && d->key; ++d) {
+        const retro_core_option_definition* l = same_key(local, d->key);
+        GameOption o;
+        o.key = d->key;
+        o.label = first_of({l ? l->desc : nullptr, d->desc, d->key});
+        o.info = first_of({l ? l->info : nullptr, d->info});
+        read_values(*d, l, o);
+        out.all.push_back(std::move(o));
+    }
+    return out;
+}
+// Format: "Name; first|second|third". The first value is the default.
+GameOptions read_v0(const retro_variable* list) {
+    GameOptions out;
+    for (const retro_variable* v = list; v && v->key; ++v) {
+        const std::string text = v->value ? v->value : "";
+        const size_t from = text.find("; ");
+        if (from == std::string::npos) continue;
+        GameOption o;
+        o.key = v->key, o.label = text.substr(0, from);
+        for (size_t at = from + 2; at <= text.size();) {
+            const size_t bar = std::min(text.find('|', at), text.size());
+            if (bar > at) o.values.push_back({text.substr(at, bar - at), text.substr(at, bar - at)});
+            at = bar + 1;
+        }
+        if (o.values.empty()) continue;
+        o.fallback = o.values.front().first;
+        out.all.push_back(std::move(o));
+    }
+    return out;
+}
+
+}  // namespace
+
+static std::string lowered(std::string s) {
+    for (char& ch : s) ch = char(std::tolower(uint8_t(ch)));
+    return s;
+}
+bool says_yes(const std::string& value) {
+    const std::string v = lowered(value);
+    return v == "enabled" || v == "true" || v == "on" || v == "yes";
+}
+static bool says_no(const std::string& value) {
+    const std::string v = lowered(value);
+    return v == "disabled" || v == "false" || v == "off" || v == "no";
+}
+bool is_switch(const GameOption& o) {
+    return o.values.size() == 2 && ((says_yes(o.values[0].first) && says_no(o.values[1].first)) || (says_no(o.values[0].first) && says_yes(o.values[1].first)));
+}
+std::vector<std::pair<std::string, std::vector<const GameOption*>>> by_group(const GameOptions& options) {
+    std::vector<std::pair<std::string, std::vector<const GameOption*>>> out{{"", {}}};
+    for (const auto& g : options.groups) out.push_back({g.second, {}});
+    out.push_back({"?", {}});
+    for (const GameOption& o : options.all) {
+        size_t at = o.group.empty() ? 0 : out.size() - 1;
+        for (size_t i = 0; i < options.groups.size(); ++i)
+            if (!o.group.empty() && options.groups[i].first == o.group) at = i + 1;
+        out[at].second.push_back(&o);
+    }
+    std::erase_if(out, [](const auto& g) { return g.second.empty(); });
+    return out;
+}
+
+GameOptions declared_options(const std::filesystem::path& core) {
+    static GameOptions* into = nullptr;
+    GameOptions out;
+    SDL_SharedObject* library = SDL_LoadObject(core.string().c_str());
+    if (!library) return out;
+    auto set_environment = reinterpret_cast<void (*)(retro_environment_t)>(SDL_LoadFunction(library, "retro_set_environment"));
+    auto init = reinterpret_cast<void (*)()>(SDL_LoadFunction(library, "retro_init"));
+    auto deinit = reinterpret_cast<void (*)()>(SDL_LoadFunction(library, "retro_deinit"));
+    into = &out;
+    if (set_environment && init && deinit) {
+        // No game is loaded, so only handle the option calls.
+        set_environment([](unsigned cmd, void* data) {
+            switch (cmd) {
+                case RETRO_ENVIRONMENT_GET_LANGUAGE: return *static_cast<unsigned*>(data) = portuguese() ? RETRO_LANGUAGE_PORTUGUESE_BRAZIL : RETRO_LANGUAGE_ENGLISH, true;
+                case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION: return *static_cast<unsigned*>(data) = 2, true;
+                case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2: return *into = read_v2(*static_cast<const retro_core_options_v2*>(data), nullptr), true;
+                case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL: {
+                    const auto* both = static_cast<const retro_core_options_v2_intl*>(data);
+                    return both->us ? (*into = read_v2(*both->us, both->local), true) : false;
+                }
+                case RETRO_ENVIRONMENT_SET_CORE_OPTIONS: return *into = read_v1(static_cast<const retro_core_option_definition*>(data), nullptr), true;
+                case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_INTL: {
+                    const auto* both = static_cast<const retro_core_options_intl*>(data);
+                    return *into = read_v1(both->us, both->local), true;
+                }
+                case RETRO_ENVIRONMENT_SET_VARIABLES: return *into = read_v0(static_cast<const retro_variable*>(data)), true;
+                default: return false;
+            }
+        });
+        if (out.all.empty()) init(), deinit();  // Some cores only declare them in retro_init.
+    }
+    into = nullptr;
+    for (GameOption& o : out.all) o.value = o.fallback;
+    SDL_UnloadObject(library);
+    return out;
+}
+
+namespace {
+
+class Libretro;
+// Number of open sessions, including those still closing in another thread.
+std::atomic<int> g_open{0};
+// Libretro callbacks have no user data, so only one session can run at a time.
+Libretro* g_active = nullptr;
+
+struct Api {
+    void (*init)();
+    void (*deinit)();
+    unsigned (*api_version)();
+    void (*get_system_info)(retro_system_info*);
+    void (*get_system_av_info)(retro_system_av_info*);
+    void (*set_environment)(retro_environment_t);
+    void (*set_video_refresh)(retro_video_refresh_t);
+    void (*set_audio_sample)(retro_audio_sample_t);
+    void (*set_audio_sample_batch)(retro_audio_sample_batch_t);
+    void (*set_input_poll)(retro_input_poll_t);
+    void (*set_input_state)(retro_input_state_t);
+    void (*set_controller_port_device)(unsigned, unsigned);
+    void (*reset)();
+    void (*run)();
+    size_t (*serialize_size)();
+    bool (*serialize)(void*, size_t);
+    bool (*unserialize)(const void*, size_t);
+    bool (*load_game)(const retro_game_info*);
+    void (*unload_game)();
+    void* (*get_memory_data)(unsigned);
+    size_t (*get_memory_size)(unsigned);
+};
+
+void core_log(retro_log_level level, const char* fmt, ...) {
+    if (level < RETRO_LOG_WARN) return;
+    va_list args;
+    va_start(args, fmt);
+    std::fputs("[core] ", stderr);
+    std::vfprintf(stderr, fmt, args);
+    va_end(args);
+}
+
+// Cores whose save states are not reliable enough for save slots. Based on savestate_features in
+// libretro-super's .info files, for everything below "serialized". Cores that are not listed are
+// trusted.
+bool weak_states(const fs::path& core) {
+    static constexpr const char* kWeak[] = {"citra", "dolphin", "pcsx2", "swanstation",
+                                            "cemu", "rpcs3", "shadps4", "eden"};
+    std::string id = core.stem().string();
+    if (const size_t at = id.rfind("_libretro"); at != std::string::npos) id.resize(at);
+    return std::any_of(std::begin(kWeak), std::end(kWeak), [&](const char* weak) { return id == weak; });
+}
+
+class Libretro final : public Session {
+public:
+    Libretro() { ++g_open; }
+    ~Libretro() override {
+        if (loaded_) {
+            flush();
+            api_.unload_game();
+        }
+        if (ready_) api_.deinit();
+        if (library_) SDL_UnloadObject(library_);
+        if (g_active == this) g_active = nullptr;
+        --g_open;
+    }
+
+    bool open(const Launch& launch, std::string& error) {
+        if (g_active) return error = tr("já existe um jogo aberto", "a game is already open"), false;
+        launch_ = launch;
+        library_ = SDL_LoadObject(launch.core.string().c_str());
+        if (!library_) return error = std::string(tr("o core não abriu: ", "the core did not open: ")) + SDL_GetError(), false;
+        bool complete = true;
+#define CORE_FN(name) \
+    complete &= (api_.name = reinterpret_cast<decltype(api_.name)>(SDL_LoadFunction(library_, "retro_" #name))) != nullptr
+        CORE_FN(init); CORE_FN(deinit); CORE_FN(api_version); CORE_FN(get_system_info); CORE_FN(get_system_av_info);
+        CORE_FN(set_environment); CORE_FN(set_video_refresh); CORE_FN(set_audio_sample); CORE_FN(set_audio_sample_batch);
+        CORE_FN(set_input_poll); CORE_FN(set_input_state); CORE_FN(set_controller_port_device); CORE_FN(reset); CORE_FN(run);
+        CORE_FN(serialize_size); CORE_FN(serialize); CORE_FN(unserialize); CORE_FN(load_game); CORE_FN(unload_game);
+        CORE_FN(get_memory_data); CORE_FN(get_memory_size);
+#undef CORE_FN
+        if (!complete || api_.api_version() != RETRO_API_VERSION) return error = tr("este arquivo não é um core Libretro", "this file is not a Libretro core"), false;
+
+        g_active = this;
+        system_dir_ = (data_dir() / "system").string();
+        save_dir_ = (launch.save.empty() ? fs::temp_directory_path() / "catui2" : launch.save.parent_path()).string();
+        std::error_code ec;
+        fs::create_directories(system_dir_, ec);
+        fs::create_directories(save_dir_, ec);
+        api_.set_environment([](unsigned cmd, void* data) { return g_active && g_active->environment(cmd, data); });
+        api_.init();
+        ready_ = true;
+        api_.set_video_refresh([](const void* d, unsigned w, unsigned h, size_t pitch) { g_active->video(d, int(w), int(h), pitch); });
+        api_.set_audio_sample([](int16_t l, int16_t r) { g_active->sound_.insert(g_active->sound_.end(), {l, r}); });
+        api_.set_audio_sample_batch([](const int16_t* d, size_t frames) {
+            g_active->sound_.insert(g_active->sound_.end(), d, d + frames * 2);
+            return frames;
+        });
+        api_.set_input_poll([] {});
+        api_.set_input_state([](unsigned port, unsigned device, unsigned index, unsigned id) { return g_active->input(port, device, index, id); });
+
+        retro_system_info info{};
+        api_.get_system_info(&info);
+        kind_ = std::string(info.library_name ? info.library_name : "") + "/" + (info.library_version ? info.library_version : "");
+        game_path_ = launch.game.string();
+        retro_game_info game{};
+        game.path = game_path_.c_str();
+        if (!info.need_fullpath) {
+            auto data = read_file(launch.game);
+            if (!data) return error = tr("o arquivo do jogo não abriu", "the game file did not open"), false;
+            rom_ = std::move(*data);
+            game.data = rom_.data();
+            game.size = rom_.size();
+        }
+        if (!api_.load_game(&game))
+            return error = refused_gpu_ ? tr("este core precisa da placa de vídeo, ainda não dá", "this core needs the graphics card: not yet")
+                                        : tr("o core recusou este jogo", "the core refused this game"), false;
+        loaded_ = true;
+        api_.get_system_av_info(&av_);
+        for (unsigned port = 0; port < kPlayers; ++port) api_.set_controller_port_device(port, RETRO_DEVICE_JOYPAD);
+        if (void* memory = launch.save.empty() ? nullptr : api_.get_memory_data(RETRO_MEMORY_SAVE_RAM)) {
+            if (auto saved = read_file(launch.save)) std::memcpy(memory, saved->data(), std::min(saved->size(), api_.get_memory_size(RETRO_MEMORY_SAVE_RAM)));
+            saved_ = battery();
+        }
+        // Real-time clock of the cartridge, saved next to the battery memory.
+        if (void* clock = launch.save.empty() ? nullptr : api_.get_memory_data(RETRO_MEMORY_RTC)) {
+            if (auto kept = read_file(clock_file())) std::memcpy(clock, kept->data(), std::min(kept->size(), api_.get_memory_size(RETRO_MEMORY_RTC)));
+            clock_ = memory(RETRO_MEMORY_RTC);
+        }
+        return true;
+    }
+
+    double fps() const override { return av_.timing.fps > 1 ? av_.timing.fps : 60; }
+    double sample_rate() const override { return av_.timing.sample_rate > 1 ? av_.timing.sample_rate : 48000; }
+    bool running() const override { return !shutdown_; }
+    std::function<std::vector<int>()> processes() const override {
+        return [] { return std::vector<int>{process_id()}; };
+    }
+
+    void step(const Players& pads, AudioSink& audio) override {
+        pads_ = pads;
+        // The left stick also acts as the d-pad, since these consoles don't have one.
+        for (PadState& pad : pads_) {
+            pad.set(Pad::Left, pad.held(Pad::Left) || pad.sticks[0] < -16000), pad.set(Pad::Right, pad.held(Pad::Right) || pad.sticks[0] > 16000);
+            pad.set(Pad::Up, pad.held(Pad::Up) || pad.sticks[1] < -16000), pad.set(Pad::Down, pad.held(Pad::Down) || pad.sticks[1] > 16000);
+        }
+        sound_.clear();
+        api_.run();
+        if (!sound_.empty()) audio.play(sound_.data(), sound_.size() / 2);
+        // Save the battery memory every 10 seconds, in case we crash.
+        if (++steps_ % 600 == 0) flush();
+    }
+
+    Frame frame() const override {
+        float aspect = av_.geometry.aspect_ratio;
+        Frame f;
+        f.pixels = picture_.data(), f.width = width_, f.height = height_, f.stride = width_, f.aspect = aspect > 0 ? aspect : 0, f.serial = serial_;
+        return f;
+    }
+
+    const GameOptions* options() const override { return options_.all.empty() ? nullptr : &options_; }
+    void set_option(const std::string& key, const std::string& value) override {
+        GameOption* o = option(key);
+        if (!o || o->value == value) return;
+        o->value = value, options_changed_ = true;
+        // Visible options may depend on the value that was changed.
+        if (update_display_) update_display_();
+    }
+    Frame preview() override {  // Runs one frame and restores the state, keeping only the image.
+        std::vector<uint8_t> was(loaded_ ? api_.serialize_size() : 0);
+        if (was.empty() || !api_.serialize(was.data(), was.size())) return frame();
+        const Players held = pads_;
+        pads_ = {};
+        api_.run();
+        sound_.clear(), pads_ = held;
+        api_.unserialize(was.data(), was.size());
+        return frame();
+    }
+
+    // Only offer save slots if they can be trusted (docs/architecture.md, Saves). Asked every time,
+    // since some cores only support states once the game is running.
+    bool can_save_state() const override {
+        return !(quirks_ & (RETRO_SERIALIZATION_QUIRK_INCOMPLETE | RETRO_SERIALIZATION_QUIRK_SINGLE_SESSION)) && !weak_states(launch_.core) && api_.serialize_size() > 0;
+    }
+    bool save_state(const fs::path& file) override {
+        std::vector<uint8_t> data(api_.serialize_size());
+        return !data.empty() && api_.serialize(data.data(), data.size()) && write_file(file, data.data(), data.size());
+    }
+    bool load_state(const fs::path& file) override {
+        auto data = read_file(file);
+        return data && api_.unserialize(data->data(), data->size());
+    }
+    void reset() override { api_.reset(); }
+
+    std::vector<uint8_t> whole() override {
+        std::vector<uint8_t> data(api_.serialize_size());
+        if (data.empty() || !api_.serialize(data.data(), data.size())) data.clear();
+        return data;
+    }
+    bool whole(const std::vector<uint8_t>& data) override { return !data.empty() && api_.unserialize(data.data(), data.size()); }
+    std::string kind() const override { return kind_; }
+    uint64_t mark() override {
+        if (const void* ram = api_.get_memory_data(RETRO_MEMORY_SYSTEM_RAM))
+            if (const size_t size = api_.get_memory_size(RETRO_MEMORY_SYSTEM_RAM)) return fingerprint(ram, size);
+        const std::vector<uint8_t> all = whole();
+        return fingerprint(all.data(), all.size());
+    }
+    // For more than two players on a console with two ports, plug the multitap the core offers into
+    // the second port.
+    void seats(int players) override {
+        if (multitap_) api_.set_controller_port_device(1, players > 2 ? multitap_ : unsigned(RETRO_DEVICE_JOYPAD));
+    }
+
+    void flush() override {
+        if (launch_.save.empty()) return;
+        if (std::vector<uint8_t> clock = memory(RETRO_MEMORY_RTC); !clock.empty() && clock != clock_ && write_file(clock_file(), clock.data(), clock.size())) clock_ = std::move(clock);
+        std::vector<uint8_t> now = battery();
+        if (now.empty() || now == saved_) return;
+        if (write_file(launch_.save, now.data(), now.size())) saved_ = std::move(now);
+        else log("could not write %s", launch_.save.string().c_str());
+    }
+
+private:
+    std::vector<uint8_t> memory(unsigned which) const {
+        auto* at = static_cast<const uint8_t*>(api_.get_memory_data(which));
+        return at ? std::vector<uint8_t>(at, at + api_.get_memory_size(which)) : std::vector<uint8_t>();
+    }
+    std::vector<uint8_t> battery() const { return memory(RETRO_MEMORY_SAVE_RAM); }
+    fs::path clock_file() const { return fs::path(launch_.save).replace_extension(".rtc"); }
+
+    bool environment(unsigned cmd, void* data) {
+        switch (cmd) {
+            case RETRO_ENVIRONMENT_GET_CAN_DUPE: *static_cast<bool*>(data) = true; return true;
+            case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS: return true;
+            case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY: *static_cast<const char**>(data) = system_dir_.c_str(); return true;
+            case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY: *static_cast<const char**>(data) = save_dir_.c_str(); return true;
+            case RETRO_ENVIRONMENT_GET_LOG_INTERFACE: static_cast<retro_log_callback*>(data)->log = core_log; return true;
+            case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT: format_ = *static_cast<const retro_pixel_format*>(data); return true;
+            case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO: av_ = *static_cast<const retro_system_av_info*>(data); return true;
+            case RETRO_ENVIRONMENT_SET_GEOMETRY: av_.geometry = *static_cast<const retro_game_geometry*>(data); return true;
+            // Same call as above, using the number from the original libretro.h that some cores
+            // were built with.
+            case 44:
+            // Variable state sizes are fine, anything else is not.
+            case RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS: {
+                auto* quirks = static_cast<uint64_t*>(data);
+                quirks_ = *quirks;
+                if (quirks_ & RETRO_SERIALIZATION_QUIRK_CORE_VARIABLE_SIZE) *quirks |= RETRO_SERIALIZATION_QUIRK_FRONT_VARIABLE_SIZE;
+                return true;
+            }
+            case RETRO_ENVIRONMENT_SET_CONTROLLER_INFO: {
+                const auto* ports = static_cast<const retro_controller_info*>(data);
+                for (int port = 0; port < 2 && ports[port].types; ++port)
+                    for (unsigned i = 0; port == 1 && i < ports[port].num_types; ++i)
+                        if (ports[port].types[i].desc && lowered(ports[port].types[i].desc).find("multitap") != std::string::npos) multitap_ = ports[port].types[i].id;
+                return true;
+            }
+            case RETRO_ENVIRONMENT_SHUTDOWN: shutdown_ = true; return true;
+            case RETRO_ENVIRONMENT_SET_HW_RENDER: refused_gpu_ = true; return false;
+            case RETRO_ENVIRONMENT_GET_LANGUAGE:
+                *static_cast<unsigned*>(data) = portuguese() ? RETRO_LANGUAGE_PORTUGUESE_BRAZIL : RETRO_LANGUAGE_ENGLISH;
+                return true;
+            case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION: *static_cast<unsigned*>(data) = 2; return true;
+            case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2: return define(read_v2(*static_cast<const retro_core_options_v2*>(data), nullptr)), true;
+            case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL: {
+                const auto* both = static_cast<const retro_core_options_v2_intl*>(data);
+                if (!both->us) return false;
+                return define(read_v2(*both->us, both->local)), true;
+            }
+            case RETRO_ENVIRONMENT_SET_CORE_OPTIONS: return define(read_v1(static_cast<const retro_core_option_definition*>(data), nullptr)), true;
+            case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_INTL: {
+                const auto* both = static_cast<const retro_core_options_intl*>(data);
+                return define(read_v1(both->us, both->local)), true;
+            }
+            case RETRO_ENVIRONMENT_SET_VARIABLES: return define(read_v0(static_cast<const retro_variable*>(data))), true;
+            case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY:
+                if (const auto* d = static_cast<const retro_core_option_display*>(data); d && d->key)
+                    if (GameOption* o = option(d->key)) o->shown = d->visible;
+                return true;
+            case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK:
+                update_display_ = data ? static_cast<const retro_core_options_update_display_callback*>(data)->callback : nullptr;
+                return true;
+            case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE: *static_cast<bool*>(data) = options_changed_, options_changed_ = false; return true;
+            case RETRO_ENVIRONMENT_GET_VARIABLE: {
+                auto* v = static_cast<retro_variable*>(data);
+                const GameOption* o = v->key ? option(v->key) : nullptr;
+                v->value = o ? o->value.c_str() : nullptr;
+                return v->value != nullptr;
+            }
+            default: return false;
+        }
+    }
+
+    void video(const void* data, int w, int h, size_t pitch) {
+        ++serial_;
+        if (!data || data == RETRO_HW_FRAME_BUFFER_VALID) return;
+        width_ = w;
+        height_ = h;
+        picture_.resize(size_t(w) * h);
+        for (int y = 0; y < h; ++y) {
+            const uint8_t* line = static_cast<const uint8_t*>(data) + size_t(y) * pitch;
+            uint32_t* out = &picture_[size_t(y) * w];
+            if (format_ == RETRO_PIXEL_FORMAT_XRGB8888) {
+                auto* in = reinterpret_cast<const uint32_t*>(line);
+                for (int x = 0; x < w; ++x) out[x] = 0xff000000u | (in[x] & 0xff) << 16 | (in[x] & 0xff00) | (in[x] >> 16 & 0xff);
+            } else {
+                auto* in = reinterpret_cast<const uint16_t*>(line);
+                bool rgb565 = format_ == RETRO_PIXEL_FORMAT_RGB565;
+                for (int x = 0; x < w; ++x) {
+                    uint32_t v = in[x], b = v & 31, g = rgb565 ? v >> 5 & 63 : (v >> 5 & 31) << 1, r = rgb565 ? v >> 11 & 31 : v >> 10 & 31;
+                    out[x] = 0xff000000u | (b << 3 | b >> 2) << 16 | (g << 2 | g >> 4) << 8 | (r << 3 | r >> 2);
+                }
+            }
+        }
+    }
+
+    GameOption* option(const std::string& key) {
+        for (GameOption& o : options_.all)
+            if (o.key == key) return &o;
+        return nullptr;
+    }
+    // Applies the player's choices to the declared options, if the core still supports those
+    // values.
+    void define(GameOptions declared) {
+        for (GameOption& o : declared.all) {
+            o.value = o.fallback;
+            if (auto chosen = launch_.options.find(o.key); chosen != launch_.options.end())
+                for (const auto& v : o.values)
+                    if (v.first == chosen->second) o.value = v.first;
+        }
+        options_ = std::move(declared);
+    }
+
+    int16_t input(unsigned port, unsigned device, unsigned index, unsigned id) const {
+        if (port >= kPlayers) return 0;
+        const PadState& pad = pads_[port];
+        if (device == RETRO_DEVICE_JOYPAD) return id == RETRO_DEVICE_ID_JOYPAD_MASK ? int16_t(pad.buttons) : int16_t(id < 16 ? pad.buttons >> id & 1 : 0);
+        if (device == RETRO_DEVICE_ANALOG && index < 2 && id < 2) return pad.sticks[index * 2 + id];
+        return 0;
+    }
+
+    Launch launch_;
+    SDL_SharedObject* library_ = nullptr;
+    Api api_{};
+    bool ready_ = false, loaded_ = false, shutdown_ = false, refused_gpu_ = false;
+    std::string system_dir_, save_dir_, game_path_, kind_;
+    unsigned multitap_ = 0;
+    std::vector<uint8_t> rom_, saved_, clock_;
+    GameOptions options_;
+    bool options_changed_ = false;
+    retro_core_options_update_display_callback_t update_display_ = nullptr;
+    retro_system_av_info av_{};
+    retro_pixel_format format_ = RETRO_PIXEL_FORMAT_0RGB1555;
+    std::vector<uint32_t> picture_;
+    int width_ = 0, height_ = 0;
+    // quirks_: serialization quirks reported by the core.
+    uint64_t serial_ = 0, steps_ = 0, quirks_ = 0;
+    std::vector<int16_t> sound_;
+    Players pads_{};
+};
+
+}  // namespace
+
+std::unique_ptr<Session> open_libretro(const Launch& launch, std::string& error) {
+    // Wait for the previous session to finish closing.
+    for (int i = 0; g_open && i < 400; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    auto session = std::make_unique<Libretro>();
+    if (!session->open(launch, error)) return nullptr;
+    return session;
+}
+
+}  // namespace catui

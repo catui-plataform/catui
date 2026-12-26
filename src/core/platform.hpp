@@ -1,0 +1,132 @@
+// Files, folders and time. Everything that depends on the system stays in platform.cpp.
+#pragma once
+#include <cstdint>
+#include <cstdio>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace catui {
+namespace fs = std::filesystem;
+
+std::optional<std::vector<uint8_t>> read_file(const fs::path& path);
+std::string read_text(const fs::path& path);  // Returns an empty string if the file is missing.
+bool write_file(const fs::path& path, const void* data, size_t size);
+// Named lock shared between CATui processes, like the active profile or a running emulator.
+// Released automatically when the process exits.
+class Hold {
+public:
+    Hold() = default;
+    Hold(const Hold&) = delete;
+    Hold& operator=(const Hold&) = delete;
+    ~Hold() { release(); }
+    // what may only contain letters and digits. Returns false if another process holds the lock.
+    bool take(const std::string& what);
+    void release();
+    static bool taken(const std::string& what) { return !Hold().take(what); }
+
+private:
+#ifdef _WIN32
+    void* file_ = nullptr;
+#else
+    int file_ = -1;
+#endif
+};
+// Memory mapped file, for files that are too big to load, like animation frames.
+class MappedFile {
+public:
+    MappedFile() = default;
+    MappedFile(const MappedFile&) = delete;
+    MappedFile& operator=(const MappedFile&) = delete;
+    MappedFile(MappedFile&& o) noexcept { *this = std::move(o); }
+    MappedFile& operator=(MappedFile&& o) noexcept;
+    ~MappedFile() { close(); }
+    bool open(const fs::path& path);  // Returns false if the file is empty or can't be read.
+    void close();
+    const uint8_t* data() const { return data_; }
+    size_t size() const { return size_; }
+
+private:
+    const uint8_t* data_ = nullptr;
+    size_t size_ = 0;
+    void* handle_ = nullptr;
+};
+
+// Next to the executable, or in the source tree for development builds.
+fs::path asset_path(const std::string& name);
+fs::path config_dir();
+fs::path data_dir();
+fs::path home_dir();
+fs::path self_path();
+// Path of another CATui executable, like "catui_party".
+fs::path beside(const std::string& program);
+
+std::string clock_text();
+// Local time of the next UTC midnight, when the server resets its daily limit.
+std::string midnight_text();
+
+// Shown on the about page. Read once. Fields are empty when unknown.
+struct SystemInfo {
+    std::string os, cpu, memory, arch, runtime;
+};
+const SystemInfo& system_info();
+std::string user_name();  // Name of the system account, or an empty string.
+bool system_portuguese();
+bool portuguese();
+void set_portuguese(bool on);
+
+// Opens the system file picker. kind is the label of the filter ("Pictures") and extensions its
+// list ("png;jpg"). The result is returned by take_chosen_file().
+void choose_file(const std::string& kind, const std::string& extensions, const fs::path& from);
+void choose_folder(const fs::path& from);
+inline void choose_image_file() { choose_file("Pictures", "png;jpg;jpeg;bmp", home_dir() / "Pictures"); }
+std::string take_chosen_file();
+// Only one picker can be open at a time. Screens should ignore gamepad input while it is, since it
+// still reaches CATui.
+bool choosing_file();
+void open_in_system(const std::string& url);
+void open_folder(const fs::path& folder);
+#ifdef _WIN32
+// Exit code of a finished process whose handle is still open, or -1 if unknown.
+int exit_code(int64_t process);
+#endif
+
+// Non-blocking connection to another local program, like Discord's "discord-ipc-0". Uses a Unix
+// socket, searched for in XDG_RUNTIME_DIR, TMPDIR, /tmp and the given subfolders, or a named pipe
+// on Windows.
+class LocalLink {
+public:
+    LocalLink() = default;
+    LocalLink(const LocalLink&) = delete;
+    LocalLink& operator=(const LocalLink&) = delete;
+    ~LocalLink() { close(); }
+    bool open(const std::string& name, const std::vector<std::string>& folders = {});
+    bool is_open() const { return handle_ != kNone; }
+    void close();
+    bool send(const std::string& bytes);  // Closes the connection if not everything could be sent.
+    // Appends the received data. Returns false if the connection was closed.
+    bool receive(std::string& into);
+
+private:
+    static constexpr intptr_t kNone = -1;
+    intptr_t handle_ = kNone;
+};
+int process_id();
+bool wait_for_end(int process);  // Waits up to a minute. Returns false on timeout.
+
+std::string base64(const std::string& bytes);
+std::string from_base64(const std::string& text);
+
+// Reserves stdout for a protocol. Everything else that prints to it goes to stderr instead.
+std::FILE* take_stdout();
+
+// Windows only: attaches to the parent console. If there is none and this is the main window, logs
+// to logs/catui.txt.
+void find_terminal(bool window);
+
+void log(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
+
+inline const char* tr(const char* pt, const char* en) { return portuguese() ? pt : en; }
+
+}  // namespace catui

@@ -1,0 +1,119 @@
+// Android activity, based on SDL's. Sets up what the rest of the app expects: folders (passed as
+// environment variables, see core/platform.cpp), assets as regular files, and the games folder.
+package xyz.catui.app;
+
+import android.Manifest;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.os.Bundle;
+import android.os.Environment;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.util.Log;
+
+import java.io.BufferedOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.Locale;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+import org.libsdl.app.SDLActivity;
+
+public class CATui extends SDLActivity {
+    private File assets;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        assets = new File(getFilesDir(), "assets");
+        final File games = new File(Environment.getExternalStorageDirectory(), "CATui");
+        set("CATUI_ASSETS", assets.getPath());
+        set("HOME", games.getPath());
+        // Use separate folders for tests.
+        final String test = developing() ? getIntent().getStringExtra("test") : null;
+        final File mine = test != null ? new File(getCacheDir(), new File(test).getName()) : getFilesDir();
+        set("XDG_CONFIG_HOME", new File(mine, "config").getPath());
+        set("XDG_DATA_HOME", new File(mine, "data").getPath());
+        set("TMPDIR", getCacheDir().getPath());
+        set("LANG", Locale.getDefault().getLanguage());
+        if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) new File(games, "roms").mkdirs();
+        else requestPermissions(new String[] {Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE}, 1);
+        super.onCreate(state);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] asked, int[] given) {
+        if (request != 1) super.onRequestPermissionsResult(request, asked, given);
+        else if (given.length > 0 && given[0] == PackageManager.PERMISSION_GRANTED) new File(System.getenv("HOME"), "roms").mkdirs();
+    }
+
+    @Override
+    protected String[] getLibraries() { return new String[] {"SDL3", "main"}; }
+
+    // Command line arguments, for development: am start -n xyz.catui.app/.CATui --esa args
+    // window,out.png,...
+    @Override
+    protected String[] getArguments() {
+        final String[] args = developing() ? getIntent().getStringArrayExtra("args") : null;
+        return args != null ? args : new String[0];
+    }
+
+    @Override
+    protected void main() {
+        try {
+            unpack();
+        } catch (IOException | PackageManager.NameNotFoundException e) {
+            Log.e("catui", "the assets were not opened", e);
+        }
+        super.main();
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        // Static state isn't reset when the activity is opened again, so end the process.
+        System.exit(0);
+    }
+
+    private boolean developing() { return (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0; }
+
+    private static void set(String name, String value) {
+        try {
+            Os.setenv(name, value, true);
+        } catch (ErrnoException e) {
+            Log.e("catui", name, e);
+        }
+    }
+
+    // Extracts the assets once per install, since they have to be mapped, listed and passed to
+    // other processes.
+    private void unpack() throws IOException, PackageManager.NameNotFoundException {
+        final File mark = new File(getFilesDir(), "assets.of");
+        final byte[] now = Long.toString(getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime).getBytes(StandardCharsets.UTF_8);
+        if (mark.exists() && java.util.Arrays.equals(Files.readAllBytes(mark.toPath()), now)) return;
+        clear(assets);
+        try (InputStream in = getAssets().open("assets.zip"); ZipInputStream zip = new ZipInputStream(in)) {
+            final byte[] part = new byte[1 << 16];
+            for (ZipEntry e; (e = zip.getNextEntry()) != null;) {
+                final File to = new File(assets, e.getName());
+                if (e.isDirectory()) continue;
+                to.getParentFile().mkdirs();
+                try (OutputStream out = new BufferedOutputStream(new FileOutputStream(to), 1 << 16)) {
+                    for (int n; (n = zip.read(part)) > 0;) out.write(part, 0, n);
+                }
+            }
+        }
+        Files.write(mark.toPath(), now);
+    }
+
+    private static void clear(File folder) {
+        final File[] all = folder.listFiles();
+        if (all != null) for (File f : all) clear(f);
+        folder.delete();
+    }
+}

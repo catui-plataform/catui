@@ -1,0 +1,18 @@
+# llvm-mingw toolchain, used from both Linux and Windows. Installed by platforms/windows/build.sh.
+set(CMAKE_SYSTEM_NAME Windows)
+set(CMAKE_SYSTEM_PROCESSOR x86_64)
+set(CATUI_LLVM_MINGW "$ENV{CATUI_LLVM_MINGW}" CACHE PATH "folder of llvm-mingw")
+set(CMAKE_TRY_COMPILE_PLATFORM_VARIABLES CATUI_LLVM_MINGW)
+set(tools "${CATUI_LLVM_MINGW}/bin/x86_64-w64-mingw32")
+if(CMAKE_HOST_WIN32)
+  set(exe .exe)
+endif()
+set(CMAKE_C_COMPILER "${tools}-clang${exe}")
+set(CMAKE_CXX_COMPILER "${tools}-clang++${exe}")
+set(CMAKE_RC_COMPILER "${tools}-windres${exe}")
+# Never use libraries of the host.
+set(CMAKE_FIND_ROOT_PATH "${CATUI_LLVM_MINGW}/x86_64-w64-mingw32")
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)

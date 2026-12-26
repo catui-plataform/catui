@@ -1,0 +1,17 @@
+# Build output
+build*/
+dist/
+*.apk
+__pycache__/
+node_modules/
+.wrangler/
+.cache/
+compile_commands.json
+
+# Local files
+.vscode/
+.idea/
+.env*
+.dev.vars*
+*.keystore
+*.jks
