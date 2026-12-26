@@ -9,6 +9,7 @@
 #include <cstring>
 
 #include "api/api.hpp"
+#include "core/old_folders.hpp"
 #include "gfx/cursor.hpp"
 #include "gfx/present.hpp"
 #include "ui/app.hpp"
@@ -206,6 +207,9 @@ int main(int argc, char** argv) {
     using namespace catui;
     SDL_SetMainReady();
     std::string mode = argc > 1 ? argv[1] : "";
+    // Processes started by CATui must use the same folders as it.
+    const bool helper = mode == "seamless-host" || mode == "update-into" || mode == "core-options" || mode == "animate" || mode == "cover";
+    if (!helper) move_old_folders();
     find_terminal(mode.empty() || mode == "--home" || mode == "open" || mode == "other");
     First boot = [](App& app) { return make_boot(app); }, home = [](App& app) { return make_home(app); };
     if (mode == "seamless-host") return seamless_host(argc - 2, argv + 2);

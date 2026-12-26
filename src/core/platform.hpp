@@ -57,6 +57,8 @@ private:
 fs::path asset_path(const std::string& name);
 fs::path config_dir();
 fs::path data_dir();
+inline constexpr const char* kOldFolder = "catui2";  // Name of both folders in 1.0.0.
+void find_folders();  // Call after renaming them. Not thread safe.
 fs::path home_dir();
 fs::path self_path();
 // Path of another CATui executable, like "catui_party".

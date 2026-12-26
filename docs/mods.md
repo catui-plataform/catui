@@ -238,11 +238,11 @@ Pixel art buttons can share one image, divided into tiles of equal size. The `pa
 
 | | Linux | Windows |
 |---|---|---|
-| Button packs | `~/.local/share/catui2/inputs/<pack>` | `%LOCALAPPDATA%\catui2\inputs\<pack>` |
-| Sound packs | `~/.local/share/catui2/sounds/<pack>` | `%LOCALAPPDATA%\catui2\sounds\<pack>` |
+| Button packs | `~/.local/share/catui/inputs/<pack>` | `%LOCALAPPDATA%\catui\inputs\<pack>` |
+| Sound packs | `~/.local/share/catui/sounds/<pack>` | `%LOCALAPPDATA%\catui\sounds\<pack>` |
 | Individual changes | `mods/inputs` and `mods/sounds`, in the profile's data folder | Same as Linux |
 
-The profile's data folder is `catui2/profiles/<profile>`. For profiles created before CATui supported multiple profiles, it is `catui2` itself.
+The profile's data folder is `catui/profiles/<profile>`. For profiles created before CATui supported multiple profiles, it is `catui` itself.
 
 Packs are available to every profile, and each profile chooses which one to use. Individual changes apply only to the profile that made them.
 

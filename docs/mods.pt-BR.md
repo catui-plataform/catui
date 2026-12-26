@@ -229,11 +229,11 @@ Botões em pixel art podem vir todos numa imagem, cortada em quadros iguais. O `
 
 | | Linux | Windows |
 |---|---|---|
-| pacotes de botões | `~/.local/share/catui2/inputs/<pacote>` | `%LOCALAPPDATA%\catui2\inputs\<pacote>` |
-| pacotes de sons | `~/.local/share/catui2/sounds/<pacote>` | `%LOCALAPPDATA%\catui2\sounds\<pacote>` |
+| pacotes de botões | `~/.local/share/catui/inputs/<pacote>` | `%LOCALAPPDATA%\catui\inputs\<pacote>` |
+| pacotes de sons | `~/.local/share/catui/sounds/<pacote>` | `%LOCALAPPDATA%\catui\sounds\<pacote>` |
 | trocados um por um | `mods/inputs` e `mods/sounds`, na pasta de dados do perfil | o mesmo |
 
-A pasta de dados do perfil é `catui2/profiles/<perfil>`, ou a própria `catui2` para quem já jogava antes de existirem perfis.
+A pasta de dados do perfil é `catui/profiles/<perfil>`, ou a própria `catui` para quem já jogava antes de existirem perfis.
 
 Os pacotes servem a todos os perfis, e cada perfil escolhe o seu. O que é trocado um por um é só daquele perfil.
 

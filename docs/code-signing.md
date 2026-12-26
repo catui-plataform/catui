@@ -33,7 +33,7 @@ See the [privacy policy](privacy.md) for what CATui sends, who receives it and h
 
 CATui for Windows is portable. To remove it, delete its folder.
 
-Your data is stored separately, in `%APPDATA%\catui2` and `%LOCALAPPDATA%\catui2`. **The second folder contains your saves.**
+Your data is stored separately, in `%APPDATA%\catui` and `%LOCALAPPDATA%\catui`. **The second folder contains your saves.**
 
 ## Reporting a problem
 

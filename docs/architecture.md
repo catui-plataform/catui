@@ -232,10 +232,10 @@ These folders are fixed. The player only chooses where the games are (`games` in
 
 | Contents | Linux | Windows |
 |---|---|---|
-| `config.json` (game folders, cores, PC games, Proton, sound, window, iiDB key) and `profiles.json` (the profiles and the last one used) | `~/.config/catui2` | `%APPDATA%\catui2` |
-| Per profile: `config.json` (look, language and theme), `home.json` (the home), `avatar.png` (custom picture) | `.../catui2/profiles/<id>` | Same |
-| Per profile: `saves`, `states`, `mods` (buttons and sounds changed individually) | `~/.local/share/catui2/profiles/<id>` | `%LOCALAPPDATA%\catui2\profiles\<id>` |
-| Shared data (see below), and the `saves`, `states` and `mods` of a root profile | `~/.local/share/catui2` | `%LOCALAPPDATA%\catui2` |
+| `config.json` (game folders, cores, PC games, Proton, sound, window, iiDB key) and `profiles.json` (the profiles and the last one used) | `~/.config/catui` | `%APPDATA%\catui` |
+| Per profile: `config.json` (look, language and theme), `home.json` (the home), `avatar.png` (custom picture) | `.../catui/profiles/<id>` | Same |
+| Per profile: `saves`, `states`, `mods` (buttons and sounds changed individually) | `~/.local/share/catui/profiles/<id>` | `%LOCALAPPDATA%\catui\profiles\<id>` |
+| Shared data (see below), and the `saves`, `states` and `mods` of a root profile | `~/.local/share/catui` | `%LOCALAPPDATA%\catui` |
 
 The shared data folder contains:
 
@@ -255,6 +255,8 @@ The shared data folder contains:
 | `logs` | Logs |
 
 Only `config_dir()` and `data_dir()` know these paths, with `profile_config_dir()` and `profile_data_dir()` for profile data. `Game` gives the folders of each game (`cover_path`, `logo_path`, `media_dir`).
+
+In 1.0.0 both folders were called `catui2`. `move_old_folders` (`core/old_folders`) renames them at the start, along with the paths and links saved inside them. It does nothing while another CATui is open. The config folder is renamed last, so an interrupted move is finished at the next start.
 
 Files are written under a temporary name and then renamed, so a crash never leaves a partial file.
 

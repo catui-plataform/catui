@@ -145,20 +145,36 @@ static fs::path folder(const wchar_t* var) {
     return v && *v ? fs::path(v) : fs::path(".");
 }
 fs::path home_dir() { return folder(L"USERPROFILE"); }
-fs::path config_dir() { return folder(L"APPDATA") / "catui2"; }
-fs::path data_dir() { return folder(L"LOCALAPPDATA") / "catui2"; }
+static fs::path config_base() { return folder(L"APPDATA"); }
+static fs::path data_base() { return folder(L"LOCALAPPDATA"); }
 #else
 static fs::path env_dir(const char* var, const char* fallback) {
     const char* v = std::getenv(var);
-    return (v && *v ? fs::path(v) : home_dir() / fallback) / "catui2";
+    return v && *v ? fs::path(v) : home_dir() / fallback;
 }
 fs::path home_dir() {
     const char* v = std::getenv("HOME");
     return v ? v : ".";
 }
-fs::path config_dir() { return env_dir("XDG_CONFIG_HOME", ".config"); }
-fs::path data_dir() { return env_dir("XDG_DATA_HOME", ".local/share"); }
+static fs::path config_base() { return env_dir("XDG_CONFIG_HOME", ".config"); }
+static fs::path data_base() { return env_dir("XDG_DATA_HOME", ".local/share"); }
 #endif
+
+// Returns the 1.0.0 folder while it could not be renamed.
+static fs::path folder_in(const fs::path& base) {
+    std::error_code ec;
+    return !fs::exists(base / "catui", ec) && fs::exists(base / kOldFolder, ec) ? base / kOldFolder : base / "catui";
+}
+struct Folders {
+    fs::path config = folder_in(config_base()), data = folder_in(data_base());
+};
+static Folders& folders() {
+    static Folders found;
+    return found;
+}
+fs::path config_dir() { return folders().config; }
+fs::path data_dir() { return folders().data; }
+void find_folders() { folders() = {}; }
 
 fs::path asset_path(const std::string& name) {
     static const fs::path root = [] {

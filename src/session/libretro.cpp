@@ -297,7 +297,7 @@ public:
     bool load(std::string& error) {
         const Launch& launch = launch_;
         system_dir_ = (data_dir() / "system").string();
-        save_dir_ = (launch.save.empty() ? fs::temp_directory_path() / "catui2" : launch.save.parent_path()).string();
+        save_dir_ = (launch.save.empty() ? fs::temp_directory_path() / "catui" : launch.save.parent_path()).string();
         std::error_code ec;
         fs::create_directories(system_dir_, ec);
         fs::create_directories(save_dir_, ec);
