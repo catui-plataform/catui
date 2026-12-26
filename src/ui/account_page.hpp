@@ -1,5 +1,5 @@
-// Account form (core/account): sign in, register, recover or change the password, link Discord and
-// delete the account. In the first-time setup nothing is saved until the end, and the result is
+// Account form (core/account): sign in, register, recover or change the password, link Discord,
+// change the account name and delete the account. In the first-time setup nothing is saved until the end, and the result is
 // returned by `took`. In the settings each action opens its own form.
 #pragma once
 #include <array>
@@ -12,9 +12,11 @@
 
 namespace catui {
 
+std::string rename_wait_text(const Account& of);  // Like "in 6 days". Empty if the name can be changed.
+
 class AccountPage final : public OwnPage {
 public:
-    enum class Of { FirstSteps, Guest, Password, Discord, Delete };
+    enum class Of { FirstSteps, Guest, Password, Discord, Delete, Rename };
     explicit AccountPage(Of of) : of_(of), first_(of == Of::FirstSteps) {}
     void start(App& app) override;
     Went act(App& app, Act a) override;
@@ -28,6 +30,7 @@ public:
     bool takes_edit() const override { return true; }
     bool takes_pages() const override { return true; }
 
+    bool on_keyboard() const { return keys_ && bound_ != None; }  // The on-screen keyboard is open.
     bool shows_code() const { return at_ == At::Recovery; }
     // First-time setup only. Returns true once when the user signs in or continues as a guest.
     bool finished() { return std::exchange(finished_, false); }
@@ -38,7 +41,7 @@ private:
     // code once.
     enum class At { Form, Browser, Tied, Recovery };
     // Name: choose a name for a Discord account. Tie: confirm the password before linking Discord.
-    enum class Want { Enter, Make, Recover, Name, Change, Tie, Delete };
+    enum class Want { Enter, Make, Recover, Name, Change, Tie, Delete, Rename };
     enum Field { Name, Code, Old, Password, Again, kFields, None = -1 };
     enum class Item { Tabs, Field, Submit, Forgot, Discord, Guest };
     struct Row {

@@ -59,6 +59,7 @@ extern const char* const import[7];
 extern const char* const pad[7];
 extern const char* const people[7];
 extern const char* const key[7];
+extern const char* const at[7];
 extern const char* const discord[7];
 extern const char* const chat[7];
 extern const char* const eye[7];  // Show or hide a password.

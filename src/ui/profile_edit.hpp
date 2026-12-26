@@ -1,10 +1,11 @@
 // Header of the profile page (ProfileHead) and its editor popup, which changes the picture, name,
-// status text, cover and color. Changes are saved immediately.
+// account name, status text, cover and color. Changes are saved immediately.
 #pragma once
 #include <string>
 #include <vector>
 
 #include "library/home_layout.hpp"
+#include "ui/account_page.hpp"
 #include "ui/avatar_picker.hpp"
 #include "ui/cover_picker.hpp"
 #include "ui/entrance.hpp"
@@ -38,14 +39,14 @@ public:
     void open(App& app, PageLook& page);
     bool is_open() const { return open_; }
     bool is_seen() const { return open_ || out_ > 0; }
-    bool typing() const { return open_ && (page_ == Name || page_ == Phrase); }
+    bool typing() const { return open_ && (page_ == Name || page_ == Phrase || (page_ == Handle && handle_.typing())); }
     int changes() const { return changes_; }
     void act(App& app, Act a);
     void update(App& app, double dt);
     void draw(App& app, Canvas& c);
 
 private:
-    enum Row { Photo, Name, Phrase, Cover, Colour, kRows };
+    enum Row { Photo, Name, Handle, Phrase, Cover, Colour, kRows };
     void wear_colour(App& app, int tint);
     void open_page(App& app, Row row);
     void leave_page(App& app, const char* sound);
@@ -61,6 +62,9 @@ private:
     BannerView card_cover_;
     Image own_;
     TextEntry entry_;
+    AccountPage handle_{AccountPage::Of::Rename};
+    float small_ = 0;  // 1 when the popup only has the account name form.
+    bool wants_small() const { return page_ == Handle && !handle_.on_keyboard(); }
     PageColor color_;
     Entrance rows_in_;
     Canvas layer_;

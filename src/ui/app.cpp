@@ -800,7 +800,12 @@ void App::with_friends(const Friend& me) {
     const std::vector<FriendsLink::News> news = friends.update();
     if (const auto card = friends.take_card()) {
         if (card->newer) settings.refuses = card->refuses, wear_card(*card->newer, card->banner, "");
-        if (card->version != account.version || card->discord != account.discord) account.version = card->version, account.discord = card->discord, account.save();
+        const int64_t rename_at = card->rename ? int64_t(std::time(nullptr)) + card->rename : 0;
+        // The time is only known to the second, so ignore small differences.
+        if (card->version != account.version || card->discord != account.discord || (!card->name.empty() && card->name != account.name) || std::abs(rename_at - account.rename_at) > 60) {
+            account.version = card->version, account.discord = card->discord, account.name = card->name.empty() ? account.name : card->name, account.rename_at = rename_at;
+            account.save();
+        }
     }
     page_share.update(*this);
     if (friends.took_over()) {

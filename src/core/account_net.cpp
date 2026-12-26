@@ -204,6 +204,12 @@ int account_main(const std::string& server) {
             if (asked["browser"].as_bool()) kept = browse(base, asked["portuguese"].as_bool()), body["grant"] = kept["grant"], body["verifier"] = kept["verifier"];
             else body["proof"] = proof_of(name, asked["password"].str_or(""));
             answer = !kept["error"].is_null() ? kept : post(base, key, what, body);
+        } else if (what == "rename") {
+            const std::string to = asked["to"].str_or(""), password = asked["password"].str_or("");
+            body["name"] = to;
+            if (asked["browser"].as_bool()) kept = browse(base, asked["portuguese"].as_bool()), body["grant"] = kept["grant"], body["verifier"] = kept["verifier"];
+            else body["proof"] = proof_of(name, password), body["renewed"] = proof_of(to, password);
+            answer = !kept["error"].is_null() ? kept : post(base, key, what, body);
         } else if (what == "leave" || what == "untie") answer = post(base, key, what, body);
         else if (what == "discord" || what == "name") {
             // Check the password before opening the browser.

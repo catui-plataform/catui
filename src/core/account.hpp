@@ -4,6 +4,7 @@
 // Requests go through catui_party (account_net.cpp). Only the session token is stored on disk,
 // never the password.
 #pragma once
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <utility>
@@ -22,6 +23,8 @@ struct Account {
     // Version of the profile card we have. The server sends a newer one if there is one.
     int version = 0;
     std::string page;  // Hash of the profile page we last sent. Empty if there is none.
+    int64_t rename_at = 0;  // Unix time when the name can be changed again.
+    int rename_wait() const;  // In seconds, 0 if it can be changed now.
     bool in() const { return !token.empty(); }
     void load();
     void save() const;
@@ -32,10 +35,10 @@ constexpr int kAccountName = 16, kLeastPassword = 8, kPassword = 40, kRecovery =
 class AccountLink {
 public:
     struct Answer {
-        // register, enter, recover, discord, name, password, untie, leave or forget.
+        // register, enter, recover, discord, name, password, rename, untie, leave or forget.
         std::string did;
         // Empty on success. Otherwise: taken, name (invalid or missing, `like` has a suggestion),
-        // wrong, wait, often, denied (on the Discord page), late, tied, off, offline...
+        // wrong, wait, soon, often, denied (on the Discord page), late, tied, off, offline...
         std::string error;
         int seconds = 0;
         std::string like;
@@ -59,6 +62,10 @@ public:
     // Accounts without a password have to confirm through Discord.
     void change(const Account& of, const std::string& old, const std::string& password) {
         ask(of.token, "password", {{"name", of.name}, {"old", old}, {"password", password}, {"browser", !of.password}, {"portuguese", portuguese()}});
+    }
+    // Ends the other sessions. Accounts without a password have to confirm through Discord.
+    void rename(const Account& of, const std::string& to, const std::string& password) {
+        ask(of.token, "rename", {{"name", of.name}, {"to", to}, {"password", password}, {"browser", !of.password}, {"portuguese", portuguese()}});
     }
     void untie(const std::string& token) { ask(token, "untie", {}); }
     // Deletes everything the server has about the account. Accounts without a password have to

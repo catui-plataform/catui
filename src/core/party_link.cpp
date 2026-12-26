@@ -197,7 +197,7 @@ std::vector<FriendsLink::News> FriendsLink::update() {
             const Friend from = friend_of(j["from"]);
             if (type == "you") {
                 known_ = true, name_ = j["name"].str_or(""), address_ = j["address"].str_or("");
-                card_ = Card{int(j["version"].as_int()), {}, int(j["card"]["banner"].as_int()), int(j["card"]["refuses"].as_int()), j["discord"].as_bool()};
+                card_ = Card{int(j["version"].as_int()), {}, int(j["card"]["banner"].as_int()), int(j["card"]["refuses"].as_int()), j["discord"].as_bool(), name_, int(j["rename"].as_int())};
                 if (j["card"].is_object()) card_->newer = friend_of(j["card"]);
             } else if (type == "end") over_ = j["why"].str_or("") == "over";
             else if (type == "friends") {

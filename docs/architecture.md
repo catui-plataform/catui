@@ -611,7 +611,7 @@ Only the differences are implemented there:
 - The buttons are in the footer, under a line, not in a panel over it.
 - The page colour (`PageColor`) is one of `tints()`, drawn over the wall or wallpaper and solid at the top.
 
-The profile itself is edited in a popup (`ProfileEdit`), which uses `AvatarPicker` and `CoverPicker`, the same components as the first-time setup.
+The profile itself is edited in a popup (`ProfileEdit`), which uses `AvatarPicker` and `CoverPicker`, the same components as the first-time setup, and `AccountPage` for the account name.
 
 Text (`ui/words`) and dividers (`draw_divider`) are regular tiles, also available on the home. A divider is a horizontal or vertical line without a box, of any length. It is changed in its options and has nothing to open.
 
@@ -835,9 +835,16 @@ In a party, members who are not friends are identified by their account name, wh
 - **The password never leaves the computer.** `catui_party account` (`core/account_net.cpp`) derives a proof from it that is slow to guess (PBKDF2, 600 thousand rounds, `core/hash.hpp`) and sends only that. The server stores a salted hash of the proof. The derivation runs on the player's computer because the server's free plan allows 10 ms per request.
 - **Wrong passwords.** After five, the network has to wait, longer each time. A network is the /64 for IPv6. A stranger cannot lock the owner out by entering wrong passwords on purpose. Attempts from many networks together also have to wait, except from networks that have signed in to the account before.
 - **Sessions.** When a session ends, all its connections are closed immediately and anything it still sends is ignored.
-- **Sensitive changes.** A session could be stolen, so it is not enough to link Discord to an account, to set a password on a Discord-only account, or to delete the account. Each of these requires the password or the linked Discord account.
+- **Sensitive changes.** A session could be stolen, so it is not enough to link Discord to an account, to set a password on a Discord-only account, to change the account name, or to delete the account. Each of these requires the password or the linked Discord account.
 - **Recovery.** Accounts have no email address. A 16-character recovery code is shown once, when the account is created.
 - **Discord** opens in the browser and returns to a local address on the same computer (127.0.0.1), never to whoever sent a link.
+
+### Changing the account name
+
+The profile has two names. The display name can be changed at any time and does not have to be unique. The account name (`@name`) identifies the player, and is changed in the profile editor (`ProfileEdit`), once every 7 days. The server enforces the limit and sends the time left when connecting (`Account::rename_at`).
+
+- The proof of the password depends on the account name, so the app sends one for each name. This is also why the other sessions end: a computer with the old name would derive the wrong proof.
+- The old name stays reserved for 14 days, so nobody can take it to pretend to be that player, and the player can go back to it. Friends are stored by address, so none are lost.
 
 ### Account page
 

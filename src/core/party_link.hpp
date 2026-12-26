@@ -101,6 +101,8 @@ public:
         std::optional<Friend> newer;
         int banner = 0, refuses = 0;
         bool discord = false;
+        std::string name;  // Account name.
+        int rename = 0;  // Seconds until it can be changed.
     };
     std::optional<Card> take_card() { return std::exchange(card_, {}); }
     bool took_over() { return std::exchange(over_, false); }

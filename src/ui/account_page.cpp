@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <ctime>
 
 #include "ui/widgets.hpp"
 
@@ -13,6 +14,12 @@ static const char* const kDoor[7] = {"####.....", "#.....#..", "#......#.", "#..
 static const char* const kAsk[7] = {"...###...", "..#...#..", "......#..", "....##...", "....#....", ".........", "....#...."};
 static bool is_secret(int field) { return field >= 2; }
 static constexpr float kTurn = 0.36f;
+
+std::string rename_wait_text(const Account& of) {
+    const int wait = of.rename_wait(), hours = (wait + 3599) / 3600, days = (hours + 23) / 24;
+    if (!wait) return "";
+    return tr("em ", "in ") + (hours <= 24 ? std::to_string(hours) + " h" : std::to_string(days) + tr(" dias", " days"));
+}
 
 std::vector<AccountPage::Row> AccountPage::rows(const App& app) const {
     if (at_ != At::Form) return {{Item::Submit}};
@@ -27,6 +34,7 @@ std::vector<AccountPage::Row> AccountPage::rows(const App& app) const {
         case Want::Delete:
             if (app.account.password) fields({Password});
             break;
+        case Want::Rename: app.account.password ? fields({Name, Password}) : fields({Name}); break;
         default: all.push_back({Item::Tabs}), fields({Name, Password});
     }
     all.push_back({Item::Submit});
@@ -46,11 +54,12 @@ void AccountPage::start(App& app) {
     link_.stop(), took_.reset(), finished_ = false, error_.clear(), recovery_.clear(), bound_ = None, keys_ = false;
     for (std::string& v : values_) v.clear();
     at_ = At::Form, want_ = Want::Enter, tab_ = 0;
+    if (of_ == Of::Rename) values_[Name] = app.account.name;
     if (of_ == Of::Discord) {
         form(app, Want::Tie);
         if (app.account.discord) let_go(), at_ = At::Tied, row_ = 0;
     }
-    else form(app, of_ == Of::Password ? Want::Change : of_ == Of::Delete ? Want::Delete : Want::Enter);
+    else form(app, of_ == Of::Password ? Want::Change : of_ == Of::Delete ? Want::Delete : of_ == Of::Rename ? Want::Rename : Want::Enter);
     since_ = 9;
 }
 
@@ -120,6 +129,7 @@ void AccountPage::submit(App& app) {
     let_go();
     if (at_ == At::Recovery) return finish(app);
     if (at_ == At::Browser && want_ == Want::Delete) return error_.clear(), paged_ = false, link_.forget(app.account, ""), app.mixer.sfx("ok");
+    if (at_ == At::Browser && want_ == Want::Rename) return error_.clear(), paged_ = false, link_.rename(app.account, values_[Name], ""), app.mixer.sfx("ok");
     if (at_ == At::Browser) return error_.clear(), paged_ = false, link_.tie(app.account, values_[Password]), app.mixer.sfx("ok");
     // Set a password first, or there would be no way to sign in.
     if (at_ == At::Tied && !app.account.password) return form(app, Want::Change), app.mixer.sfx("ok");
@@ -128,6 +138,7 @@ void AccountPage::submit(App& app) {
     auto has = [&](Field f) { return std::any_of(all.begin(), all.end(), [&](const Row& r) { return r.field == f; }); };
     const std::string name = search_key(values_[Name]);
     if (has(Name) && (name.size() < 3 || name.size() > size_t(kAccountName))) return wrong(app, tr("o nome tem de 3 a 16 letras e números", "a name has 3 to 16 letters and numbers"), Name);
+    if (want_ == Want::Rename && name == app.account.name) return wrong(app, tr("esse já é o seu @", "that is your @ already"), Name);
     if (has(Code) && search_key(values_[Code]).size() != size_t(kRecovery)) return wrong(app, tr("o código tem 16 letras e números", "the code has 16 letters and numbers"), Code);
     if (has(Old) && values_[Old].empty()) return wrong(app, tr("escreva a senha atual", "type the current password"), Old);
     if (has(Password) && values_[Password].empty()) return wrong(app, tr("escreva a senha", "type the password"), Password);
@@ -141,7 +152,10 @@ void AccountPage::submit(App& app) {
     else if (want_ == Want::Recover) link_.recover(name, values_[Code], values_[Password]);
     else if (want_ == Want::Change) link_.change(app.account, values_[Old], values_[Password]);
     else if (want_ == Want::Tie) paged_ = false, link_.tie(app.account, values_[Password]), at_ = At::Browser, row_ = 0, since_ = 0;
-    else if (link_.knows()) link_.name(name);
+    else if (want_ == Want::Rename) {
+        if (!app.account.password) paged_ = false, at_ = At::Browser, row_ = 0, since_ = 0;
+        link_.rename(app.account, name, values_[Password]);
+    } else if (link_.knows()) link_.name(name);
     else link_.discord();  // The Discord grant has expired, so ask again.
     app.mixer.sfx("ok");
 }
@@ -223,6 +237,10 @@ void AccountPage::hear(App& app, const AccountLink::Answer& a) {
         for (std::string& v : values_) v.clear();
         return app.lose_account(), finished_ = true, app.mixer.sfx("back"), app.alert(tr("conta apagada", "account deleted"));
     }
+    if (a.did == "rename" && a.error.empty()) {
+        app.account.name = a.account.name, app.account.rename_at = int64_t(std::time(nullptr)) + a.seconds, app.account.save();
+        return finish(app), app.alert(tr("agora você é ", "now you are ") + handle_text(app.account.name));
+    }
     if (a.error.empty()) {
         if (a.did == "password") {
             app.account.password = true, app.account.save();
@@ -233,10 +251,15 @@ void AccountPage::hear(App& app, const AccountLink::Answer& a) {
         if (!a.recovery.empty()) return let_go(), at_ = At::Recovery, row_ = 0, since_ = 0, recovery_ = a.recovery, app.mixer.sfx("open");
         return finish(app);
     }
-    if (want_ == Want::Delete && !app.account.password && (a.error == "wrong" || a.error == "wait")) return wrong(app, a.error == "wait" ? tr("muitas tentativas, espere um minuto", "too many tries, wait a minute") : tr("esse discord não é o da conta", "that discord is not the one of the account"));
+    if (want_ == Want::Rename && (a.error == "taken" || a.error == "name" || a.error == "soon")) form(app, Want::Rename);
+    if (a.error == "soon") {
+        app.account.rename_at = int64_t(std::time(nullptr)) + a.seconds, app.account.save();
+        return wrong(app, (tr("dá pra trocar de novo ", "it can be changed again ") + rename_wait_text(app.account)).c_str());
+    }
+    if ((want_ == Want::Delete || want_ == Want::Rename) && !app.account.password && (a.error == "wrong" || a.error == "wait")) return wrong(app, a.error == "wait" ? tr("muitas tentativas, espere um minuto", "too many tries, wait a minute") : tr("esse discord não é o da conta", "that discord is not the one of the account"));
     if (want_ == Want::Tie && (a.error == "wrong" || a.error == "wait")) form(app, Want::Tie);
     if (a.error == "wrong")
-        return want_ == Want::Tie || want_ == Want::Delete ? wrong(app, tr("a senha não é essa", "that is not the password"), Password) : want_ == Want::Change ? wrong(app, tr("a senha atual não é essa", "that is not your password"), Old) : want_ == Want::Recover ? wrong(app, tr("o nome ou o código não confere", "the name or the code is not right"), Code)
+        return want_ == Want::Tie || want_ == Want::Delete || want_ == Want::Rename ? wrong(app, tr("a senha não é essa", "that is not the password"), Password) : want_ == Want::Change ? wrong(app, tr("a senha atual não é essa", "that is not your password"), Old) : want_ == Want::Recover ? wrong(app, tr("o nome ou o código não confere", "the name or the code is not right"), Code)
                                                                                                       : wrong(app, tr("o nome ou a senha não confere", "the name or the password is not right"), Password);
     if (a.error == "wait") return wrong(app, (tr("muitas tentativas, espere ", "too many tries, wait ") + std::to_string(std::max(1, (a.seconds + 59) / 60)) + " min").c_str());
     if (a.error == "spent") return wrong(app, (tr("o servidor chegou no limite de hoje, volta às ", "the server is at its limit of today, back at ") + midnight_text()).c_str());
@@ -343,8 +366,8 @@ void AccountPage::draw_form(App& app, Canvas& c, const Rect& r) {
     };
     if (titled) {
         const char* const enter = tr("entre no catui", "sign in to catui"), *const make = tr("crie sua conta", "make your account");
-        const char* const title = want_ == Want::Delete ? tr("apagar a conta", "delete the account") : want_ == Want::Tie ? tr("vincular o discord", "link discord") : want_ == Want::Recover ? tr("esqueci a senha", "forgot the password") : want_ == Want::Change ? (app.account.password ? tr("mudar senha", "change password") : tr("criar uma senha", "make a password")) : tr("quase lá!", "almost there!");
-        const char* const about = want_ == Want::Delete && !app.account.password ? tr("depois confirme no discord, na página que abrir", "then say yes on discord, on the page that opens") : want_ == Want::Tie || want_ == Want::Delete ? tr("a senha da sua conta, para saber que é você", "the password of your account, to know it is you") : want_ == Want::Change && !app.account.password ? tr("depois confirme no discord, na página que abrir", "then say yes on discord, on the page that opens") : want_ == Want::Recover ? tr("com o código que apareceu ao criar a conta", "with the code shown as the account was made") : want_ == Want::Change ? tr("os outros pcs vão ter que entrar de novo", "the other pcs will have to sign in again") :
+        const char* const title = want_ == Want::Rename ? tr("trocar o seu @", "change your @") : want_ == Want::Delete ? tr("apagar a conta", "delete the account") : want_ == Want::Tie ? tr("vincular o discord", "link discord") : want_ == Want::Recover ? tr("esqueci a senha", "forgot the password") : want_ == Want::Change ? (app.account.password ? tr("mudar senha", "change password") : tr("criar uma senha", "make a password")) : tr("quase lá!", "almost there!");
+        const char* const about = want_ == Want::Rename ? (app.account.password ? tr("a cada 7 dias - os outros pcs entram de novo", "every 7 days - other pcs sign in again") : tr("a cada 7 dias - depois confirme no discord", "every 7 days - then confirm on discord")) : want_ == Want::Delete && !app.account.password ? tr("depois confirme no discord, na página que abrir", "then say yes on discord, on the page that opens") : want_ == Want::Tie || want_ == Want::Delete ? tr("a senha da sua conta, para saber que é você", "the password of your account, to know it is you") : want_ == Want::Change && !app.account.password ? tr("depois confirme no discord, na página que abrir", "then say yes on discord, on the page that opens") : want_ == Want::Recover ? tr("com o código que apareceu ao criar a conta", "with the code shown as the account was made") : want_ == Want::Change ? tr("os outros pcs vão ter que entrar de novo", "the other pcs will have to sign in again") :
                                   want_ == Want::Name ? tr("escolha o nome que seus amigos vão procurar", "choose the name your friends will look for") : tr("seus amigos e seu nível em qualquer pc", "your friends and your level on any pc");
         const int widest = both ? std::max(Canvas::text_width(enter, Font::Big), Canvas::text_width(make, Font::Big)) : Canvas::text_width(title, Font::Big);
         const bool big = widest <= r.w;
@@ -402,6 +425,7 @@ void AccountPage::draw_form(App& app, Canvas& c, const Rect& r) {
         }
         c.set_clip(clip);
     } else if (want_ == Want::Delete) label(send, mask::trash, tr("apagar a conta", "delete the account"), brand::cream);
+    else if (want_ == Want::Rename) label(send, mask::at, tr("trocar", "change"), brand::ink);
     else label(send, want_ == Want::Name ? mask::people : mask::key, want_ == Want::Name ? tr("criar conta", "make the account") : want_ == Want::Tie ? tr("continuar", "go on") : tr("trocar a senha", "set the password"), brand::ink);
     if (is(Item::Submit)) draw_light(app, c, send.grown(2), app.look.key() + 3, brand::cream, app.look.accent_to);
     if (!both) return;
@@ -431,7 +455,7 @@ void AccountPage::draw_discord(App& app, Canvas& c, const Rect& r) {
     const int w = std::min(r.w, 290), y = r.y + (r.h - 100) / 2;
     const bool waits = link_.waits(), tied = at_ == At::Tied, stuck = tied && !app.account.password;
     draw_mask(c, mask::discord, r.cx(), y + 10, 3, kDiscord);
-    const std::string said = !error_.empty() ? error_ : tied ? tr("vinculado à conta ", "linked to the account ") + handle_text(app.account.name) : std::string(paged_ || !waits ? tr("confirme na página que abriu", "say yes on the page that opened") : want_ == Want::Delete ? tr("abrindo o discord...", "opening discord...") : tr("conferindo a senha...", "checking the password..."));
+    const std::string said = !error_.empty() ? error_ : tied ? tr("vinculado à conta ", "linked to the account ") + handle_text(app.account.name) : std::string(paged_ || !waits ? tr("confirme na página que abriu", "say yes on the page that opened") : want_ == Want::Delete || want_ == Want::Rename ? tr("abrindo o discord...", "opening discord...") : tr("conferindo a senha...", "checking the password..."));
     c.text_center(r.cx(), y + 34, ellipsis(said, r.w), error_.empty() ? t.text : notice_color(NoticeKind::Alert));
     if (tied) c.text_center(r.cx(), y + 46, ellipsis(stuck ? tr("crie uma senha antes: sem ela você não entra mais", "make a password first: without it there is no way in") : tr("sem ele, você entra com nome e senha", "without it, you sign in by name and password"), r.w, Font::Thin), mix(t.dim, t.text, 0.3f), Font::Thin);
     if (waits) return draw_loading(app, c, r.cx(), y + 72, 9);

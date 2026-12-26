@@ -5,11 +5,13 @@
 
 namespace catui {
 
-static constexpr int kW = 452, kH = 232, kCard = 150, kRowGap = 4;
+static constexpr int kW = 452, kH = 254, kSmallW = 320, kCard = 150, kRowGap = 4;
 static constexpr Turn row_in(int i) { return {0.02f + 0.03f * float(i), 0.24f, 0.95f, 3}; }
 
-static Rect popup_of(App& app, int cw, int ch) {
-    const int w = std::min(kW, cw - 20), h = std::min((w < 300 ? kH + 60 : kH) + popup_foot(app), ch - 24);
+static Rect popup_of(App& app, int cw, int ch, float small) {
+    auto between = [&](int from, int to) { return from + int(std::lround(float(to - from) * small)); };
+    const int whole = std::min(kW, cw - 20), w = between(whole, std::min(kSmallW, whole));
+    const int h = std::min(between(whole < 300 ? kH + 60 : kH, app.account.password ? 160 : 134) + popup_foot(app), ch - 24);
     return {(cw - w) / 2, (ch - h) / 2, w, h};
 }
 
@@ -52,7 +54,11 @@ void ProfileHead::draw(App& app, Canvas& c, const Rect& r, const PageLook& page,
     const int most = std::max(40, std::min(pic.w * 46 / 100, pic.right() - 14 - x));
     const bool big = Canvas::text_width(app.settings.player, Font::Big) <= most;
     const std::string name = ellipsis(app.settings.player, most, big ? Font::Big : Font::Small), phrase = ellipsis(page.phrase.empty() ? tr("escreva uma frase sua", "write a phrase of yours") : page.phrase, most);
-    const int said = std::max({Canvas::text_width(name, big ? Font::Big : Font::Small), Canvas::text_width(phrase), std::min(most, 120)});
+    int said = std::max({Canvas::text_width(name, big ? Font::Big : Font::Small), Canvas::text_width(phrase), std::min(most, 120)});
+    const std::string handle = app.account.in() ? handle_text(app.account.name) : "";
+    const int after = x + Canvas::text_width(name, big ? Font::Big : Font::Small) + 7, handle_w = Canvas::text_width(handle, Font::Thin);
+    const bool named = !handle.empty() && after + handle_w <= x + most;
+    if (named) said = std::max(said, after + handle_w - x);
     const bool wide = r.w > 330;
     cover_.draw(app, c, pic, me->banner, 1, &own_, true, radius);
     const int from = wide ? x + said + 6 : pic.right() - pic.w / 4, over = std::min(pic.w * 28 / 100, pic.right() - radius - from);
@@ -61,6 +67,7 @@ void ProfileHead::draw(App& app, Canvas& c, const Rect& r, const PageLook& page,
     app.player_bubble.draw_me(app, c, pic.x + 14 + face / 2, r.cy(), face);
     int y = r.cy() - 25;
     c.text(x, y + (big ? 0 : 4), name, t.text, big ? Font::Big : Font::Small);
+    if (named) c.text(after, y + 4, handle, mix(t.dim, t.text, 0.4f), Font::Thin);
     c.text(x, y + 17, phrase, page.phrase.empty() ? mix(t.dim, ground, 0.4f) : t.dim);
     y += 35;
     const int bar = std::min(most, 120);
@@ -71,7 +78,7 @@ void ProfileHead::draw(App& app, Canvas& c, const Rect& r, const PageLook& page,
 }
 
 void ProfileEdit::open(App& app, PageLook& page) {
-    show_ = &page, open_ = true, page_ = kRows, row_ = 0, focus_ = 0, since_ = 9, rows_in_ = {};
+    show_ = &page, open_ = true, page_ = kRows, row_ = 0, small_ = 0, focus_ = 0, since_ = 9, rows_in_ = {};
     const Profile* me = app.profiles.active();
     own_ = me && me->banner == kOwnBanner ? load_image((profile_folder(*me) / "banner.png").string()) : Image();
     card_cover_.forget();
@@ -80,11 +87,14 @@ void ProfileEdit::open(App& app, PageLook& page) {
 
 void ProfileEdit::open_page(App& app, Row row) {
     const Profile& me = *app.profiles.active();
+    if (const std::string wait = rename_wait_text(app.account); row == Handle && !wait.empty())
+        return app.mixer.sfx("back"), app.alert(tr("dá pra trocar o @ de novo ", "the @ can be changed again ") + wait);
     page_ = row, since_ = 0;
     app.input.dropped.clear(), app.input.typed.clear();
     if (row == Photo) photo_.start(me.avatar, profile_picture(me));
     if (row == Cover) cover_.start(me.banner, own_);
     if (row == Name) entry_.start(app.settings.player, 14);
+    if (row == Handle) handle_.start(app);
     if (row == Phrase) entry_.start(show_->phrase, PageLook::kPhrase);
     app.mixer.sfx("open");
 }
@@ -121,6 +131,10 @@ void ProfileEdit::act(App& app, Act a) {
         else if (cover_.act(app, a) == CoverPicker::Went::Done) leave_page(app, "ok");
         return;
     }
+    if (page_ == Handle) {
+        if (handle_.act(app, a) == OwnPage::Went::Back) page_ = kRows, rows_in_ = {};
+        return;
+    }
     if (page_ == Name || page_ == Phrase) {
         const TextEntry::Went went = entry_.act(app, a);
         if (went == TextEntry::Went::Back) page_ = kRows, rows_in_ = {}, app.mixer.sfx("back");
@@ -142,10 +156,14 @@ void ProfileEdit::update(App& app, double dt) {
     out_ = std::clamp(out_ + float(dt) / (open_ ? 0.26f : -0.18f), 0.f, 1.f);
     rows_in_.update(app.look, dt), since_ += float(dt);
     focus_ = follow(focus_, float(row_), dt, 22);
+    small_ = still() ? float(wants_small()) : std::clamp(small_ + float(dt) / (wants_small() ? 0.18f : -0.18f), 0.f, 1.f);
     if (!open_) return;
     if (page_ == Photo) photo_.update(app, dt);
     else if (page_ == Cover) cover_.update(app, dt);
-    else if (typing()) entry_.update(app, dt);
+    else if (page_ == Handle) {
+        handle_.update(app, dt);
+        if (handle_.done()) page_ = kRows, rows_in_ = {}, ++changes_;
+    } else if (typing()) entry_.update(app, dt);
 }
 
 void ProfileEdit::draw(App& app, Canvas& c) {
@@ -153,13 +171,15 @@ void ProfileEdit::draw(App& app, Canvas& c) {
     std::vector<Hint> hints;
     if (page_ == Photo) hints = photo_.hints(tr("pronto", "done"));
     else if (page_ == Cover) hints = {{Act::Ok, cover_.verb()}, {Act::Back, tr("voltar", "back")}};
+    else if (page_ == Handle) hints = handle_.hints(app);
     else if (page_ < kRows) hints = entry_.hints(app, tr("voltar", "back"));
     else if (row_ == Colour) hints = {{Act::Left, tr("trocar", "change")}, {Act::Back, tr("fechar", "close")}};
     else hints = {{Act::Ok, tr("editar", "edit")}, {Act::Back, tr("fechar", "close")}};
-    draw_popup(app, c, layer_, popup_of(app, c.w(), c.h()), out_, open_, std::move(hints), [&](Canvas& on, const Rect& body) {
+    draw_popup(app, c, layer_, popup_of(app, c.w(), c.h(), ease_out(small_)), out_, open_, std::move(hints), [&](Canvas& on, const Rect& body) {
         const Rect in = body.grown(-12);
         if (page_ == Photo) return photo_.draw(app, on, in, app.settings.player);
-        if (page_ == Name) return entry_.draw(app, on, in, tr("o seu nome", "your name"), tr("como você quer ser chamado?", "what should we call you?"), since_);
+        if (page_ == Name) return entry_.draw(app, on, in, tr("nome de exibição", "display name"), tr("como você quer ser chamado?", "what should we call you?"), since_);
+        if (page_ == Handle) return handle_.draw(app, on, in);
         if (page_ == Phrase) return entry_.draw(app, on, in, tr("a sua frase", "your phrase"), tr("algo sobre você", "something about you"), since_);
         if (page_ == Cover) {
             const Rect top{in.x, in.y, in.w, std::min(in.h * 40 / 100, in.w * 224 / 1128)};
@@ -170,7 +190,7 @@ void ProfileEdit::draw(App& app, Canvas& c) {
         const Rect card = narrow ? Rect{in.x, in.y, in.w, 92} : Rect{in.x, in.y, kCard, in.h};
         draw_card(app, on, card);
         draw_rows(app, on, narrow ? Rect{in.x, card.bottom() + 10, in.w, in.bottom() - card.bottom() - 10} : Rect{card.right() + 14, in.y, in.right() - card.right() - 14, in.h});
-    }, changes_);
+    }, changes_, std::min(kW, c.w() - 20));
 }
 
 void ProfileEdit::draw_card(App& app, Canvas& c, const Rect& r) {
@@ -187,7 +207,8 @@ void ProfileEdit::draw_card(App& app, Canvas& c, const Rect& r) {
     const bool big = Canvas::text_width(upper(app.settings.player), Font::Big) <= r.w - 12;
     int y = cover.bottom() + side / 2 + 9;
     c.text_center(r.cx(), y, big ? app.settings.player : ellipsis(app.settings.player, r.w - 12), t.text, big ? Font::Big : Font::Small);
-    y += big ? 16 : 11;
+    y += big ? 15 : 10;
+    if (app.account.in()) c.text_center(r.cx(), y, ellipsis(handle_text(app.account.name), r.w - 12, Font::Thin), mix(t.dim, t.text, 0.4f), Font::Thin), y += 12;
     for (const std::string& line : wrap(show_->phrase, r.w - 16)) {
         if (y + 6 > r.bottom() - 4) break;
         c.text_center(r.cx(), y, line, t.dim), y += 9;
@@ -196,8 +217,8 @@ void ProfileEdit::draw_card(App& app, Canvas& c, const Rect& r) {
 
 void ProfileEdit::draw_rows(App& app, Canvas& c, const Rect& r) {
     const Theme& t = app.theme();
-    static const char* const kNames[][2] = {{"foto", "picture"}, {"nome", "name"}, {"frase", "phrase"}, {"capa", "cover"}, {"cor da página", "page colour"}};
-    static const char* const* const kIcons[] = {mask::people, mask::pencil, mask::info, mask::picture, mask::palette};
+    static const char* const kNames[][2] = {{"foto", "picture"}, {"nome", "name"}, {"seu @", "your @"}, {"frase", "phrase"}, {"capa", "cover"}, {"cor da página", "page colour"}};
+    static const char* const* const kIcons[] = {mask::people, mask::pencil, mask::at, mask::info, mask::picture, mask::palette};
     const int title = 20, pitch = std::min(40, (r.h - title + kRowGap) / kRows), radius = app.look.key();
     c.text(r.x + 2, r.y, ellipsis(tr("editar perfil", "edit profile"), r.w, Font::Big), t.text, Font::Big);
     const Profile* me = app.profiles.active();
@@ -223,7 +244,7 @@ void ProfileEdit::draw_rows(App& app, Canvas& c, const Rect& r) {
                 }
                 return;
             }
-            std::string value = i == Name ? app.settings.player : i == Phrase ? show_->phrase : "";
+            std::string value = i == Name ? app.settings.player : i == Handle ? handle_text(app.account.name) : i == Phrase ? show_->phrase : "";
             if (i == Phrase && value.empty()) value = tr("escrever...", "write...");
             if (i == Cover) value = me->banner == kOwnBanner ? tr("a sua imagem", "your picture") : tr(profile_banners()[size_t(me->banner)].pt, profile_banners()[size_t(me->banner)].en);
             if (i == Photo) {
@@ -232,6 +253,10 @@ void ProfileEdit::draw_rows(App& app, Canvas& c, const Rect& r) {
             }
             const std::string shown = ellipsis(value, room);
             on.text(right - Canvas::text_width(shown), text_y, shown, lit ? t.text : t.dim);
+            if (i != Handle) return;
+            const std::string wait = rename_wait_text(app.account);
+            const int wide = Canvas::text_width(shown) + 10 + Canvas::text_width(wait, Font::Thin);
+            if (!wait.empty() && wide <= room) on.text(right - wide, text_y, wait, t.dim, Font::Thin);
         });
     }
     draw_focus(app, c, place(focus_), radius, rows_in_.seen(row_in(row_)));
