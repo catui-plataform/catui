@@ -1006,7 +1006,9 @@ std::vector<Option> integrations(App& app) {
                  app.settings.discord = unseen || !app.settings.discord;
                  if (unseen) app.settings.status = Status::Free, app.alert(tr("seu status agora é disponível", "your status is available now"));
                  save(app);
-             }, nullptr, nullptr, kPlug}};
+             }, nullptr, nullptr, kPlug},
+            soon({Option::Submenu, "retroachievements", "retroachievements", "conquistas nos jogos clássicos", "achievements in classic games", nullptr, nullptr,
+                  [](App&) { return std::string(tr("em breve", "soon")); }, nullptr, mask::trophy})};
 }
 
 OwnPage& button_map(const std::string& runner, bool guide = false) {
