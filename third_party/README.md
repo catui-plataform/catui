@@ -9,6 +9,7 @@ CATui is licensed under the [GPL-3.0](../LICENSE). This page lists the code, ass
 | [FidelityFX Super Resolution](#fidelityfx-super-resolution) | A screen filter | MIT |
 | [Mbed TLS](#mbed-tls) | Secure connections on Android | Apache-2.0 or GPL-2.0-or-later |
 | [OpenGL headers](#opengl-headers) | Rendering | MIT |
+| [OpenSSL](#openssl) | Secure connections on Linux | Apache-2.0 |
 | [iiDB](#iidb) | Game artwork and sounds | Online service, see below |
 | [LaunchBox Games Database](#launchbox-games-database) | Game logos and artwork | Online service, see below |
 | [FFmpeg](#ffmpeg) | Animations of the home | Installed from the store, see below |
@@ -33,7 +34,7 @@ Credits for fonts, sounds, emulator icons and controller art are kept next to th
 
 By Daniel Stenberg and contributors: https://curl.se. Distributed under the [curl license](https://curl.se/docs/copyright.html).
 
-There is no copy in this folder. On Linux it is linked from the system; on Windows and Android it is built with CATui. Only the helper programs `catui_media` (game media) and `catui_party` (parties and accounts) link to it.
+There is no copy in this folder. It is built with CATui, except for local builds on Linux, which link it from the system. Only the helper programs `catui_media` (game media) and `catui_party` (parties and accounts) link to it.
 
 ### dr_libs
 
@@ -54,6 +55,10 @@ By the Mbed TLS contributors: https://github.com/Mbed-TLS/mbedtls. Apache-2.0 or
 ### OpenGL headers
 
 By The Khronos Group, in `gl/`. MIT; the notice is at the top of each file.
+
+### OpenSSL
+
+By the OpenSSL project: https://openssl-library.org. Apache-2.0. The Linux package of the releases includes the one of Ubuntu, where curl uses it.
 
 ### libretro API
 

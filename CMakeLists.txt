@@ -1,6 +1,9 @@
 cmake_minimum_required(VERSION 3.20)
 project(CATui VERSION 1.0.0 LANGUAGES C CXX)
 
+if(POLICY CMP0135)
+  cmake_policy(SET CMP0135 NEW)  # no warning for the downloads below
+endif()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
@@ -16,21 +19,25 @@ foreach(line ${versions})
   set(${CMAKE_MATCH_1} "${CMAKE_MATCH_2}")
 endforeach()
 
+option(CATUI_PORTABLE "build SDL and curl into the programs, to run on other Linux distributions" OFF)
+
 # Use the system's SDL if it's recent enough, otherwise download and build it. Many distributions still ship an older version.
-find_package(SDL3 3.4 CONFIG QUIET)
+if(NOT CATUI_PORTABLE)
+  find_package(SDL3 3.4 CONFIG QUIET)
+endif()
 if(NOT SDL3_FOUND)
-  message(STATUS "SDL 3.4 is not in this system: it is downloaded and built with CATui")
+  message(STATUS "SDL is downloaded and built with CATui")
   include(FetchContent)
   set(SDL_TEST_LIBRARY OFF)
   # Link statically, so the packages don't need it.
   set(SDL_SHARED OFF)
   set(SDL_STATIC ON)
   FetchContent_Declare(SDL3 URL https://github.com/libsdl-org/SDL/releases/download/release-${SDL_VERSION}/SDL3-${SDL_VERSION}.tar.gz
-    URL_HASH SHA256=${SDL_SHA256} DOWNLOAD_EXTRACT_TIMESTAMP ON)
+    URL_HASH SHA256=${SDL_SHA256})
   FetchContent_MakeAvailable(SDL3)
 endif()
-if(WIN32)
-  include(platforms/windows/curl.cmake)
+if(WIN32 OR CATUI_PORTABLE)
+  include(platforms/curl.cmake)
 else()
   find_package(CURL 8.11 REQUIRED)  # first version with stable WebSocket support. Only used by catui_media and catui_party
 endif()
@@ -73,6 +80,10 @@ if(WIN32)
   target_link_libraries(catui_party PRIVATE ws2_32)
 endif()
 add_dependencies(catui catui_party)
+if(CATUI_PORTABLE)
+  target_compile_definitions(catui_media PRIVATE CATUI_PORTABLE)
+  target_compile_definitions(catui_party PRIVATE CATUI_PORTABLE)
+endif()
 
 if(ANDROID OR WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")  # platforms/<name>/platform.cmake
   string(TOLOWER "${CMAKE_SYSTEM_NAME}" platform)

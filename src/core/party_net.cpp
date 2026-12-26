@@ -31,6 +31,7 @@
 #include <io.h>
 #endif
 
+#include "core/certificates.hpp"
 #include "core/direct.hpp"
 #include "core/json.hpp"
 #include "core/spent.hpp"
@@ -168,6 +169,7 @@ int main(int argc, char** argv) {
 #ifdef _WIN32
     _setmode(_fileno(stdin), _O_BINARY), _setmode(_fileno(stdout), _O_BINARY);
 #endif
+    catui::find_certificates();
     if (std::string(argv[2]) == "account") return account_main(argv[1]);
     curl_global_init(CURL_GLOBAL_DEFAULT);
     waiting = curl_multi_init();

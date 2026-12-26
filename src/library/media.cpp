@@ -19,6 +19,7 @@
 #include <tuple>
 #include <utility>
 
+#include "core/certificates.hpp"
 #include "core/json.hpp"
 #include "core/platform.hpp"
 #include "gfx/canvas.hpp"
@@ -947,6 +948,7 @@ int main(int argc, char** argv) {
     using namespace catui;
     const char* key = std::getenv(kMediaKeyVariable);
     curl_global_init(CURL_GLOBAL_DEFAULT);
+    find_certificates();
     if (argc == 4 && std::string(argv[1]) == kMediaGet) return int(get_one(argv[2], std::strtoll(argv[3], nullptr, 10)));
     if (argc == 3 && std::string(argv[1]) == kMediaGallery) return int(list_one(argv[2], key ? key : ""));
     if (argc == 4 && std::string(argv[1]) == kMediaFind) return int(find_games(argv[2], argv[3], key ? key : ""));

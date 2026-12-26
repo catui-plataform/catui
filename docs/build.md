@@ -38,7 +38,7 @@ sudo dnf install gcc-c++ cmake ninja-build pkgconf SDL3-devel libcurl-devel libX
 
 CATui also uses these at runtime:
 
-- `curl` and `python3`, to install items from the store
+- `python3`, to install items from the store
 - XWayland, to show emulators and PC games on Wayland
 
 ### Build
@@ -56,6 +56,18 @@ platforms/linux/install.sh
 ```
 
 The launcher entry points to the source folder, so do not move or delete it after installing.
+
+### Package for other distributions
+
+The normal build only runs on this system or a newer one. The one of the releases also runs on others:
+
+```bash
+platforms/linux/build.sh --portable
+```
+
+This also creates `dist/CATui-linux.zip`. SDL, curl and OpenSSL are built in, so it also needs the static library of OpenSSL (`libssl-dev` on Debian and Ubuntu) and `zip`, but not the packages of SDL and curl. X11 and OpenGL are those of the system.
+
+The package needs the glibc of the system it was built on, or newer. Releases are built on Ubuntu 22.04 with GCC 12 (glibc 2.35), so they run on Ubuntu 22.04, Debian 12, Fedora 36, openSUSE Leap 15.6, or newer. [`release.yml`](../.github/workflows/release.yml) builds them and runs [`test.sh`](../platforms/linux/test.sh) on several distributions.
 
 Builds use all cores. To use fewer, on any platform, set `CMAKE_BUILD_PARALLEL_LEVEL`:
 
@@ -103,7 +115,7 @@ Set `CATUI_TOOLS=/other/folder` to use another location.
 
 The same script works on Windows 10 and 11 in Git Bash, with CMake installed.
 
-GitHub Actions also builds it, using [`windows.yml`](../.github/workflows/windows.yml). The workflow runs manually or when a version tag is pushed.
+GitHub Actions also builds it, using [`release.yml`](../.github/workflows/release.yml). The workflow runs manually or when a version tag is pushed.
 
 ### Troubleshooting
 
