@@ -20,6 +20,7 @@
 #include "gfx/present.hpp"
 #include "input/input.hpp"
 #include "library/animated.hpp"
+#include "library/app_art.hpp"
 #include "library/art.hpp"
 #include "library/library.hpp"
 #include "library/mods.hpp"
@@ -288,6 +289,7 @@ public:
     void open_settings(std::string_view part, std::string_view option);
     void back_to_game();
     void drop_kept_game();
+    void go_home();  // The home button of the device was pressed (core/launcher).
     void rest();
     // Animates a closed game back to its position on the next screen (`landing()`).
     void close_game_juice(Image around, Image game, Rect at, int radius);
@@ -322,6 +324,7 @@ public:
     Spots spots;
     Library library;
     ArtBook art;
+    AppArt app_art;
     Animations animations;
     std::vector<ProtonPackage> protons;
     ProtonStore proton_store;
@@ -454,6 +457,7 @@ std::unique_ptr<Screen> make_library(App& app, const fs::path& focus = {});
 std::unique_ptr<Screen> make_settings(App& app, std::string_view part = {}, std::string_view option = {});
 std::unique_ptr<Screen> make_saves(App& app);
 std::unique_ptr<Screen> make_store(App& app);
+std::unique_ptr<Screen> make_apps(App& app);  // Only while launcher::on().
 std::unique_ptr<Screen> make_profile_page(App& app);
 // from is the Screen::name the game was opened from.
 std::unique_ptr<Screen> make_back(App& app, const std::string& from, const fs::path& game);

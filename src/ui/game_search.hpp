@@ -16,10 +16,11 @@ namespace catui {
 class GameSearch {
 public:
     enum class Went { Stay, Back, Chosen };
-    void open(App& app, const Game& game);
+    // of_app: the texts talk about an app instead of a game.
+    void open(App& app, const Game& game, bool of_app = false);
     bool typing() const { return search_.focused; }
     bool on_screen(const App& app) const { return search_.on_screen(app); }
-    void draw_typing(App& app, Canvas& c, const Rect& r) { search_.draw_typing(app, c, r); }
+    void draw_typing(App& app, Canvas& c, const Rect& r) { search_.draw_typing(app, c, r, ask_name()); }
     // nullptr if there are no results or the last item is focused.
     const Candidate* focused() const { return pick_ < int(items_.size()) ? &items_[size_t(pick_)] : nullptr; }
     int64_t chosen() const { return focused() ? focused()->id : 0; }  // Value for Library::choose.
@@ -31,13 +32,14 @@ public:
 
 private:
     void ask(App& app);
+    const char* ask_name() const { return app_ ? tr("digite o nome do app", "type the name of the app") : tr("digite o nome do jogo", "type the name of the game"); }
     int count() const { return int(items_.size()) + own_; }
 
     SearchField search_;
     std::string asked_, file_;
     std::vector<Candidate> items_;  // Previous results, kept while searching.
     int64_t now_ = 0;
-    bool own_ = false, taken_ = true;
+    bool own_ = false, taken_ = true, app_ = false;
     int pick_ = 0;
     float scroll_ = 0, lit_ = 0, held_ = 0, typed_ = 0;
     Rect rows_;

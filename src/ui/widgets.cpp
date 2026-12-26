@@ -121,6 +121,13 @@ bool card(float x, float y) {
     if (y < -0.28f && y > -0.62f) return std::fmod(x + 2.0f, 0.3f) > 0.13f;
     return !(std::abs(x) < 0.42f && y > 0.02f && y < 0.56f);
 }
+bool robot(float x, float y) {
+    const float ax = std::fabs(x);
+    const bool dome = y <= -0.18f && disc(x, y, 0, -0.18f, 0.5f, 0.44f) && !disc(ax, y, 0.2f, -0.36f, 0.08f, 0.08f);
+    const bool antenna = y >= -0.8f && y <= -0.5f && std::fabs(ax - 0.2f - (-0.5f - y) * 0.6f) <= 0.06f;
+    const bool body = box(x, y, 0, 0.16f, 0.5f, 0.26f), arm = box(ax, y, 0.68f, 0.1f, 0.09f, 0.2f), leg = box(ax, y, 0.21f, 0.56f, 0.1f, 0.16f);
+    return dome || antenna || body || arm || leg;
+}
 bool head(float x, float y) {
     const int col = int((x + 1) / 2 * 15), row = int((y + 1) / 2 * 12);
     return col >= 0 && col < 15 && row >= 0 && row < 12 && kHead[row][col] == '#';

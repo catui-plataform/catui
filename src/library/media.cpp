@@ -44,7 +44,7 @@ constexpr int kLogoLongest = 512;
 constexpr int kGalleryPage = 14;
 constexpr int kGalleryMost = 60;
 constexpr int kFoundMost = 40;
-constexpr int kFoundBox = 384;  // Size of box art in search results (kTilePicture).
+constexpr int kTileLongest = 384;  // For images only shown on tiles (kTilePicture).
 constexpr int kThumbLongest = 128;
 
 struct Answer {
@@ -94,6 +94,27 @@ Answer request(const std::string& url, const std::string& key, const std::string
         if (!busy || attempt > 0 || a.retry_after > 10) return a;
         std::this_thread::sleep_for(std::chrono::seconds(std::max(1L, a.retry_after)));
     }
+}
+
+// Writes to the file as it arrives, since packages are big and the store shows the progress.
+Fetched download_file(const std::string& url, const fs::path& out) {
+    std::FILE* file = std::fopen(out.string().c_str(), "wb");
+    CURL* curl = file ? curl_easy_init() : nullptr;
+    if (!curl) return file ? void(std::fclose(file)) : void(), Fetched::Failed;
+    curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, "CATui");
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 30L);
+    // Give up if it stalls, however long the file takes.
+    curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1L), curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 30L);
+    curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "https");
+    curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, "https");
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, file);  // The default function writes to it.
+    const CURLcode code = curl_easy_perform(curl);
+    curl_easy_cleanup(curl);
+    if (code != CURLE_OK) log("%s: %s", url.c_str(), curl_easy_strerror(code));
+    return std::fclose(file) == 0 && code == CURLE_OK ? Fetched::Done : code == CURLE_OK ? Fetched::Failed : Fetched::Offline;
 }
 
 // CRC32 as used by iiDB, without copier headers (NES, SNES). Empty for files that are not plain
@@ -226,6 +247,11 @@ Image picture_of(const std::string& bytes) {
     return out;
 }
 
+Image shrunk(const Image& p, int most) {
+    const int longest = std::max(p.w, p.h);
+    return longest > most ? fit_inside(p, std::max(1, p.w * most / longest), std::max(1, p.h * most / longest)) : p;
+}
+
 // Saves a downloaded file, converting WebP to PNG. Returns the file name with its extension, or an
 // empty string on failure.
 std::string keep_asset(const fs::path& out, const std::string& name, const std::string& url, const std::string& mime, const std::string& body) {
@@ -309,11 +335,8 @@ Json list_gallery(int64_t parent, const std::string& key, const fs::path& out, c
     auto work = [&] {
         for (size_t i; (i = next++) < thumbs.size();) {
             const Answer a = request(thumbs[i].url, "", "");
-            Image p = a.code == 200 ? picture_of(a.body) : Image();
-            if (p.empty()) continue;
-            if (const int longest = std::max(p.w, p.h); longest > kThumbLongest)
-                p = fit_inside(p, std::max(1, p.w * kThumbLongest / longest), std::max(1, p.h * kThumbLongest / longest));
-            save_png(thumbs[i].file.string(), p);
+            const Image p = a.code == 200 ? picture_of(a.body) : Image();
+            if (!p.empty()) save_png(thumbs[i].file.string(), shrunk(p, kThumbLongest));
         }
     };
     std::vector<std::thread> workers;
@@ -833,13 +856,88 @@ Fetched box_one(const fs::path& out, int64_t id) {
         if (!is_asset(url)) return Fetched::Failed;
         const Answer a = request(url, "", "");
         if (a.code != 200) return a.code == 0 || a.code == 429 || a.code >= 500 ? Fetched::Offline : Fetched::Failed;
-        Image p = picture_of(a.body);
-        if (p.empty()) return Fetched::Failed;
-        if (const int longest = std::max(p.w, p.h); longest > kFoundBox)
-            p = fit_inside(p, std::max(1, p.w * kFoundBox / longest), std::max(1, p.h * kFoundBox / longest));
-        return save_png((out / (std::to_string(id) + ".png")).string(), p) ? Fetched::Done : Fetched::Failed;
+        const Image p = picture_of(a.body);
+        return !p.empty() && save_png((out / (std::to_string(id) + ".png")).string(), shrunk(p, kTileLongest)) ? Fetched::Done : Fetched::Failed;
     }
     return Fetched::Failed;
+}
+
+// iiDB lists apps together with games, so only accept the same name on a platform that has apps.
+// "Play Store" also matches "Google Play Store", but only if it's the only one.
+int64_t app_in(const Json& results, const std::string& title) {
+    constexpr size_t kLeastPartial = 9;
+    const std::string key = title_key(title);
+    int64_t partial = 0;
+    int partials = 0;
+    for (const Json& r : results.is_array() ? results.arr() : Json::Array{}) {
+        const std::string platforms = r["platform_list"].str_or(""), name = title_key(r["name"].str_or(""));
+        if (key.empty() || !r["asset_count"].as_int() || (platforms.find("Android") == std::string::npos && platforms.find("iOS") == std::string::npos)) continue;
+        if (name == key) return r["parent_id"].as_int();
+        if (key.size() >= kLeastPartial && name.ends_with(key)) partial = r["parent_id"].as_int(), ++partials;
+    }
+    return partials == 1 ? partial : 0;
+}
+
+// chosen: see fetch_iidb.
+Fetched fetch_app(const std::string& title, const fs::path& out, const std::string& key, int64_t chosen) {
+    if (key.empty()) return Fetched::Refused;
+    Fetched failed = Fetched::Done;
+    auto answer = [&](const Answer& a) -> Json {
+        if (a.code == 401 || a.code == 403) failed = Fetched::Refused;
+        else if (a.code == 0 || a.code == 429 || a.code >= 500) failed = Fetched::Offline;
+        if (a.code != 200) return {};
+        try {
+            return Json::parse(a.body);
+        } catch (const std::exception&) {
+            return failed = Fetched::Failed, Json();
+        }
+    };
+    const Json last = json_of(out / "iidb.json");
+    if (chosen < 0 && last["by"].str_or("") == kByPlayer) chosen = last["parent"]["id"].as_int();
+    Json found = Json::object();
+    found["service"] = "iidb", found["version"] = kMediaVersion, found["app_version"] = kMediaAppVersion, found["title"] = title;
+    found["media"] = Json::object();
+    int64_t parent = std::max<int64_t>(0, chosen);
+    if (!parent) parent = app_in(answer(request(std::string(kApi) + "/search/parents?limit=20&q=" + escaped(title), key, ""))["results"], title);
+    if (failed != Fetched::Done) return failed;
+    found["status"] = parent ? "matched" : "not_found";
+    std::vector<std::string> own, old;
+    if (parent) {
+        Json body = Json::object();
+        body["parent_id"] = parent, body["artwork"] = "recommended", body["candidates_per_slot"] = 1, body["preferred_artwork_console"] = "android";
+        body["slots"] = Json::array(), body["include"] = Json::array();
+        for (const char* slot : {"banner", "hero", "logo", "icon"}) body["slots"].push(slot);
+        body["include"].push("asset_metadata");
+        const Json r = answer(request(std::string(kApi) + "/resolve", key, body.dump()));
+        if (failed != Fetched::Done) return failed;
+        found["by"] = chosen > 0 ? kByPlayer : "title";
+        found["parent"]["id"] = parent, found["parent"]["name"] = r["match"]["parent"]["name"].str_or("");
+        for (const char* slot : {"banner", "hero", "logo", "icon"}) {
+            const Json& items = r["artwork"][slot];
+            if (!items.is_array() || !items.size() || (slot == std::string_view("hero") && std::as_const(found)["media"]["banner"].is_object())) continue;
+            const Json& item = items.arr().front();
+            const std::string url = item["url"].str_or(""), file = std::string(slot) + "-id" + std::to_string(item["id"].as_int()) + ".png";
+            if (!is_asset(url)) continue;
+            std::error_code ec;
+            if (!fs::exists(out / file, ec)) {
+                const Answer a = request(url, "", "");
+                if (a.code == 0 || a.code == 429 || a.code >= 500) return Fetched::Offline;
+                const Image p = a.code == 200 ? picture_of(a.body) : Image();
+                if (p.empty() || !save_png((out / file).string(), shrunk(p, kTileLongest))) continue;
+            }
+            Json kept = Json::object();
+            kept["id"] = item["id"].as_int(), kept["revision"] = item["revision"].str_or(""), kept["file"] = file, kept["url"] = url;
+            found["media"][slot] = kept, own.push_back(file);
+        }
+    }
+    // The gallery belongs to the match. Another one leaves its files, the player may be using them.
+    const bool same = last["parent"]["id"].as_int() == parent;
+    for (const auto& [name, kept] : last["media"].obj())
+        if (!same) old.push_back(kept["file"].str_or(""));
+        else if (name.find("-id") != std::string::npos) found["media"][name] = kept, own.push_back(kept["file"].str_or(""));
+    if (same && last["gallery"].is_object()) found["gallery"] = last["gallery"];
+    leave(out, old, own);
+    return save_json(out / "iidb.json", found) ? Fetched::Done : Fetched::Failed;
 }
 
 }  // namespace
@@ -852,12 +950,15 @@ int main(int argc, char** argv) {
     if (argc == 4 && std::string(argv[1]) == kMediaGet) return int(get_one(argv[2], std::strtoll(argv[3], nullptr, 10)));
     if (argc == 3 && std::string(argv[1]) == kMediaGallery) return int(list_one(argv[2], key ? key : ""));
     if (argc == 4 && std::string(argv[1]) == kMediaFind) return int(find_games(argv[2], argv[3], key ? key : ""));
+    if ((argc == 4 || argc == 5) && std::string(argv[1]) == kMediaApp) return int(fetch_app(argv[2], argv[3], key ? key : "", argc == 5 ? std::strtoll(argv[4], nullptr, 10) : -1));
+    if (argc == 4 && std::string(argv[1]) == kMediaFile) return int(download_file(argv[2], argv[3]));
     if (argc == 4 && std::string(argv[1]) == kMediaBox) return int(box_one(argv[2], std::strtoll(argv[3], nullptr, 10)));
     const std::string service = argc == 6 || (argc == 7 && std::string(argv[1]) == "iidb") ? argv[1] : "";
     if (service != "iidb" && service != "launchbox")
         return std::fprintf(stderr, "catui_media iidb|launchbox console game name folder [id]   (the key of iiDB in %s)\n"
                                     "catui_media gallery folder   (the key as above)\ncatui_media get folder id\n"
-                                    "catui_media find name folder   (the key as above)\ncatui_media box folder id\n", kMediaKeyVariable), int(Fetched::Failed);
+                                    "catui_media find name folder   (the key as above)\ncatui_media box folder id\n"
+                                    "catui_media app title folder [id]   (the key as above)\ncatui_media file url out\n", kMediaKeyVariable), int(Fetched::Failed);
     if (service == "launchbox") return int(fetch_launchbox(argv[2], argv[4], argv[5]));
     return int(fetch_iidb(argv[2], argv[3], argv[4], argv[5], key ? key : "", argc == 7 ? std::strtoll(argv[6], nullptr, 10) : -1));
 }

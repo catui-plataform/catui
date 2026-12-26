@@ -336,7 +336,7 @@ static void opening_sound(App& app, const Game& game) {
 
 void Launching::go(App& app, const Game* game) {
     if (cannot(app, game)) return;
-    app.library.pause();
+    app.library.pause(), app.app_art.pause();
     opening_sound(app, *game);
     app.show(make_loading(app, *game));
 }
@@ -354,7 +354,7 @@ void Launching::start(App& app, const Game* game, const Rect& from, int radius, 
         if (games[i].path == game->path) index = int(i);
     const fs::path& worn = game->wears(art);
     picture_ = game_picture(app, index, game->name, w, h, art, crop), fine_ = worn.empty() ? nullptr : app.art.image_now(worn), crop_ = crop;
-    app.library.pause();
+    app.library.pause(), app.app_art.pause();
     opening_sound(app, *game);
 }
 

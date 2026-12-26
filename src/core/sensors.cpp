@@ -126,6 +126,7 @@ public:
             for (const char* of_cpu : {"coretemp", "k10temp", "zenpower", "cpu_thermal"})
                 if (name.rfind(of_cpu, 0) == 0 && cpu_temp_.empty()) cpu_temp_ = if_there(h / "temp1_input");
         }
+        find_zones();
         for (int i = 0; i < int(sysconf(_SC_NPROCESSORS_CONF)); ++i)
             if (fs::path f = if_there("/sys/devices/system/cpu/cpu" + std::to_string(i) + "/cpufreq/scaling_cur_freq"); !f.empty()) clocks_.push_back(f);
     }
@@ -169,6 +170,15 @@ private:
         }
     }
 
+    // Android devices and ARM boards have thermal zones instead of hwmon.
+    void find_zones() {
+        for (const fs::path& zone : inside("/sys/class/thermal")) {
+            const std::string type = read_live(zone / "type");
+            if (cpu_temp_.empty() && type.find("cpu") != std::string::npos) cpu_temp_ = if_there(zone / "temp");
+            if (!nvidia_ && temp_.empty() && type.find("gpu") != std::string::npos) temp_ = if_there(zone / "temp");
+        }
+    }
+
     static void read_memory(Reading& r) {
         const std::string text = read_live("/proc/meminfo");
         auto kib = [&](const char* key) {
@@ -205,6 +215,13 @@ private:
                 if (i) r.threads.push_back(percent);
                 else r.cpu = percent, passed = all;
             }
+        // Most Android devices don't let apps read /proc/stat. The usage of the game still works.
+        if (now.empty()) {
+            const auto time = std::chrono::steady_clock::now();
+            if (read_at_ != std::chrono::steady_clock::time_point{})
+                passed = std::chrono::duration<double>(time - read_at_).count() * double(sysconf(_SC_CLK_TCK)) * double(sysconf(_SC_NPROCESSORS_CONF));
+            read_at_ = time;
+        }
         ticks_ = std::move(now);
         return passed;
     }
@@ -238,6 +255,7 @@ private:
 
     struct Ticks { double all = 0, idle = 0; };
     std::vector<Ticks> ticks_;
+    std::chrono::steady_clock::time_point read_at_;  // Only used without /proc/stat.
     std::map<int, double> spent_;
     Nvidia nvidia_card_;
     bool nvidia_ = false;

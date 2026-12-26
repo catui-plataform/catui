@@ -39,6 +39,17 @@ enum class Fetched {
 //
 // catui_media box <folder> <id>
 //   Downloads the box art of a search result as <id>.png.
+//
+// catui_media file <url> <out>
+//   Downloads a file, for systems without the curl program (download_command in library/store).
+inline constexpr const char* kMediaFile = "file";
+//
+// catui_media app <title> <folder> [id]
+//   Finds an Android app by its English name and downloads its banner, logo and icon, scaled down.
+//   Writes iidb.json like for a game, so gallery and get work too. Same id as above. Needs the key.
+inline constexpr const char* kMediaApp = "app";
+// Version of iidb.json for an app ("app_version"), see kMediaVersion.
+inline constexpr int kMediaAppVersion = 1;
 inline constexpr const char* kMediaGet = "get", *kMediaGallery = "gallery", *kMediaFind = "find", *kMediaBox = "box";
 inline constexpr const char* kMediaFoundFile = "found.json";
 inline constexpr const char* kMediaLeft = "left.json";

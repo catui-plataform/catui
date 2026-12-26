@@ -15,7 +15,8 @@ int seen_in(const Rect& rows) { return std::max(1, (rows.h + 4) / kRow); }
 
 }  // namespace
 
-void GameSearch::open(App& app, const Game& game) {
+void GameSearch::open(App& app, const Game& game, bool of_app) {
+    app_ = of_app;
     search_.clear(), search_.query = game.name, app.input.typed.clear();
     file_ = game.named, now_ = game.iidb, own_ = game.chosen;
     items_.clear(), in_ = {}, pick_ = 0, scroll_ = lit_ = held_ = 0;
@@ -96,7 +97,7 @@ void GameSearch::draw(App& app, Canvas& c, const Rect& r, int margin) {
             if (!own && items_[size_t(i)].id == now_) on.fill_round(row.grown(2), app.look.accent, 7);
             on.fill_round(row, mix(t.panel, t.back, 0.2f), 5);
             std::string name, about;
-            if (own) name = tr("pelo nome do arquivo", "by the name of its file"), about = file_;
+            if (own) name = app_ ? tr("pelo nome do app", "by the name of the app") : tr("pelo nome do arquivo", "by the name of its file"), about = file_;
             else {
                 const Candidate& g = items_[size_t(i)];
                 name = g.name, about = g.year ? std::to_string(g.year) : "";
@@ -126,12 +127,12 @@ void GameSearch::draw(App& app, Canvas& c, const Rect& r, int margin) {
     auto say = [&](const char* first, const char* second = "") {
         c.text_center(rows_.cx(), y, first, t.dim), c.text_center(rows_.cx(), y + 11, second, t.dim, Font::Thin);
     };
-    if (asked_.empty()) return say(tr("digite o nome do jogo", "type the name of the game"));
+    if (asked_.empty()) return say(ask_name());
     switch (app.library.finding()) {
         case Library::Finding::Looking: return draw_loading(app, c, rows_.cx(), y + 3, 6);
         case Library::Finding::Refused: return say(tr("o iidb recusou a chave", "iidb refused the key"), tr("ajustes > sistema > integrações", "settings > system > integrations"));
         case Library::Finding::Offline: return say(tr("o iidb não respondeu", "iidb did not answer"), tr("veja a internet", "check the internet"));
-        case Library::Finding::Done: return say(tr("nenhum jogo com esse nome", "no game by that name"));
+        case Library::Finding::Done: return say(app_ ? tr("nenhum app com esse nome", "no app by that name") : tr("nenhum jogo com esse nome", "no game by that name"));
     }
 }
 

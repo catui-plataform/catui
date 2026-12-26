@@ -196,6 +196,7 @@ public:
             return store.cancel(), app.mixer.sfx("back");
         }
         if (store.queued(it.id)) return store.dequeue(it.id), app.mixer.sfx("back");
+        if (Store::included(it)) return app.mixer.sfx("back"), app.alert(it.title + tr(" já vem com o catui", " comes with catui"));
         if (store.on_disk(it) && !fresh(store, it)) return asking_ = true, asked_ = it.id, app.mixer.sfx("ok");
         const bool waits = store.busy() && !store.listing();
         store.install(it), app.mixer.sfx("ok");
@@ -432,6 +433,7 @@ private:
         const Store& store = app.store;
         if (store.bringing() == it.id) return {{Act::Ok, tr("cancelar", "cancel")}};
         if (store.queued(it.id)) return {{Act::Ok, tr("tirar da fila", "unqueue")}};
+        if (Store::included(it)) return {};
         if (!store.on_disk(it)) return {{Act::Ok, store.busy() && !store.listing() ? tr("pôr na fila", "queue") : tr("baixar", "download")}};
         if (fresh(store, it)) return {{Act::Ok, tr("atualizar", "update")}};
         return {{Act::Ok, tr("desinstalar", "uninstall")}};

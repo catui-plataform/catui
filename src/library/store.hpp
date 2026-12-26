@@ -41,6 +41,10 @@ std::string installed_entry(const std::string& id);
 // Exits with 3 if the hash doesn't match.
 std::vector<std::string> place_package(const fs::path& package, const std::string& sha256, bool file, const fs::path& to, const std::string& entry, const fs::path& staging);
 
+// Returns the command that downloads a file. small: it should only take a moment, so give up after
+// 30 seconds.
+std::vector<std::string> download_command(const std::string& url, const fs::path& to, bool small = false);
+
 class Store {
 public:
     ~Store();
@@ -68,6 +72,8 @@ public:
     // SHA-256 of the installed package. Empty for cores the user imported, use on_disk() for those.
     std::string installed_version(const std::string& id) const;
     bool on_disk(const StoreItem& item) const;
+    // The core comes with the package of CATui (Android), so it can't be uninstalled.
+    static bool included(const StoreItem& item);
     // Clearing the history only hides the items, they stay installed.
     bool cleared(const std::string& id) const;
     void clear_history();

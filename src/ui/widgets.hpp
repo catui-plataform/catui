@@ -37,6 +37,7 @@ bool gears(float x, float y);
 bool head(float x, float y);
 bool bag(float x, float y);
 bool card(float x, float y);
+bool robot(float x, float y);
 }  // namespace icon
 // 9 x 7 icons, where '#' is a filled pixel.
 namespace mask {
@@ -79,7 +80,7 @@ void draw_mask(Canvas& c, const char* const* icon, int cx, int cy, int times, Co
 // Emulator icon from assets/cores. Empty if there is none.
 enum class IconCut { Small, Big, Disc };  // 16 x 16, 32 x 32, and 96 x 96 for a full disc label.
 const Image& emulator_icon(const std::string& id, IconCut cut = IconCut::Small);
-constexpr Color kSettingsColor = rgb(0x8080ff);
+constexpr Color kSettingsColor = rgb(0x8080ff), kAppsColor = rgb(0x2fbf8a);
 void draw_place_icon(App& app, Canvas& c, const Rect& r, Color color, Shape shape);
 // Background of every box in the interface.
 // solid: drawn on top of other content. radius: overrides the default one.

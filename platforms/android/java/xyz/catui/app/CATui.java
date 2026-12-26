@@ -3,6 +3,7 @@
 package xyz.catui.app;
 
 import android.Manifest;
+import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
@@ -27,9 +28,11 @@ import org.libsdl.app.SDLActivity;
 
 public class CATui extends SDLActivity {
     private File assets;
+    private Launcher launcher;
 
     @Override
     protected void onCreate(Bundle state) {
+        launcher = new Launcher(this);
         assets = new File(getFilesDir(), "assets");
         final File games = new File(Environment.getExternalStorageDirectory(), "CATui");
         set("CATUI_ASSETS", assets.getPath());
@@ -51,6 +54,21 @@ public class CATui extends SDLActivity {
         if (request != 1) super.onRequestPermissionsResult(request, asked, given);
         else if (given.length > 0 && given[0] == PackageManager.PERMISSION_GRANTED) new File(System.getenv("HOME"), "roms").mkdirs();
     }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        launcher.resumed();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        launcher.received(intent);
+    }
+
+    // Called from platforms/android/launcher.cpp.
+    Launcher launcher() { return launcher; }
 
     @Override
     protected String[] getLibraries() { return new String[] {"SDL3", "main"}; }
@@ -76,6 +94,7 @@ public class CATui extends SDLActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        launcher.destroyed();
         // Static state isn't reset when the activity is opened again, so end the process.
         System.exit(0);
     }

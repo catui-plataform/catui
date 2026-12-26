@@ -8,6 +8,7 @@
 #include <optional>
 #include <utility>
 
+#include "core/launcher.hpp"
 #include "library/art.hpp"
 #include "library/media.hpp"
 #include "ui/entrance.hpp"
@@ -853,8 +854,8 @@ std::vector<Option> emulation(App& app) {
              std::string extensions = std::string(core_suffix()).substr(std::string(core_suffix()).rfind('.') + 1);
              for (const System& s : systems())
                  for (const char* e : s.extensions) extensions += ";" + std::string(e + 1);
-#ifdef _WIN32
              for (const char* e : disc_extensions()) extensions += ";" + std::string(e + 1);
+#ifdef _WIN32
              extensions += ";exe";
 #elif !defined(__ANDROID__)
              // PC games. Files without an extension need "all files".
@@ -1141,8 +1142,16 @@ std::vector<Option> system_page(App& app) {
          [](App& app) {
              const Updates& u = app.updates;
              return u.coming() ? tr("baixando ", "downloading ") + std::to_string(int(std::lround(u.progress * 100))) + "%" : u.newer ? u.newer->version + (u.ready ? tr(" pronta", " ready") : tr(" disponível", " available")) : std::string(kVersion);
-         }, updates_page, mask::import},
-        header("perfil", "profile")};
+         }, updates_page, mask::import}};
+    if (launcher::supported())
+        page.push_back({Option::Toggle, "tela inicial do aparelho", "home screen of the device", "abre ao ligar e no botão home; os apps ficam na dock",
+                        "opens at startup and with the home button; your apps on the dock", [](App&) { return launcher::on() ? 1.f : 0.f; },
+                        [](App& app, int) {
+                            // Android may restart CATui when it becomes the home screen.
+                            app.rest(), launcher::turn(!launcher::on());
+                        },
+                        nullptr, nullptr, kMonitor});
+    page.push_back(header("perfil", "profile"));
     if (!app.account.in())
         page.push_back(own({Option::Submenu, "entrar ou criar conta", "sign in or make an account", "seus amigos e seu nível em qualquer pc", "your friends and your level on any pc", nullptr, nullptr, nullptr, none, mask::people}, account_page(AccountPage::Of::Guest)));
     else {

@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "core/json.hpp"
+#include "core/launcher.hpp"
 #include "core/profiles.hpp"
 #include "gfx/present.hpp"
 #include "ui/wallpaper.hpp"
@@ -1087,6 +1088,7 @@ void App::tick(double dt) {
         input.clear(), spots.forget();
         if (settings.inside == screen_->outside()) settings.wear(!screen_->outside());
     }
+    if (launcher::take_home_press()) go_home();
     together();
     input.update(dt);
     // Process the mouse first, since it can trigger actions. During a game the mouse belongs to it,
@@ -1161,7 +1163,10 @@ void App::tick(double dt) {
     }
     if (!placing.trouble.empty()) alert(std::exchange(placing.trouble, ""));
     // No background work while a game is running.
-    if (visible && !open_game() && !on("loading")) library.fetch_media(), animations.update();
+    if (visible && !open_game() && !on("loading")) {
+        library.fetch_media(), animations.update();
+        if constexpr (launcher::kBuilt) app_art.update(settings.iidb_key);
+    }
     notices.update(*this, dt), player_bubble.update(*this, dt), player_page.update(*this, dt);
     if (visible) presence();
     debug_.update(*this);
@@ -1213,6 +1218,13 @@ void App::leave_game(std::unique_ptr<Screen> next) {
 void App::open_settings(std::string_view part, std::string_view option) {
     dock.close();
     on("play") ? leave_game(make_settings(*this, part, option)) : show(make_settings(*this, part, option));
+}
+void App::go_home() {
+    if (!settings.inside || screen_->outside() || on("loading")) return;
+    const bool over = player_page.is_open() || dock.is_open();
+    player_page.close(*this), dock.close();
+    if (on("home") && !screen_->busy()) return over ? void() : dock.open(*this);
+    on("play") ? leave_game(make_home(*this)) : show(make_home(*this));
 }
 void App::back_to_game() {
     dock.close();

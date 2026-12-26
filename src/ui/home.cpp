@@ -60,7 +60,8 @@ public:
             if (a != Act::Menu || open != &edit_) return app.mixer.sfx("back");
         }
         const int tile = focused();
-        if (a == Act::Menu) app.dock.open(app);
+        // Some TV remotes have no menu button, or the system keeps it.
+        if (a == Act::Menu || (a == Act::Back && app.input.remote())) app.dock.open(app);
         else if (a == Act::PrevPage || a == Act::NextPage) turn(app, a == Act::NextPage ? 1 : -1, at_.y);
         else if (a >= Act::Up && a <= Act::Right) go(app, a);
         else if (a == Act::Edit && tile >= 0) open_edit(app);

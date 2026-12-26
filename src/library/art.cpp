@@ -277,10 +277,15 @@ void ArtBook::set(ArtPlace place, const fs::path& game, const fs::path& art, con
     save();
 }
 
-fs::path ArtBook::logo(const Game& game) {
+std::optional<fs::path> ArtBook::chosen_logo(const fs::path& game) {
     load();
     std::error_code ec;
-    if (const auto it = logo_.find(game.path.string()); it != logo_.end() && (it->second.empty() || fs::exists(it->second, ec))) return it->second;
+    if (const auto it = logo_.find(game.string()); it != logo_.end() && (it->second.empty() || fs::exists(it->second, ec))) return it->second;
+    return {};
+}
+
+fs::path ArtBook::logo(const Game& game) {
+    if (const auto chosen = chosen_logo(game.path)) return *chosen;
     for (const fs::path& p : logos_of(game))
         // Don't pick an imported image by default.
         if (p.parent_path() == game.media_dir()) return p;

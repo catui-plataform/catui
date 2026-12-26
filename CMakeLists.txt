@@ -39,6 +39,9 @@ file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/*.cpp)
 list(FILTER SOURCES EXCLUDE REGEX "/src/session/guard/")  # preloaded into the games, see catui_guard
 list(FILTER SOURCES EXCLUDE REGEX "/src/library/media.cpp$")  # catui_media
 list(FILTER SOURCES EXCLUDE REGEX "/src/core/(party|account)_net.cpp$")  # catui_party
+if(NOT ANDROID)  # only used when CATui is the home screen of the device (core/launcher)
+  list(FILTER SOURCES EXCLUDE REGEX "/src/(ui/(apps|app_edit|app_tile)|library/app_art).cpp$")
+endif()
 if(ANDROID)  # a library loaded by SDL's activity, plus an executable for the child processes
   add_library(catui SHARED ${SOURCES})
   set_target_properties(catui PROPERTIES OUTPUT_NAME main)

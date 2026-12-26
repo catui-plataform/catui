@@ -1,6 +1,7 @@
 #include "library/store.hpp"
 
 #include "core/json.hpp"
+#include "library/media.hpp"
 
 #include <SDL3/SDL_timer.h>
 
@@ -15,10 +16,18 @@ namespace {
 constexpr const char* kPlatform = "linux";
 #elif defined(_WIN32) && (defined(__x86_64__) || defined(_M_X64))
 constexpr const char* kPlatform = "windows";
+#elif defined(__ANDROID__) && (defined(__arm__) || defined(__aarch64__))
+constexpr const char* kPlatform = "android";
 #else
 constexpr const char* kPlatform = "";
 #endif
+#if defined(__aarch64__)
+constexpr const char* kArchitecture = "arm64";
+#elif defined(__arm__)
+constexpr const char* kArchitecture = "arm32";
+#else
 constexpr const char* kArchitecture = "x86_64";
+#endif
 
 // Only download files hosted next to the catalog.
 std::string repository() {
@@ -96,9 +105,29 @@ finally:
     shutil.rmtree(staging, ignore_errors=True)
 )";
 
+// There is no Python on Android, and only cores to install, which are single files.
+[[maybe_unused]] const char* const kPlaceFile = R"sh(
+trap 'rm -rf "$4"' EXIT
+[ "$(sha256sum "$1" | cut -d ' ' -f 1)" = "$2" ] || exit 3
+mkdir -p "$(dirname "$3")" && chmod 700 "$1" && mv -f "$1" "$3"
+)sh";
+
 }  // namespace
 
+std::vector<std::string> download_command(const std::string& url, const fs::path& to, [[maybe_unused]] bool small) {
+#ifdef __ANDROID__  // Older versions don't have curl.
+    return {beside(kMediaProgram).string(), kMediaFile, url, to.string()};
+#else
+    std::vector<std::string> args{"curl", "-fsSL", "-A", "CATui", "-o", to.string(), url};
+    if (small) args.insert(args.end(), {"--max-time", "30"});
+    return args;
+#endif
+}
+
 std::vector<std::string> place_package(const fs::path& package, const std::string& sha256, bool file, const fs::path& to, const std::string& entry, const fs::path& staging) {
+#ifdef __ANDROID__
+    if (file) return {"/system/bin/sh", "-c", kPlaceFile, "sh", package.string(), sha256, to.string(), staging.string()};
+#endif
     return {"python3", "-c", kPlace, package.string(), sha256, file ? "file" : "zip", to.string(), entry, staging.string()};
 }
 
@@ -210,7 +239,7 @@ void Store::refresh() {
     staging_ = store_dir() / ".list";
     fs::create_directories(staging_, ec);
     failed = false, status = tr("abrindo a loja...", "opening the store..."), progress = -1;
-    if (run({"curl", "-fsSL", "--max-time", "30", "-A", "CATui", "-o", (staging_ / "catalog.json").string(), kStoreCatalog})) step_ = Step::List;
+    if (run(download_command(kStoreCatalog, staging_ / "catalog.json", true))) step_ = Step::List;
 }
 
 void Store::install(const StoreItem& it) {
@@ -224,7 +253,7 @@ void Store::install(const StoreItem& it) {
     fs::create_directories(staging_, ec);
     failed = false, status = tr("baixando ", "downloading ") + it.title + "...", progress = 0;
     received = 0, speed = peak = 0, sampled_at_ = SDL_GetTicksNS(), sampled_bytes_ = 0;
-    if (run({"curl", "-fsSL", "-A", "CATui", "-o", (staging_ / "package").string(), it.url})) step_ = Step::Package;
+    if (run(download_command(it.url, staging_ / "package"))) step_ = Step::Package;
 }
 
 void Store::update() {
@@ -312,9 +341,18 @@ std::string Store::installed_version(const std::string& id) const {
     return at == versions_.end() ? "" : at->second;
 }
 
+bool Store::included([[maybe_unused]] const StoreItem& it) {
+#ifdef __ANDROID__
+    std::error_code ec;
+    return it.kind == StoreItem::Core && fs::is_regular_file(self_path().parent_path() / ("lib" + it.file), ec);
+#else
+    return false;
+#endif
+}
+
 bool Store::on_disk(const StoreItem& it) const {
     std::error_code ec;
-    if (it.kind == StoreItem::Core) return fs::is_regular_file(data_dir() / "cores" / it.file, ec);
+    if (it.kind == StoreItem::Core) return included(it) || fs::is_regular_file(data_dir() / "cores" / it.file, ec);
     return fs::is_regular_file((it.kind == StoreItem::Tool ? tool_folder(it.id) : seamless_folder(it.id)) / it.entry, ec);
 }
 

@@ -6,6 +6,7 @@
 #pragma once
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -67,6 +68,8 @@ public:
     void set(ArtPlace place, const fs::path& game, const fs::path& art, const Crop& crop = {});
     // Logo for the loading screen. Defaults to the first of logos_of. Empty means the CATui logo.
     fs::path logo(const Game& game);
+    // Logo chosen by the player. Empty path: none. No value: nothing was chosen.
+    std::optional<fs::path> chosen_logo(const fs::path& game);
     // Pass an empty path for the CATui logo.
     void set_logo(const fs::path& game, const fs::path& logo);
     // URL of the image shown on Discord. Empty if there is none.

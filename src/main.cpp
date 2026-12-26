@@ -145,7 +145,7 @@ static int run(First first, std::vector<std::string> script = {}, const std::str
                     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "CATui", tr("O CATui precisa de OpenGL 3.3. Instale ou atualize o driver da placa de vídeo.", "CATui needs OpenGL 3.3. Install or update your graphics driver."), window);
             }
         }
-        app.library.pause();
+        app.library.pause(), app.app_art.pause();
         SDL_DestroyWindow(window);
     }
     SDL_Quit();

@@ -26,10 +26,19 @@ void MediaGrid::update(int pick, double dt) {
     in_ += float(dt), put_ += float(dt);
     if (pick >= 0) x_ = follow(x_, float(pick % columns_), dt, 24), y_ = follow(y_, float(pick / columns_), dt, 24);
     const float line = float(std::max(0, pick) / columns_);
-    scroll_ = follow(scroll_, std::clamp(scroll_, line - float(seen_ - 1), line), dt, 16);
+    const float to = std::clamp(scroll_, line - float(seen_ - 1), line);
+    scrolls_ = std::fabs(scroll_ - to) > 0.004f;
+    scroll_ = scrolls_ ? follow(scroll_, to, dt, 16) : to;
 }
 
-void MediaGrid::draw(App& app, Canvas& c, const Rect& r, int n, int pick, Size size, int margin, const Point& point, const Cell& cell, const Mark& mark) {
+bool MediaGrid::rests() const { return in_ > 0.6f && put_ > 0.4f && !scrolls_; }
+
+void MediaGrid::draw_light(App& app, Canvas& c, const Rect& r) {
+    const Rect at{r.x + int(std::lround(x_ * float(step_x_))), r.y + int(std::lround((y_ - scroll_) * float(step_y_))), step_x_ - kGap, step_y_ - kGap};
+    draw_focus(app, c, at, 4);
+}
+
+void MediaGrid::draw(App& app, Canvas& c, const Rect& r, int n, int pick, Size size, int margin, const Point& point, const Cell& cell, const Mark& mark, bool lit) {
     const Theme& t = app.theme();
     // Make room for the scroll arrow if the panel is too narrow.
     const int spare = margin < 16 ? kMoreRoom : 0;
@@ -64,7 +73,7 @@ void MediaGrid::draw(App& app, Canvas& c, const Rect& r, int n, int pick, Size s
         if (m != kWorn) c.text(tag.x + 3, tag.y + 3, m, brand::ink);
         else c.fill({tag.x + 2, tag.y + 5, 2, 2}, brand::ink), c.fill({tag.x + 4, tag.y + 6, 2, 2}, brand::ink), c.fill({tag.x + 6, tag.y + 3, 2, 3}, brand::ink);
     }
-    if (pick >= 0 && n) draw_focus(app, c, {r.x + int(std::lround(x_ * float(step_x))), r.y + int(std::lround(y_ * float(step_y))) - above, w, h}, 4);
+    if (lit && pick >= 0 && n) draw_light(app, c, r);
     c.set_clip(was);
     melt_.draw(c, above, below), draw_more_beside(app, c, r.x + columns * step_x - kGap, r.right() + margin, r, above, below);
 }

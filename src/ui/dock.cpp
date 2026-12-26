@@ -4,6 +4,7 @@
 #include <utility>
 #include <cmath>
 
+#include "core/launcher.hpp"
 #include "ui/tiles.hpp"
 #include "ui/widgets.hpp"
 
@@ -16,10 +17,16 @@ struct Place {
     Shape icon;
     Color color;
     std::unique_ptr<Screen> (*make)(App&);  // nullptr if the screen isn't implemented yet.
+    bool (*shown)() = nullptr;  // nullptr if it always is.
+    bool here() const { return !shown || shown(); }
 };
 const Place kPlaces[] = {
     {"home", icon::house, rgb(0x66e05c), [](App& app) { return make_home(app); }},
     {"library", icon::pad, rgb(0x80848c), [](App& app) { return make_library(app); }},
+    {"apps", icon::robot, kAppsColor, [](App& app) {
+         if constexpr (launcher::kBuilt) return make_apps(app);
+         else return make_home(app);
+     }, launcher::on},
     {"achievements", icon::cup, rgb(0xffc61a), nullptr},
     {"profile", icon::person, rgb(0x6c42b4), [](App& app) { return make_profile_page(app); }},
     {"settings", icon::gears, kSettingsColor, [](App& app) { return make_settings(app); }},
@@ -46,6 +53,7 @@ void Dock::open(App& app) {
         if (const fs::path& worn = game->open_game()->wears(art); !worn.empty()) fine_ = app.art.image_now(worn);
     }
     for (int i = 0; i < kPlacesCount; ++i) {
+        if (!kPlaces[i].here()) continue;
         if (app.on(kPlaces[i].screen)) at_ = count();
         order_.push_back(i);
     }
@@ -133,7 +141,7 @@ void Dock::step(App& app, int way) {
     if (app.open_game()) places.push_back(kGame);
     int at = -1;
     for (int i = 0; i < kPlacesCount; ++i)
-        if (kPlaces[i].make) {
+        if (kPlaces[i].make && kPlaces[i].here()) {
             if (app.on(kPlaces[i].screen)) at = int(places.size());
             places.push_back(i);
         }
