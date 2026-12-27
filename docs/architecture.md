@@ -103,7 +103,7 @@ These rules keep the parts separate:
 4. `Presenter::draw` draws the game image and then the canvas to the window.
 5. Wait for the monitor.
 
-Everything runs on one thread, apart from SDL's audio thread and the thread that reads game pictures (`ArtBook`, see [Pictures](#pictures)). If the desktop does not limit the window to the monitor's refresh rate, the loop waits by itself.
+Everything runs on one thread, apart from SDL's audio thread, the thread that reads game pictures (`ArtBook`, see [Pictures](#pictures)) and the one that reads the game folders (`Library::scan`). If the desktop does not limit the window to the monitor's refresh rate, the loop waits by itself.
 
 ### Presenter on slow graphics cards
 

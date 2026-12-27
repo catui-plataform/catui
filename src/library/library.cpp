@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <set>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -215,11 +216,13 @@ static uint32_t be32(const std::string& b, size_t at) { return SDL_Swap32(le32(b
 // Reads the ISO 9660 sectors of a disc image: plain (.iso), raw (.bin) or compressed (.cso).
 class DiscReader {
 public:
-    explicit DiscReader(const fs::path& file) : in_(file, std::ios::binary) {
+    explicit DiscReader(std::ifstream in) : in_(std::move(in)) {
+        in_.clear();
         const std::string head = read_at(in_, 0, 24);
         if (head.compare(0, 4, "CISO") == 0) block_ = le32(head, 16), align_ = head.size() > 21 ? uint8_t(head[21]) : 0;
         else if (head.compare(0, 12, std::string("\0\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\0", 12)) == 0) raw_ = head.size() > 15 && head[15] == 2 ? 24 : 16;
     }
+    bool iso() { return sector(16).compare(0, 6, "\1CD001") == 0; }
     std::string sector(uint32_t n) {
         if (raw_) return read_at(in_, uint64_t(n) * 2352 + uint64_t(raw_), 2048);
         if (!block_) return read_at(in_, uint64_t(n) * 2048, 2048);
@@ -247,7 +250,7 @@ public:
     // Contents of a file or folder in the root of the disc, up to `most` bytes.
     std::string find(std::string_view wanted, size_t most) {
         const std::string pvd = sector(16);
-        if (pvd.size() < 2048 || pvd[0] != 1 || pvd.compare(1, 5, "CD001") != 0) return "";
+        if (pvd.size() < 2048 || pvd.compare(0, 6, "\1CD001") != 0) return "";
         const std::string root = sectors(le32(pvd, 158), std::min<size_t>(le32(pvd, 166), 64 * 1024));
         for (size_t at = 0; at < root.size() && uint8_t(root[at]) > 33;) {
             const size_t length = uint8_t(root[at]), name = uint8_t(root[at + 32]);
@@ -265,7 +268,7 @@ private:
 };
 
 // Reads the boot path from SYSTEM.CNF on a PlayStation disc, or returns an empty string.
-static std::string disc_boot(const fs::path& file) { return DiscReader(file).find("SYSTEM.CNF", 4096); }
+static std::string disc_boot(const fs::path& file) { return DiscReader(std::ifstream(file, std::ios::binary)).find("SYSTEM.CNF", 4096); }
 
 // Console of a disc image, from its contents. Returns nullptr if it's not known.
 static const System* disc_system(const fs::path& file, const std::string& extension) {
@@ -297,19 +300,22 @@ static const System* disc_system(const fs::path& file, const std::string& extens
     if (extension == ".cue") {
         std::ifstream text(file);
         std::error_code ec;
-        for (std::string line; std::getline(text, line);) {
-            const size_t open = line.find('"'), close = line.rfind('"');
-            if (lower(line).find("file") != std::string::npos && close != open)
-                if (const fs::path bin = file.parent_path() / line.substr(open + 1, close - open - 1); fs::is_regular_file(bin, ec)) return disc_system(bin, "");
-        }
-        return nullptr;
+        for (std::string line; std::getline(text, line);) try {
+                const size_t open = line.find('"'), close = line.rfind('"');
+                if (lower(line).find("file") != std::string::npos && close != open)
+                    if (const fs::path bin = file.parent_path() / line.substr(open + 1, close - open - 1); fs::is_regular_file(bin, ec)) return disc_system(bin, "");
+            } catch (const std::exception&) {  // Windows throws if it's not UTF-8
+            }
+        const fs::path bin = fs::path(file).replace_extension(".bin");
+        return fs::is_regular_file(bin, ec) ? disc_system(bin, "") : nullptr;
     }
     if (const std::string head = read_at(in, 0, 32); be32(head, 0x1c) == 0xc2339f3d) return system_named("gamecube");
     else if (be32(head, 0x18) == 0x5d1c9ea3) return system_named("wii");
+    DiscReader disc(std::move(in));
+    if (!disc.iso()) return nullptr;
     // Its .cue file is listed instead.
     std::error_code ec;
     if (extension == ".bin" && fs::exists(fs::path(file).replace_extension(".cue"), ec)) return nullptr;
-    DiscReader disc(file);
     if (const std::string boot = disc.find("SYSTEM.CNF", 4096); !boot.empty()) return system_named(boot.find("BOOT2") != std::string::npos ? "ps2" : "ps1");
     return disc.find("PSP_GAME", 1).empty() ? nullptr : system_named("psp");
 }
@@ -404,6 +410,10 @@ static const System* system_of(const fs::path& file) {
         return fs::is_directory(folder / "sce_sys", ec) ? system_named("ps4") : nullptr;
     }
     if (is_disc(extension)) return disc_system(file, extension);
+    if (extension == ".md") {  // could be Markdown, which has no null bytes
+        std::ifstream in(file, std::ios::binary);
+        if (read_at(in, 0, 512).find('\0') == std::string::npos) return nullptr;
+    }
     for (const System& s : systems())
         if (std::any_of(s.extensions.begin(), s.extensions.end(), [&](const char* e) { return extension == e; })) {
             if (std::string(s.id) == "switch") {
@@ -476,7 +486,7 @@ static std::string pc_name(const fs::path& exe) {
     return clean_name(exe.stem().string());
 }
 
-Library::~Library() { pause(); }
+Library::~Library() { stop_walk(), pause(); }
 
 static Json json_of(const fs::path& file) {  // Returns null if it's missing or invalid.
     try {
@@ -572,8 +582,76 @@ const GameOptions& Library::core_options(const Core& core) {
     return core_options_[core.path] = std::move(out);
 }
 
+// PC games have thousands of small .bin files
+static bool too_small(const fs::directory_entry& file) {
+    std::error_code ec;
+    return lower(file.path().extension().string()) == ".bin" && file.file_size(ec) < 17 * 2048 && !ec && lower(file.path().filename().string()) != "eboot.bin";
+}
+
+std::vector<Library::Found> Library::walk(const fs::path& folder, const std::atomic<bool>& stop, const std::atomic<bool>& rest) {
+    std::vector<Found> out;
+    std::error_code ec;
+    int unreadable = 0;
+    // not a recursive_directory_iterator, a broken link would end it
+    std::vector<fs::path> left{folder};
+    std::set<fs::path> seen;
+    while (!left.empty() && !stop) {
+        const fs::path dir = std::move(left.back());
+        left.pop_back();
+        // Windows junctions may point to a parent
+        const fs::path real = fs::canonical(dir, ec);
+        if (!seen.insert(ec ? dir : real).second) continue;
+        for (fs::directory_iterator it(dir, ec), end; !ec && it != end && !stop; it.increment(ec)) {
+            while (rest && !stop) SDL_Delay(50);
+            // string() throws for some names on Windows
+            try {
+                if (it->symlink_status(ec).type() == fs::file_type::directory) left.push_back(it->path());
+                else if (it->is_regular_file(ec) && !too_small(*it))
+                    if (const System* s = system_of(it->path()); s && !it->path().string().empty()) out.push_back({it->path(), s});
+            } catch (const std::exception&) {
+                ++unreadable;
+            }
+        }
+    }
+    if (unreadable) log("%s: skipped %d files with invalid names", folder.string().c_str(), unreadable);
+    return out;
+}
+
+void Library::stop_walk() {
+    if (!walk_.valid()) return;
+    walk_stop_ = true;
+    walk_.wait();
+    walk_ = {}, walk_stop_ = false;
+}
+
 void Library::scan(const std::vector<fs::path>& folders, const std::vector<Core>& installed, const std::vector<fs::path>& pc_games, const fs::path& proton,
                    const std::map<std::string, std::string>& chosen) {
+    stop_walk();
+    wanted_ = {folders, installed, pc_games, proton, chosen};
+    std::vector<fs::path> places = folders;
+    for (const Core& c : installed)
+        if (!c.games.empty()) places.push_back(c.games);
+    walk_rest_ = false;
+    walk_ = std::async(std::launch::async, [this, places] {
+        Folders out;
+        for (const fs::path& folder : places)
+            if (!out.count(folder)) out[folder] = walk(folder, walk_stop_, walk_rest_);
+        return out;
+    });
+    if (walk_.wait_for(patience) == std::future_status::ready) found_ = walk_.get();
+    list_games();
+}
+
+bool Library::update() {
+    walk_rest_ = false;
+    if (!walk_.valid() || walk_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
+    found_ = walk_.get();
+    list_games();
+    return true;
+}
+
+void Library::list_games() {
+    const auto& [folders, installed, pc_games, proton, chosen] = wanted_;
     pause();
     core_options_.clear(), core_failed_.clear();
     games_.clear(), waiting_.clear(), cores_.clear(), ++changes_;
@@ -602,17 +680,14 @@ void Library::scan(const std::vector<fs::path>& folders, const std::vector<Core>
         if (fs::path p = emulator_program(e); !p.empty()) programs_[e.id] = std::move(p);
     std::unordered_set<std::string> seen;
     for (const auto& [folder, own] : places)
-        for (auto it = fs::recursive_directory_iterator(folder, fs::directory_options::skip_permission_denied, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-            if (!it->is_regular_file(ec)) continue;
-            const System* s = system_of(it->path());
-            if (!s) continue;
+        for (const auto& [file, s] : found_[folder]) {
             const int core = core_of[size_t(s - systems().data())];
             if (own >= 0 ? core != own : core >= 0 && !cores_[size_t(core)].games.empty()) continue;
-            if (!seen.insert(it->path().string()).second) continue;
+            if (!seen.insert(file.string()).second) continue;
             Game g;
-            const bool files = lower(it->path().filename().string()) == "eboot.bin";
-            g.name = g.named = clean_name(files ? game_folder(it->path()).filename().string() : it->path().stem().string());
-            g.path = it->path();
+            const bool files = lower(file.filename().string()) == "eboot.bin";
+            g.name = g.named = clean_name(files ? game_folder(file).filename().string() : file.stem().string());
+            g.path = file;
             g.system = s;
             if (core >= 0) g.core = cores_[size_t(core)].path, g.core_id = cores_[size_t(core)].id;
             if (core < 0)
@@ -888,6 +963,7 @@ MediaState Library::media() const {
 }
 
 void Library::pause() {
+    walk_rest_ = true;
     covers_.stop();
     media_.stop();
     get_.stop();  // Interrupted downloads are started again later.

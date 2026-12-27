@@ -222,6 +222,10 @@ int main(int argc, char** argv) {
         opening = argv[2];
         return run([](App& app) {
             const Game* game = find_game(app.library, opening);
+            while (!game && app.library.scanning()) {
+                SDL_Delay(10);
+                if (app.library.update()) game = find_game(app.library, opening);
+            }
             if (!game) log("no game like %s", opening.c_str());
             return game ? make_loading(app, *game) : make_home(app);
         });

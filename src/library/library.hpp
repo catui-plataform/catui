@@ -1,6 +1,10 @@
 // Finds the games in the configured folders, along with the core and cover of each one.
 #pragma once
+#include <atomic>
+#include <chrono>
 #include <deque>
+#include <future>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -130,8 +134,13 @@ public:
     ~Library();
     // Skips cores and PC games whose file is missing. proton: package used for Windows games.
     // chosen: core or emulator selected for each game file (Settings::game_cores).
+    // after `patience` it continues in the background, see update()
     void scan(const std::vector<fs::path>& folders, const std::vector<Core>& installed, const std::vector<fs::path>& pc_games, const fs::path& proton,
               const std::map<std::string, std::string>& chosen = {});
+    std::chrono::milliseconds patience = std::chrono::hours(1);
+    // true when the scan ended, call every frame outside games
+    bool update();
+    bool scanning() const { return walk_.valid(); }
     // Ids of everything installed that can run the game, cores first. run_with() selects one, but
     // doesn't save it (see Settings::game_cores).
     std::vector<std::string> runners(const Game& game) const;
@@ -191,6 +200,24 @@ public:
     void pause();  // Stops all background work before a game starts.
 
 private:
+    struct Found {
+        fs::path file;
+        const System* system;
+    };
+    using Folders = std::map<fs::path, std::vector<Found>>;
+    static std::vector<Found> walk(const fs::path& folder, const std::atomic<bool>& stop, const std::atomic<bool>& rest);
+    void stop_walk();
+    void list_games();
+    std::future<Folders> walk_;
+    std::atomic<bool> walk_stop_{false}, walk_rest_{false};
+    Folders found_;
+    struct Wanted {
+        std::vector<fs::path> folders;
+        std::vector<Core> installed;
+        std::vector<fs::path> pc_games;
+        fs::path proton;
+        std::map<std::string, std::string> chosen;
+    } wanted_;
     std::vector<Game> games_, waiting_;
     std::vector<Core> cores_;
     // Installed standalone emulators by id, updated on every scan.

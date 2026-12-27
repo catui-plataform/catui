@@ -613,6 +613,7 @@ App::App(bool visible) : guest(visible ? guest_name() : "guest4334"), visible(vi
     guide_run.load("sprites/catui_pet/run");
     wear_mods();
     if (visible) {
+        library.patience = std::chrono::milliseconds(1500);  // the window waits for this
         mixer.open();
         mixer.set_volume(settings.volume);
         mixer.set_levels(settings.music_volume, settings.interface_volume, settings.games_volume);
@@ -1133,6 +1134,11 @@ void App::tick(double dt) {
     if (!proton_store.installed.empty()) {
         notices.push(*this, NoticeKind::Update, "GE-Proton", tr("instalado: ", "installed: ") + std::exchange(proton_store.installed, ""));
         rescan();
+    }
+    if (!open_game() && !on("loading") && library.update()) {
+        screen_->reload(*this);
+        const size_t n = library.games().size() + library.waiting().size();
+        alert(tr("pastas lidas: ", "folders read: ") + std::to_string(n) + (n == 1 ? tr(" jogo", " game") : tr(" jogos", " games")));
     }
     store.update();
     if (StoreItem got = std::exchange(store.installed, {}); !got.id.empty()) {
