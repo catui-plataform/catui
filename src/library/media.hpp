@@ -45,6 +45,10 @@ enum class Fetched {
 //   Refused means the server answered with an error.
 inline constexpr const char* kMediaFile = "file";
 //
+// catui_media headers <url> <out>
+//   Same, but only the headers, without following redirects.
+inline constexpr const char* kMediaHeaders = "headers";
+//
 // catui_media app <title> <folder> [id]
 //   Finds an Android app by its English name and downloads its banner, logo and icon, scaled down.
 //   Writes iidb.json like for a game, so gallery and get work too. Same id as above. Needs the key.

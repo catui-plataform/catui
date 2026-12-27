@@ -436,7 +436,8 @@ private:
     void wear_card(const Friend& card, int banner, const std::string& pixels);
     std::string coming_picture_;  // Hash of a picture being downloaded from the account.
     double coming_since_ = 0;
-    double look_next_ = 20;  // Delay the first check a bit, then check every 12 hours.
+    double look_next_ = 20;  // delay the first check a bit
+    bool looked_ = false;
     double friends_next_ = 0;
     void with_friends(const Friend& me);
     void presence();

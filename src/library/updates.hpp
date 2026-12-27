@@ -11,6 +11,8 @@ namespace catui {
 
 // We can't use /releases/latest, the repository also hosts the old Godot builds (build-zero).
 inline constexpr const char* kReleases = "https://api.github.com/repos/catui-plataform/catui/releases?per_page=100";
+// doesn't count towards the API limit
+inline constexpr const char* kLatestRelease = "https://github.com/catui-plataform/catui/releases/latest";
 inline constexpr const char* kReleasePages = "https://github.com/catui-plataform/catui/releases/";
 
 class Updates {
@@ -26,6 +28,8 @@ public:
     void load();
     // Failures are only reported if the user asked for the check.
     void look(bool asked);
+    // only calls look() if there is a newer version
+    void peek();
     void bring();
     void cancel();
     // Starts the installer. The caller must quit right after this returns true.
@@ -48,7 +52,7 @@ public:
     std::string said;
 
 private:
-    enum class Step { Idle, Look, Package, Place, Clean } step_ = Step::Idle;
+    enum class Step { Idle, Peek, Look, Package, Place, Clean } step_ = Step::Idle;
     void run(Step step, const std::vector<std::string>& args);
     void fail(const std::string& why);
     void read_releases(const std::string& text);

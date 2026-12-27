@@ -98,7 +98,7 @@ Answer request(const std::string& url, const std::string& key, const std::string
 }
 
 // Writes to the file as it arrives, since packages are big and the store shows the progress.
-Fetched download_file(const std::string& url, const fs::path& out) {
+Fetched download_file(const std::string& url, const fs::path& out, bool only_headers = false) {
     std::FILE* file = std::fopen(out.string().c_str(), "wb");
     CURL* curl = file ? curl_easy_init() : nullptr;
     if (!curl) return file ? void(std::fclose(file)) : void(), Fetched::Failed;
@@ -108,10 +108,11 @@ Fetched download_file(const std::string& url, const fs::path& out) {
     // Give up if it stalls, however long the file takes.
     curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1L), curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 30L);
     curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
-    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, only_headers ? 0L : 1L);
     curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "https");
     curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, "https");
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, file);  // The default function writes to it.
+    if (only_headers) curl_easy_setopt(curl, CURLOPT_NOBODY, 1L), curl_easy_setopt(curl, CURLOPT_HEADERDATA, file);
+    else curl_easy_setopt(curl, CURLOPT_WRITEDATA, file);  // The default function writes to it.
     const CURLcode code = curl_easy_perform(curl);
     curl_easy_cleanup(curl);
     if (code != CURLE_OK) log("%s: %s", url.c_str(), curl_easy_strerror(code));
@@ -955,13 +956,14 @@ int main(int argc, char** argv) {
     if (argc == 4 && std::string(argv[1]) == kMediaFind) return int(find_games(argv[2], argv[3], key ? key : ""));
     if ((argc == 4 || argc == 5) && std::string(argv[1]) == kMediaApp) return int(fetch_app(argv[2], argv[3], key ? key : "", argc == 5 ? std::strtoll(argv[4], nullptr, 10) : -1));
     if (argc == 4 && std::string(argv[1]) == kMediaFile) return int(download_file(argv[2], argv[3]));
+    if (argc == 4 && std::string(argv[1]) == kMediaHeaders) return int(download_file(argv[2], argv[3], true));
     if (argc == 4 && std::string(argv[1]) == kMediaBox) return int(box_one(argv[2], std::strtoll(argv[3], nullptr, 10)));
     const std::string service = argc == 6 || (argc == 7 && std::string(argv[1]) == "iidb") ? argv[1] : "";
     if (service != "iidb" && service != "launchbox")
         return std::fprintf(stderr, "catui_media iidb|launchbox console game name folder [id]   (the key of iiDB in %s)\n"
                                     "catui_media gallery folder   (the key as above)\ncatui_media get folder id\n"
                                     "catui_media find name folder   (the key as above)\ncatui_media box folder id\n"
-                                    "catui_media app title folder [id]   (the key as above)\ncatui_media file url out\n", kMediaKeyVariable), int(Fetched::Failed);
+                                    "catui_media app title folder [id]   (the key as above)\ncatui_media file url out\ncatui_media headers url out\n", kMediaKeyVariable), int(Fetched::Failed);
     if (service == "launchbox") return int(fetch_launchbox(argv[2], argv[4], argv[5]));
     return int(fetch_iidb(argv[2], argv[3], argv[4], argv[5], key ? key : "", argc == 7 ? std::strtoll(argv[6], nullptr, 10) : -1));
 }

@@ -1144,7 +1144,11 @@ void App::tick(double dt) {
         else notices.push(*this, NoticeKind::Download, tr("loja", "store"), tr("baixado: ", "downloaded: ") + got.title);
     }
     if (!store.trouble.empty()) alert(std::exchange(store.trouble, ""));
-    if (visible && settings.inside && settings.updates && time >= look_next_ && !open_game()) look_next_ = time + 12 * 3600, updates.look(false);
+    if (visible && settings.inside && settings.updates && time >= look_next_ && !open_game()) {
+        look_next_ = time + 120;
+        if (std::exchange(looked_, true)) updates.peek();
+        else updates.look(false);
+    }
     updates.update();
     if (!updates.news.empty())
         notices.push(*this, NoticeKind::Update, "CATui " + std::exchange(updates.news, "") + (updates.ready ? tr(" pronto", " ready") : tr(" disponível", " available")),

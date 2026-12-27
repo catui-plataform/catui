@@ -44,6 +44,8 @@ std::vector<std::string> place_package(const fs::path& package, const std::strin
 // Returns the command that downloads a file. small: it should only take a moment, so give up after
 // 30 seconds.
 std::vector<std::string> download_command(const std::string& url, const fs::path& to, bool small = false);
+// only the headers, without following redirects
+std::vector<std::string> headers_command(const std::string& url, const fs::path& to);
 
 class Store {
 public:

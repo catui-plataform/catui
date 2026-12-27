@@ -124,6 +124,14 @@ std::vector<std::string> download_command(const std::string& url, const fs::path
 #endif
 }
 
+std::vector<std::string> headers_command(const std::string& url, const fs::path& to) {
+#ifndef _WIN32
+    return {beside(kMediaProgram).string(), kMediaHeaders, url, to.string()};
+#else
+    return {"curl", "-fsSI", "-A", "CATui", "--max-time", "30", "-o", to.string(), url};
+#endif
+}
+
 std::vector<std::string> place_package(const fs::path& package, const std::string& sha256, bool file, const fs::path& to, const std::string& entry, const fs::path& staging) {
 #ifdef __ANDROID__
     if (file) return {"/system/bin/sh", "-c", kPlaceFile, "sh", package.string(), sha256, to.string(), staging.string()};

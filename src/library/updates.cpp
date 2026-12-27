@@ -114,6 +114,13 @@ void Updates::look(bool asked) {
     run(Step::Look, download_command(kReleases, staging() / "releases.json", true));
 }
 
+void Updates::peek() {
+    if (step_ != Step::Idle) return;
+    std::error_code ec;
+    fs::create_directories(staging(), ec);
+    if (job_.start(headers_command(kLatestRelease, staging() / "latest"))) step_ = Step::Peek;
+}
+
 void Updates::read_releases(const std::string& text) {
     // Releases are sorted by date, so look for the highest version.
     Release found;
@@ -181,6 +188,15 @@ void Updates::update() {
     int code = 0;
     if (!job_.ended(code)) return;
     switch (step_) {
+        case Step::Peek: {
+            const std::string text = code == 0 ? read_text(staging() / "latest") : "", page = "/releases/tag/v";
+            cancel();
+            const size_t at = text.find(page);
+            if (at == std::string::npos) return;
+            const size_t from = at + page.size();
+            if (newer_than(text.substr(from, text.find_first_of("\r\n", from) - from), newer ? newer->version : CATUI_VERSION)) look(false);
+            return;
+        }
         case Step::Look:
             // Most likely the API rate limit.
             if (code == 22 || code == int(Fetched::Refused)) return fail(tr("o github recusou o pedido: tente mais tarde", "github refused the request: try later"));

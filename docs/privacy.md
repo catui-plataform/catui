@@ -44,7 +44,7 @@ Some features need the internet. This page explains what each one sends, who rec
 
 | | |
 |---|---|
-| **When** | Shortly after CATui opens and then twice a day, to look for a new version. You can turn it off in Settings > System > Updates. A new version is downloaded only when you choose to |
+| **When** | Shortly after CATui opens and then every 2 minutes, except during a game, to look for a new version. You can turn it off in Settings > System > Updates. A new version is downloaded only when you choose to |
 | **What is sent** | No personal information |
 | **Who receives it** | GitHub |
 
