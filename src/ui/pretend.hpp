@@ -29,6 +29,7 @@ public:
     void talk(App& app);
     void come_and_go(App& app);
     void change_game(App& app);
+    void play(App& app, int n, const std::string& game);  // Friend n opens it.
 
 private:
     void show(App& app);

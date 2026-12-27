@@ -11,6 +11,7 @@
 #include "ui/casino.hpp"
 #include "ui/badge.hpp"
 #include "ui/bubble.hpp"
+#include "ui/friends_playing.hpp"
 #include "ui/game_edit.hpp"
 #include "ui/tiles.hpp"
 #include "ui/profile_edit.hpp"
@@ -72,6 +73,7 @@ public:
 
     void update(App& app, double dt) override {
         entrance_.update(app.look, dt);
+        if (social()) friends_.update(app, dt);
         slide_ += (float(page_) - slide_) * (1 - std::exp(-14 * float(dt)));
         if (std::fabs(slide_ - float(page_)) < 0.002f) slide_ = float(page_);
         for (Glide& g : glide_) g.x = follow(g.x, 0, dt, 18), g.y = follow(g.y, 0, dt, 18), g.w = follow(g.w, 0, dt, 18), g.h = follow(g.h, 0, dt, 18);
@@ -132,6 +134,7 @@ public:
 protected:
     // Customized by ProfilePage. arranging: tiles can be focused and empty cells are visible.
     virtual bool arranging() const { return true; }
+    virtual bool social() const { return true; }  // Shows who is playing each game.
     virtual void choose(App& app, int tile) {
         if (is_media(tile)) open_media(app, tile);
         else if (is_words(tile)) open_words(app, tile);
@@ -483,12 +486,11 @@ protected:
             c.reset_clip();
         }
         if (int dx = slid(page_); std::abs(dx) < 40 && arranging()) {
-            const int tile = focused();
-            const Rect r = focus_rect().moved(dx, moving_ ? -6 : 0);
-            draw_spot(app, c, {focus_cells(), tile}, r, true);
-            if (edit_.is_seen()) edit_.draw_beside(app, c, glided(tile, r));
+            draw_spot(app, c, {focus_cells(), focused()}, focus_rect().moved(dx, moving_ ? -6 : 0), true);
         }
         if (!launching_.running()) draw_fetching(app, c);
+        if (!launching_.running() && social()) draw_friends(app, c);
+        if (edit_.is_seen() && std::abs(slid(page_)) < 40 && arranging()) edit_.draw_beside(app, c, glided(focused(), focus_rect().moved(slid(page_), 0)));
         {
             if (slid(page_)) c.set_clip({panel.x + 2, 0, panel.w - 4, c.h()});
             bubble_.draw(app, c);
@@ -548,6 +550,23 @@ protected:
         c.reset_clip();
     }
 
+    // Drawn after all the tiles, since the pictures go past the corner of theirs.
+    void draw_friends(App& app, Canvas& c) {
+        c.set_clip(panel_.grown(-2));
+        for (int p = std::max(0, page_ - 1); p <= std::min(layout_.pages() - 1, page_ + 1); ++p) {
+            const int dx = slid(p);
+            if (std::abs(dx) >= panel_.w) continue;
+            for (int i = 0; i < int(layout_.tiles().size()); ++i) {
+                const Tile& t = layout_.tiles()[size_t(i)];
+                if (t.page != p || t.game < 0 || !friends_.shows(t.game)) continue;
+                const Rect r = glided(i, rect(t.at)).moved(dx, moving_ && i == focused() ? -6 : 0);
+                entrance_.piece(c, r.grown(14), turn::tile(t.at.x, t.at.y), [&](Canvas& to) { friends_.draw(app, to, t.game, r, tiny()); });
+            }
+        }
+        c.reset_clip();
+    }
+    bool tiny() const { return unit_ < 40; }
+
     void draw_spot(App& app, Canvas& c, const Spot& s, const Rect& r, bool on) {
         if (launching_.running()) return draw_scattered(app, c, s, r, on);
         if (s.tile < 0 && !arranging()) return;
@@ -572,6 +591,7 @@ protected:
         const Rect to = r.moved(int(std::lround(dx)), int(std::lround(dy))), room = to.grown(14);
         apart_.layer_of(c, room);
         draw_tile(app, apart_, s, to, on);
+        if (social() && s.tile >= 0) friends_.draw(app, apart_, layout_.tiles()[size_t(s.tile)].game, to, tiny());
         c.stretch(apart_, room, size, size, 0, alpha);
     }
     void draw_tile(App& app, Canvas& c, const Spot& s, Rect r, bool on, bool on_its_way = true) {
@@ -701,6 +721,7 @@ protected:
     float slide_ = 0, light_x_ = 0;
     Entrance entrance_;
     Bubble bubble_;
+    FriendsPlaying friends_;
     bool moving_ = false, removing_ = false;
 };
 
@@ -741,6 +762,7 @@ private:
     static constexpr int kTop = 12, kApart = 8, kHead = 100;
     static int foot(App& app) { return popup_foot(app) + 4; }
     bool arranging() const override { return arranging_; }
+    bool social() const override { return false; }
     void choose(App& app, int) override { open_edit(app); }
     bool arrange(const Canvas& c) override {
         const int around = c.w() < 440 ? 6 : 10, high = c.h() - kTop - kHead - kApart - kFoot;

@@ -152,6 +152,13 @@ void Pretend::come_and_go(App& app) {
     app.alert(f.name + (f.here ? tr(" entrou no catui", " is on catui") : tr(" saiu do catui", " left catui")));
 }
 
+void Pretend::play(App& app, int n, const std::string& game) {
+    turn(app, true);
+    if (n < 0 || n >= int(friends_.size())) return;
+    Friend& f = friends_[size_t(n)];
+    f.here = true, f.playing = game, show(app);
+}
+
 void Pretend::heard(App& app) {
     if (!party_ || app.party.friends().empty()) return;
     const std::string who = app.party.friends()[size_t(turn_) % app.party.friends().size()].id;

@@ -378,6 +378,15 @@ A game whose file is missing keeps its tile, because its drive may simply be dis
 
 It is drawn as front glass: `draw_panel` with `solid` blurs what is below it (`Canvas::frost`). Menus, the dock and alerts do the same.
 
+### Friends in a game
+
+`FriendsPlaying` (`ui/friends_playing`) shows the pictures of the friends and party members who are playing a game, on the left corner of its tile. When they don't all fit, the last place is a count.
+
+- They have no panel behind them, only a rim in a dark tone of their own colour. With the glass of the theme they looked heavy. Their names were tried in the name bubble, and it was too much.
+- They stay clear of the name bubble: it comes out of the right corner, and they leave room for its dot (`kNameDot`). The bubble hangs between the pictures of its own row and those of the row above, so neither of them has to move.
+- Friends only send the name of their game, so the same game on two consoles shows them on both.
+- In a narrow window the tiles are smaller than a face, so each friend is a dot.
+
 ### Adding tiles
 
 An empty cell opens a popup with what can go there (`AddHome`, from `add_widget_panel.gd`). Each type is a card in its own colours, in pixel art generated once: dithered bands, scattered dots and a cat head in the corner. The game card is the largest. Types that are not available yet (folder, achievements, cat) show a small clock and "coming soon".

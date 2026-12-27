@@ -176,7 +176,7 @@ const std::vector<Command>& commands() {
          [](Host& h, const Json& a) {
              return h.app.notices.push(h.app, notice_kind(a["kind"].str_or("message")), a["title"].str_or(""), a["text"].str_or("")), h.play(1 / 60.0), done(h);
          }},
-        {"party", "Friends made up, to see the party: join, leave, fill, clear, invite (a notification: ok on it, they join), message, say (in the chat), play (one opens a game), busy. Friends made up: people (on or off), host (one calls who plays to their party), change (who leads it, the game), ask, whisper, away. And the one of the network: open, enter (with its code), out, who (its code and who is in it), chat (what was said in it), tell (says the text in it, or to a friend), and by the name `to`: add (a friend), accept, call (to the party); friends (all of them).",
+        {"party", "Friends made up, to see the party: join, leave, fill, clear, invite (a notification: ok on it, they join), message, say (in the chat), play (one opens a game), busy. Friends made up: people (on or off), host (one calls who plays to their party), change (who leads it, the game), plays:n:game (friend n of them, from 0, opens it), ask, whisper, away. And the one of the network: open, enter (with its code), out, who (its code and who is in it), chat (what was said in it), tell (says the text in it, or to a friend), and by the name `to`: add (a friend), accept, call (to the party); friends (all of them).",
          {{"what", "string", "one of those"}, {"code", "string", "of the party to enter", false}, {"text", "string", "what tell says", false}, {"to", "string", "the name of who tell is for, alone; none: all", false}},
          [](Host& h, const Json& a) {
              const std::string what = a["what"].str_or(""), code = party_code(what.rfind("enter:", 0) == 0 ? what.substr(6) : a["code"].str_or(""));
@@ -191,6 +191,7 @@ const std::vector<Command>& commands() {
                  set.game = g->name, set.system = g->system->id, h.app.set_party(set);
                  return h.play(1 / 60.0), done(h);
              }
+             if (what.rfind("plays:", 0) == 0 && what.size() > 8) return h.app.pretend.play(h.app, what[6] - '0', what.substr(8)), h.play(1 / 60.0), done(h);
              if (what == "out") return h.app.leave_party(), h.play(1 / 60.0), done(h);
              const std::string to = a["to"].str_or(""), text = a["text"].str_or("");
              auto of = [&](const std::vector<Friend>& all) {
