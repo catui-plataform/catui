@@ -29,6 +29,11 @@ private:
 // State of a media tile. Holds the current and the previous slide.
 struct MediaShown {
     Showing slide[2];
+    // so ArtBook can't drop them while a popup covers the tile
+    struct Held {
+        fs::path file;
+        std::shared_ptr<const Image> image;
+    } held[2];
     // File we last looked up, and the game it belongs to, or -1 if it's one of the player's own
     // files.
     fs::path owner_of;

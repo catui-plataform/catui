@@ -163,7 +163,9 @@ protected:
     void still() {
         glide_.assign(layout_.tiles().size(), Glide{});
         near_.assign(layout_.tiles().size(), 0.f);
-        showing_.assign(layout_.tiles().size(), MediaShown{});
+        // keep the images, or tiles flash after a rescan
+        showing_.resize(layout_.tiles().size());
+        for (MediaShown& s : showing_) s.owner_of.clear();
         // Machines keep their state when other tiles change.
         casinos_.resize(layout_.tiles().size());
     }

@@ -78,6 +78,8 @@ public:
     fs::path sound(SoundPlace place, const Game& game);
     // Pass an empty path to restore the default.
     void set_sound(SoundPlace place, const fs::path& game, const fs::path& sound);
+    // call once per frame, images in use are never dropped
+    void update() { ++frame_; }
     // Loads an image scaled to at most `longest` pixels. Keeps up to 64 images, dropping those not
     // in use. With a window it's loaded by a thread: returns nullptr until it's ready, and
     // `arrived` changes. Without a window it loads immediately, so scripts always give the same
@@ -113,11 +115,12 @@ private:
     struct Kept {
         std::shared_ptr<const Image> image;  // Null if it couldn't be decoded.
         uint64_t used = 0;
+        uint64_t frame = 0;  // last requested, 0 if only preloaded
     };
     std::map<std::string, Kept> images_;
-    uint64_t asks_ = 0;
+    uint64_t asks_ = 0, frame_ = 2;
     // Drops the least recently used image that is not on screen.
-    std::shared_ptr<const Image> keep(const std::string& file, std::shared_ptr<const Image> image);
+    std::shared_ptr<const Image> keep(const std::string& file, std::shared_ptr<const Image> image, bool wanted = true);
 };
 
 }  // namespace catui

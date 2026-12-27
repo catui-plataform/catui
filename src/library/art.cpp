@@ -424,16 +424,16 @@ void ArtBook::want(const fs::path& file, bool first) {
     reader_->wake.notify_one();
 }
 
-std::shared_ptr<const Image> ArtBook::keep(const std::string& file, std::shared_ptr<const Image> image) {
+std::shared_ptr<const Image> ArtBook::keep(const std::string& file, std::shared_ptr<const Image> image, bool wanted) {
     while (images_.size() >= 64) {
         auto oldest = images_.end();
         for (auto it = images_.begin(); it != images_.end(); ++it)
-            if (it->second.image.use_count() <= 1 && (oldest == images_.end() || it->second.used < oldest->second.used)) oldest = it;
+            if (it->second.image.use_count() <= 1 && it->second.frame + 1 < frame_ && (oldest == images_.end() || it->second.used < oldest->second.used)) oldest = it;
         if (oldest == images_.end()) break;
         images_.erase(oldest);
     }
     Kept& k = images_[file];
-    return k.used = ++asks_, k.image = std::move(image);
+    return k.used = ++asks_, k.frame = wanted ? frame_ : 0, k.image = std::move(image);
 }
 
 std::shared_ptr<const Image> ArtBook::image(const fs::path& file, int longest) {
@@ -443,14 +443,15 @@ std::shared_ptr<const Image> ArtBook::image(const fs::path& file, int longest) {
         for (auto& [name, picture] : reader_->came) {
             const auto it = asked_.find(name);
             // Nobody is waiting for preloaded images, so don't trigger a redraw.
-            if (it != asked_.end() && it->second) ++arrived_;
-            keep(name, std::move(picture));
+            const bool wanted = it != asked_.end() && it->second;
+            if (wanted) ++arrived_;
+            keep(name, std::move(picture), wanted);
             if (it != asked_.end()) asked_.erase(it);
         }
         reader_->came.clear();
     }
     const std::string key = key_of(file, longest);
-    if (const auto it = images_.find(key); it != images_.end()) return it->second.used = ++asks_, it->second.image;
+    if (const auto it = images_.find(key); it != images_.end()) return it->second.used = ++asks_, it->second.frame = frame_, it->second.image;
     want(key, true);
     return nullptr;
 }
@@ -463,7 +464,7 @@ void ArtBook::ahead(const fs::path& file) {
 
 std::shared_ptr<const Image> ArtBook::image_now(const fs::path& file, int longest) {
     const std::string key = key_of(file, longest);
-    if (const auto it = images_.find(key); it != images_.end()) return it->second.used = ++asks_, it->second.image;
+    if (const auto it = images_.find(key); it != images_.end()) return it->second.used = ++asks_, it->second.frame = frame_, it->second.image;
     Image read = read_small(file, longest);
     return keep(key, read.empty() ? nullptr : std::make_shared<const Image>(std::move(read)));
 }

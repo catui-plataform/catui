@@ -113,9 +113,14 @@ void Tiles::draw_empty(App& app, Canvas& c, const Rect& r, int radius) {
     c.blend(kept(app, kEmpty, r, radius, [&] { return empty_place(app.theme(), r.w, r.h, radius); }), r.x - kRim, r.y - kRim);
 }
 
-static Animations::State shape(App& app, Showing& s, const fs::path& file, double time, const Motion& motion, int w, int h, Color back) {
+static const std::shared_ptr<const Image>& hold(App& app, MediaShown::Held& held, const fs::path& file) {
+    if (auto image = app.art.image(file); image || held.file != file) held = {file, std::move(image)};
+    return held.image;
+}
+
+static Animations::State shape(App& app, Showing& s, MediaShown::Held& held, const fs::path& file, double time, const Motion& motion, int w, int h, Color back) {
     if (is_picture(file)) {
-        const auto picture = app.art.image(file);
+        const auto& picture = hold(app, held, file);
         app.animations.show_still(s, picture, motion, w, h, back);
         return picture ? Animations::Ready : Animations::Working;
     }
@@ -146,14 +151,14 @@ void Tiles::draw_media(App& app, Canvas& c, MediaShown& s, const Media& m, const
         }
         draw_detail(app, c, r, radius, detail, s.owner, media_name(m.files, size_t(k)), n, k, gone);
     };
-    if (const auto still = is_picture(file) || moves(file) ? app.art.image(file) : nullptr; still && still->see_through())
+    if (const auto still = is_picture(file) || moves(file) ? hold(app, s.held[turn], file) : nullptr; still && still->see_through())
         return draw_bare(app, c, kMediaBare, file, *still, r, near), detailed();
     Showing& now = s.slide[turn];
-    const Animations::State state = shape(app, now, m.files[size_t(k)], app.time - since, m.motion, r.w, r.h, back);
+    const Animations::State state = shape(app, now, s.held[turn], m.files[size_t(k)], app.time - since, m.motion, r.w, r.h, back);
     float zoom, dx, dy;
     tile_float(app, r, near, zoom, dx, dy);
     const float in = n > 1 ? std::clamp(float(app.time - since) / 0.35f, 0.f, 1.f) : 1;
-    if (in < 1 && shape(app, s.slide[1 - turn], m.files[size_t((k + n - 1) % n)], double(m.seconds), m.motion, r.w, r.h, back) == Animations::Ready)
+    if (in < 1 && shape(app, s.slide[1 - turn], s.held[1 - turn], m.files[size_t((k + n - 1) % n)], double(m.seconds), m.motion, r.w, r.h, back) == Animations::Ready)
         c.fine(s.slide[1 - turn].fine, s.slide[1 - turn].small, r, radius, zoom, dx, dy);
     else if (state != Animations::Ready) {
         draw_empty(app, c, r, radius);

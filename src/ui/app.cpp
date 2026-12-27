@@ -1303,6 +1303,7 @@ void App::draw(int window_w, int window_h) {
     canvas.resize(l.w, l.h), canvas.forget_fines();
     scale_ = l.scale;
     screen_->light_backdrop(*this, canvas);
+    art.update();
     canvas.backdrop = screen_->backdrop() ? backdrop_of(*this) : Backdrop{};
     canvas.glass_look = {int(std::lround(look.material)), look.glass_blur, look.refraction, look.sheen, look.shadow};
     canvas.adaptive = settings.adaptive_text ? 1.f : 0.f;
