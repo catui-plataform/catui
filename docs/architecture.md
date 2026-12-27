@@ -932,7 +932,7 @@ The server is a Cloudflare Worker in its own private repository, `catui-server`,
 - One per player, with their name, card, profile page, friends and pending requests. It never stores what they say or play.
 - One per registered name.
 
-Its owner can see how many people are online (`npm run online`), only as totals. It uses the connections that already exist, so the app sends nothing for it. What is counted is described in `docs/privacy.md`, and both change together.
+Its owner can see how many people are online and how many accounts exist (`npm run online`), only as totals. It uses the connections that already exist, so the app sends nothing for it. What is counted is described in `docs/privacy.md`, and both change together.
 
 It is designed for Cloudflare's free plan: an object with no activity sleeps, and pings do not wake it.
 

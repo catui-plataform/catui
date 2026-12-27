@@ -40,7 +40,7 @@ The developer of CATui can see **how many people are online in total**. The coun
 |---|---|
 | **Who is counted** | Whoever is connected to the CATui server: with an account, while CATui is open, even if your status is hidden; without an account, only while in a party |
 | **What is sent** | Nothing more than what is described above. CATui sends nothing just for this count |
-| **Who sees it** | Only the developer of CATui, as two totals: people with an account and guests in a party |
+| **Who sees it** | Only the developer of CATui, as two totals: people with an account and guests in a party. They can also see how many accounts exist |
 | **What is kept** | A list of the accounts and parties connected at the moment, on the CATui server. You leave it when you disconnect. If the connection drops without warning, you may stay on it until a later count. There is no history of when you were online |
 
 If you use CATui without an account and outside of a party, you are not counted.
