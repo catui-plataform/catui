@@ -41,7 +41,7 @@ int account_main(const std::string& server);
 namespace {
 
 using Clock = std::chrono::steady_clock;
-constexpr size_t kLongest = 192 * 1024;  // Longest message from the server, a piece of a page.
+constexpr size_t kLongest = 768 * 1024;  // Longest message from the server, an animation of a page.
 double since(Clock::time_point t) { return std::chrono::duration<double>(Clock::now() - t).count(); }
 
 CURLM* waiting = nullptr;

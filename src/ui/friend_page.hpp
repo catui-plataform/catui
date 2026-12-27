@@ -5,6 +5,7 @@
 #include <memory>
 #include <string>
 
+#include "gfx/blocks.hpp"
 #include "ui/banner.hpp"
 #include "ui/profile_edit.hpp"
 #include "ui/tiles.hpp"
@@ -24,6 +25,14 @@ private:
     std::shared_ptr<const Image> image(const SharedPage& page, const std::string& mark);
     std::string of_;  // Address and hash of the page the images belong to.
     std::map<std::string, std::shared_ptr<const Image>> images_;
+    // Animations of the page, by hash. small: the frame at the size of its tile.
+    struct Playing {
+        Film film;
+        std::shared_ptr<const Image> frame;
+        Image small;
+    };
+    std::map<std::string, Playing> films_;
+    Playing* playing(App& app, const SharedPage& page, const SharedTile& t, const Rect& r);
     BannerView cover_;
     bool own_cover_ = false;
     PageColor color_;

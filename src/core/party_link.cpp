@@ -232,16 +232,21 @@ std::vector<FriendsLink::News> FriendsLink::update() {
                 if (const auto it = sending_.pieces.find(of); it != sending_.pieces.end()) {
                     Json piece = Json::object();
                     piece["type"] = "piece", piece["of"] = of, piece["w"] = it->second.w, piece["h"] = it->second.h, piece["clear"] = it->second.clear, piece["data"] = base64(it->second.data);
+                    if (it->second.frames) piece["frames"] = it->second.frames, piece["every"] = it->second.every;
                     link_.write(piece.dump());
                 }
             } else if (type == "kept") {
                 if (j["of"].str_or("") == sending_.of) kept_ = sending_.of, sending_ = {};
             } else if (type == "page") {
-                if (const auto it = visits_.find(j["from"].str_or("")); it != visits_.end()) it->second.page = page_from(j["page"]), it->second.page->of = j["of"].str_or("");
+                if (const auto it = visits_.find(j["from"].str_or("")); it != visits_.end()) {
+                    SharedPage& page = it->second.page.emplace(page_from(j["page"]));
+                    page.of = j["of"].str_or("");
+                    if (std::any_of(page.tiles.begin(), page.tiles.end(), [](const SharedTile& t) { return !t.film.empty(); })) order("films", "address", it->first);
+                }
             } else if (type == "piece") {
                 const auto it = visits_.find(j["from"].str_or(""));
                 if (it != visits_.end() && it->second.page)
-                    it->second.page->pieces[j["of"].str_or("")] = {int(j["w"].as_int()), int(j["h"].as_int()), j["clear"].as_bool(), from_base64(j["data"].str_or(""))};
+                    it->second.page->pieces[j["of"].str_or("")] = {int(j["w"].as_int()), int(j["h"].as_int()), j["clear"].as_bool(), from_base64(j["data"].str_or("")), int(j["frames"].as_int()), int(j["every"].as_int())};
             } else if (type == "said") out.push_back({What::Said, from, j["text"].str_or("")});
             else if (type == "invite") out.push_back({What::Called, from, party_code(j["code"].str_or(""))});
             else if (type == "asked") out.push_back({What::Asked, from, ""});

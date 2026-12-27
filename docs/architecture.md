@@ -928,7 +928,10 @@ Custom profile pictures are sent as pixels (32 x 32), never as a file, so nothin
 `PageShare` (`ui/page_share`) sends the profile page when the player leaves it, or when they connect after changing it. The page (`core/shared_page`) has everything needed to draw it, because a friend may not have the same games: the text, the code of the song, the position of each tile, and an image of each one as it was cropped.
 
 - The images are BC1 blocks (`gfx/blocks`), with 4 bits of alpha when they are transparent. As with the profile pictures, an image file from another computer is never decoded. The size of the data is fixed by the size of the image, so there is nothing to parse.
-- An animation or a slideshow is sent as its first image.
+- A slideshow is sent as its first image.
+- An animation is sent as its first image and then as a film (`pack_film`), so the page opens as fast as without it. A film is not the GIF: as with the images, the file is never sent nor decoded, and the friend doesn't need ffmpeg. Each frame only has the blocks that changed, which is usually a small part, and `Film` checks all of it before playing. A cut-out keeps its transparency.
+- Films are made in a thread. Each one is tried at lower sizes and rates until it fits (`kQualities`), at most 8 seconds. The small tiles go first, and the large ones use what they leave of the limit of the page.
+- The server only sends films when asked for (`films`), because CATui 1.0.1 closes the connection with messages that long. That version keeps showing the first image.
 - They are prepared one per frame, and never during a game.
 - The page is identified by a hash of its files, not of its images, so nothing is loaded at the start when it has not changed. The hash of the last page stored by the server is in `account.json`.
 - A computer whose page is empty and never sent one does not replace the one on the server. Neither does one where the games of the page are missing, such as an unplugged disk, until the page is edited.

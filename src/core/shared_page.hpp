@@ -17,6 +17,10 @@ struct SharedPiece {
     int w = 0, h = 0;
     bool clear = false;  // Has transparency.
     std::string data;
+    // Only for an animation (pack_film): number of frames, and ms of each one.
+    static constexpr int kMostFrames = 120;
+    static constexpr size_t kMostFilm = 512 * 1024, kMostFilms = 1500 * 1024;  // One, and all of a page.
+    int frames = 0, every = 0;
 };
 
 struct SharedTile {
@@ -26,6 +30,7 @@ struct SharedTile {
     bool upright = false;
     int detail = 0;
     std::string picture;  // Hash of its piece. Empty if there is none.
+    std::string film = "";  // Hash of its animation, if it moves. The picture is its first frame.
 };
 
 struct SharedPage {

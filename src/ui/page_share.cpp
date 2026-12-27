@@ -16,6 +16,15 @@ static constexpr int kCell = 104, kCellGap = 12, kCoverW = 640, kCoverH = 256;
 static constexpr double kPatience = 10;
 static int side_of(int cells) { return cells * (kCell + kCellGap) - kCellGap; }
 
+// Attempts to fit an animation in its limit, from the best one: size of a cell, frames per second,
+// and tolerance of pack_film.
+struct Quality {
+    int cell, fps;
+    float tolerance;
+};
+static constexpr Quality kQualities[] = {{92, 15, 8}, {84, 12, 14}, {72, 12, 24}, {60, 10, 34}, {48, 10, 50}, {36, 8, 90}};
+static constexpr double kLongestFilm = 8;  // Seconds. Longer ones are cut.
+
 static std::string stamp_of(const fs::path& file) {
     std::error_code ec;
     const auto time = fs::last_write_time(file, ec);
@@ -38,23 +47,27 @@ SharedTile shared_tile(App& app, const Tile& t) {
     return out;
 }
 
+// Centered in w x h, over nothing.
+static Image cut_out(const Image& image, int w, int h) {
+    const Image inside = fit_inside(image, w, h);
+    Image whole(w, h, 0);
+    for (int y = 0; y < inside.h; ++y) std::copy_n(&inside.px[size_t(y) * size_t(inside.w)], inside.w, &whole.at((w - inside.w) / 2, (h - inside.h) / 2 + y));
+    return whole;
+}
+
 PieceState piece_of(App& app, const Tile& t, SharedPiece& out, bool now) {
     if (!t.is_media() && !t.is_game()) return PieceState::None;
     const int w = side_of(t.at.w), h = side_of(t.at.h);
     const fs::path file = file_of(app, t);
     const Motion motion = t.is_media() ? t.media.motion : Motion{};
-    if (!file.empty() && moves(file) && app.animations.state(file) != Animations::Failed && app.animations.has_tool()) {
+    const auto image = file.empty() ? nullptr : now ? app.art.image_now(file) : app.art.image(file);
+    // One with transparency is a cut-out, without a box behind it.
+    if (!file.empty() && moves(file) && !(image && image->see_through()) && app.animations.state(file) != Animations::Failed && app.animations.has_tool()) {
         Showing s;
         if (app.animations.state(file) != Animations::Ready || !app.animations.show(s, file, 0, motion, w, h, app.theme().panel)) return PieceState::Waiting;
-        return out = pack_blocks(s.small), PieceState::Ready;
+        return out = pack_blocks(t.is_game() ? cover_fit(*s.fine, w, h, t.crop) : s.small), PieceState::Ready;
     }
-    const auto image = file.empty() ? nullptr : now ? app.art.image_now(file) : app.art.image(file);
-    if (image && image->see_through()) {
-        const Image inside = fit_inside(*image, w, h);
-        Image whole(w, h, 0);
-        for (int y = 0; y < inside.h; ++y) std::copy_n(&inside.px[size_t(y) * size_t(inside.w)], inside.w, &whole.at((w - inside.w) / 2, (h - inside.h) / 2 + y));
-        return out = pack_blocks(whole, true), PieceState::Ready;
-    }
+    if (image && image->see_through()) return out = pack_blocks(cut_out(*image, w, h), true), PieceState::Ready;
     if (image && t.is_media()) {
         Showing s;
         app.animations.show_still(s, image, motion, w, h, app.theme().panel);
@@ -66,8 +79,60 @@ PieceState piece_of(App& app, const Tile& t, SharedPiece& out, bool now) {
     return PieceState::None;
 }
 
+// The best quality that fits in `most` bytes. Runs in a thread.
+static SharedPiece film_of(const Animations::Reel& reel, const Tile& t, bool clear, Color back, size_t most, const std::atomic<bool>& dropped) {
+    const Motion motion = t.is_media() ? t.media.motion : Motion{};
+    const Crop crop = t.is_game() ? t.crop : Crop{};
+    const double seconds = std::min(kLongestFilm, reel.seconds(motion));
+    for (const Quality& q : kQualities) {
+        auto side = [&](int cells) { return std::min(512, (cells * (q.cell + kCellGap * q.cell / kCell) - kCellGap * q.cell / kCell) / 4 * 4); };
+        const int w = side(t.at.w), h = side(t.at.h), frames = std::clamp(int(std::lround(seconds * q.fps)), 2, SharedPiece::kMostFrames);
+        const double each = seconds / frames;
+        if (dropped) return {};
+        SharedPiece film = pack_film(w, h, clear, frames, std::clamp(int(std::lround(each * 1000)), 20, 1000), [&](int n) { 
+            if (dropped) return Image();
+            return clear ? cut_out(reel.whole((n + 0.5) * each), w, h) : reel.frame((n + 0.5) * each, motion, w, h, back, crop);
+        }, q.tolerance, most);
+        if (!film.data.empty()) return film;
+    }
+    return {};
+}
+
+void PageShare::pack_films(App& app) {
+    struct Work {
+        size_t tile;
+        Tile t;
+        bool clear;
+        std::shared_ptr<const Animations::Reel> reel;
+    };
+    std::vector<Work> all;
+    for (size_t i = 0; i < layout_.tiles().size(); ++i) {
+        const Tile& t = layout_.tiles()[i];
+        const fs::path file = file_of(app, t);
+        if (page_.tiles[i].picture.empty() || !moves(file) || app.animations.state(file) != Animations::Ready) continue;
+        if (auto reel = app.animations.reel(file)) {
+            const auto still = app.art.image(file);
+            all.push_back({i, t, still && still->see_through(), std::move(reel)});
+        }
+    }
+    // Small ones first, so the large ones can use what they leave.
+    std::stable_sort(all.begin(), all.end(), [](const Work& a, const Work& b) { return a.t.at.w * a.t.at.h < b.t.at.w * b.t.at.h; });
+    films_ = std::make_shared<Films>();
+    if (all.empty()) return void(films_->done = true);
+    packer_.add([films = films_, all = std::move(all), back = app.theme().panel] {
+        size_t room = SharedPiece::kMostFilms, left = all.size();
+        for (const Work& w : all) {
+            if (films->dropped) return;
+            SharedPiece film = film_of(*w.reel, w.t, w.clear, back, std::min(SharedPiece::kMostFilm, room / left--), films->dropped);
+            room -= film.data.size();
+            if (!film.data.empty()) films->made.push_back({w.tile, std::move(film)});
+        }
+        films->done = true;
+    });
+}
+
 std::string add_piece(SharedPage& page, SharedPiece piece) {
-    const std::string mark = FriendsLink::mark_of(std::to_string(piece.w) + "x" + std::to_string(piece.h) + (piece.clear ? "a" : "") + piece.data);
+    const std::string mark = FriendsLink::mark_of(std::to_string(piece.w) + "x" + std::to_string(piece.h) + (piece.clear ? "a" : "") + (piece.frames ? "f" + std::to_string(piece.frames) + "," + std::to_string(piece.every) : "") + piece.data);
     return page.pieces[mark] = std::move(piece), mark;
 }
 
@@ -75,6 +140,7 @@ std::string add_piece(SharedPage& page, SharedPiece piece) {
 // the page hasn't changed.
 void PageShare::begin(App& app) {
     due_ = false;
+    if (films_) films_->dropped = true, films_.reset();
     const Profile* me = app.profiles.active();
     if (!me) return;
     layout_.load(app.library);
@@ -88,7 +154,9 @@ void PageShare::begin(App& app) {
         page_.tiles.push_back(shared_tile(app, t));
         const Crop& crop = t.crop;
         const Motion& motion = t.media.motion;
-        from += "|" + stamp_of(file_of(app, t)) + "," + std::to_string(crop.zoom) + "," + std::to_string(crop.x) + "," + std::to_string(crop.y) + "," + std::to_string(int(motion.fit));
+        const fs::path file = file_of(app, t);
+        // Pages with animations from before they were sent have to be sent again.
+        from += "|" + stamp_of(file) + (moves(file) ? ",film" : "") + (t.is_media() && moves(file) ? std::to_string(t.media.motion.speed) + "," + std::to_string(int(t.media.motion.loop)) : "") + "," + std::to_string(crop.zoom) + "," + std::to_string(crop.x) + "," + std::to_string(crop.y) + "," + std::to_string(int(motion.fit));
         missing |= t.is_game() && t.game < 0;
     }
     page_.of = FriendsLink::mark_of(from + page_json(page_).dump());
@@ -113,7 +181,13 @@ void PageShare::update(App& app) {
     if (!known || app.open_game()) return;
     if (due_ && !app.friends.publishing()) begin(app);
     if (!gathering_) return;
-    if (next_ >= layout_.tiles().size()) return gathering_ = false, app.friends.publish(std::move(page_));
+    if (next_ >= layout_.tiles().size()) {
+        if (!films_) return pack_films(app);
+        if (!films_->done) return;
+        for (auto& [tile, film] : films_->made) page_.tiles[tile].film = add_piece(page_, std::move(film));
+        films_.reset();
+        return gathering_ = false, app.friends.publish(std::move(page_));
+    }
     SharedPiece piece;
     const PieceState got = piece_of(app, layout_.tiles()[next_], piece);
     if (got == PieceState::Waiting && app.time - since_ < kPatience) return;

@@ -21,10 +21,26 @@ std::shared_ptr<const Image> FriendPage::image(const SharedPage& page, const std
     return images_[mark] = std::make_shared<const Image>(unpack_blocks(piece->second));
 }
 
+// Frame of a tile that moves, or nullptr while its animation hasn't arrived.
+FriendPage::Playing* FriendPage::playing(App& app, const SharedPage& page, const SharedTile& t, const Rect& r) {
+    if (t.film.empty()) return nullptr;
+    auto it = films_.find(t.film);
+    if (it == films_.end()) {
+        const auto piece = page.pieces.find(t.film);
+        if (piece == page.pieces.end()) return nullptr;
+        it = films_.emplace(t.film, Playing{Film(piece->second), nullptr, {}}).first;
+    }
+    Playing& p = it->second;
+    const std::shared_ptr<const Image> now = p.film.at(app.time);
+    if (!now) return nullptr;
+    if (now != p.frame || p.small.w != r.w || p.small.h != r.h) p.frame = now, p.small = cover_fit(*now, r.w, r.h);
+    return &p;
+}
+
 Rect FriendPage::draw(App& app, Canvas& c, const Rect& r, const Friend& f) {
     const Theme& t = app.theme();
     const SharedPage* page = app.friends.page_of(f);
-    if (const std::string now = f.address + "|" + (page ? page->of : ""); now != of_) of_ = now, images_.clear(), tiles_.clear(), cover_.forget();
+    if (const std::string now = f.address + "|" + (page ? page->of : ""); now != of_) of_ = now, images_.clear(), films_.clear(), tiles_.clear(), cover_.forget();
     const Rect was = c.clip();
     c.set_clip(intersect(was, r));
     const std::string color = page ? tint_of(page->color).id == page->color ? page->color : "" : "";
@@ -107,7 +123,8 @@ void FriendPage::draw_tile(App& app, Canvas& c, const SharedPage& page, const Sh
     if (picture->empty()) return tiles_.draw(app, c, -1, t.title, r, radius, 0);
     const auto piece = page.pieces.find(t.picture);
     const bool clear = piece != page.pieces.end() && piece->second.clear;
-    tiles_.draw_received(app, c, t.picture, picture, clear, r, radius);
+    if (const Playing* p = playing(app, page, t, r)) p->film.clear() ? c.blend(p->small, r.x, r.y) : tiles_.draw_moving(app, c, p->frame, p->small, r, radius);
+    else tiles_.draw_received(app, c, t.picture, picture, clear, r, radius);
     // Smaller tiles have no room for the name, and the rest of the label only repeats the image.
     if (t.w > 2 && Detail(t.detail) == Detail::Detailed) tiles_.draw_detail(app, c, r, radius, Detail::Detailed, Tiles::kNoMark, t.title, 1, 0, 0, t.picture, picture);
 }

@@ -75,6 +75,10 @@ public:
     // Convert in the background. Off without a window, so scripts always give the same image.
     void make_apart(bool on);
 
+    // An animation that is Ready, to read its frames from another thread. Keeps the file open.
+    class Reel;
+    std::shared_ptr<const Reel> reel(const fs::path& file);
+
 private:
     struct Clip {
         MappedFile map;
@@ -93,6 +97,9 @@ private:
     void take_opened();
     void read_ahead(const ClipPtr& clip, int frame);
     void start();
+    static int frame_at(const Clip& c, double time, const Motion& motion);
+    // A frame as it fits an area of w x h, before cropping it.
+    static Image fitted(const Color* from, int cw, int ch, const Motion& motion, int w, int h, Color back);
     // Does nothing if the frame in `s` is already the right one.
     void make(Showing& s, const void* clip, int frame, const Color* from, int cw, int ch, const Motion& motion, int w, int h, Color back);
     const fs::path& tool();
@@ -109,6 +116,17 @@ private:
     std::mutex lock_;
     std::vector<std::pair<std::string, ClipPtr>> opened_;
     Worker reader_;  // last, its jobs use the members above
+};
+
+class Animations::Reel {
+public:
+    explicit Reel(std::shared_ptr<const Clip> clip) : clip_(std::move(clip)) {}
+    double seconds(const Motion& motion) const;  // Until it repeats.
+    Image frame(double time, const Motion& motion, int w, int h, Color back, const Crop& crop = {}) const;
+    Image whole(double time) const;  // As it is in the file, with its transparency.
+
+private:
+    std::shared_ptr<const Clip> clip_;
 };
 
 }  // namespace catui

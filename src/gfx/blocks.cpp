@@ -109,50 +109,128 @@ Fit fit_block(const std::array<Color, 16>& px) {
     return best;
 }
 
+using Block = std::array<Color, 16>;
+Block block_at(const Image& image, int bx, int by, bool clear) {
+    Block px;
+    for (int i = 0; i < 16; ++i) px[size_t(i)] = image.at(bx + (i & 3), by + (i >> 2)) | (clear ? 0 : 0xff000000u);
+    return px;
+}
+void put_block(std::string& out, const Block& px, bool clear) {
+    auto put = [&](uint32_t v, int bytes) {
+        for (int i = 0; i < bytes; ++i) out += char(v >> (8 * i) & 255);
+    };
+    if (clear)
+        for (int row = 0; row < 4; ++row) {
+            uint32_t alpha = 0;
+            for (int i = 0; i < 4; ++i) alpha |= ((px[size_t(row * 4 + i)] >> 24) * 15 + 127) / 255 << (4 * i);
+            put(alpha, 2);
+        }
+    const Fit fit = fit_block(px);
+    put(fit.a, 2), put(fit.b, 2), put(fit.picks, 4);
+}
+size_t block_bytes(bool clear) { return clear ? 16 : 8; }
+void open_block(Image& out, int bx, int by, const uint8_t* from, bool clear) {
+    auto take = [&](int bytes) {
+        uint32_t v = 0;
+        for (int i = 0; i < bytes; ++i) v |= uint32_t(*from++) << (8 * i);
+        return v;
+    };
+    uint32_t alpha[4] = {0xffff, 0xffff, 0xffff, 0xffff};
+    if (clear)
+        for (uint32_t& row : alpha) row = take(2);
+    const uint16_t a = uint16_t(take(2)), b = uint16_t(take(2));
+    const uint32_t picks = take(4);
+    const std::array<Color, 4> all = palette(a, b);
+    for (int i = 0; i < 16; ++i) out.at(bx + (i & 3), by + (i >> 2)) = (all[picks >> (2 * i) & 3] & 0xffffff) | (alpha[i >> 2] >> (4 * (i & 3)) & 15) * 17 << 24;
+}
+// Average squared difference, as it's seen: the color of transparent pixels doesn't matter.
+float difference(const Block& a, const Block& b) {
+    float sum = 0;
+    for (size_t i = 0; i < 16; ++i) {
+        const Rgb p = parts(a[i]), q = parts(b[i]);
+        const float pa = float(a[i] >> 24) / 255, qa = float(b[i] >> 24) / 255, d = (pa - qa) * 255;
+        for (size_t k = 0; k < 3; ++k) sum += (p[k] * pa - q[k] * qa) * (p[k] * pa - q[k] * qa);
+        sum += d * d;
+    }
+    return sum / 48;
+}
+
 }  // namespace
+
+SharedPiece pack_film(int w, int h, bool clear, int frames, int every, const std::function<Image(int)>& frame, float tolerance, size_t most) {
+    SharedPiece out{w, h, clear, {}, frames, every};
+    const int across = w / 4, blocks = across * (h / 4);
+    Image seen(w, h);  // What the other side has on screen.
+    for (int n = 0; n < frames; ++n) {
+        const Image now = frame(n);
+        if (now.w != w || now.h != h) return out.data.clear(), out;
+        const size_t bits = out.data.size();
+        out.data.append(size_t(blocks + 7) / 8, '\0');
+        for (int i = 0; i < blocks; ++i) {
+            const int bx = i % across * 4, by = i / across * 4;
+            const Block px = block_at(now, bx, by, clear);
+            if (n && difference(px, block_at(seen, bx, by, clear)) <= tolerance) continue;
+            out.data[bits + size_t(i / 8)] = char(uint8_t(out.data[bits + size_t(i / 8)]) | 1 << (i % 8));
+            const size_t at = out.data.size();
+            put_block(out.data, px, clear);
+            open_block(seen, bx, by, reinterpret_cast<const uint8_t*>(out.data.data()) + at, clear);
+        }
+        if (out.data.size() > most) return out.data.clear(), out;
+    }
+    return out;
+}
+
+Film::Film(const SharedPiece& p) {
+    constexpr int kMostFilmSide = 512;
+    if (p.w < 4 || p.h < 4 || p.w > kMostFilmSide || p.h > kMostFilmSide || p.w % 4 || p.h % 4 || p.frames < 2 || p.frames > SharedPiece::kMostFrames || p.every < 20 || p.every > 1000) return;
+    const size_t blocks = size_t(p.w / 4) * size_t(p.h / 4), bits = (blocks + 7) / 8, each = block_bytes(p.clear);
+    std::vector<size_t> starts;
+    size_t at = 0;
+    for (int n = 0; n < p.frames; ++n) {
+        starts.push_back(at);
+        if (p.data.size() - at < bits) return;
+        size_t changed = 0;
+        for (size_t i = 0; i < blocks; ++i) changed += uint8_t(p.data[at + i / 8]) >> (i % 8) & 1;
+        at += bits;
+        if (p.data.size() - at < changed * each) return;
+        at += changed * each;
+    }
+    if (at != p.data.size()) return;
+    data_ = p.data, clear_ = p.clear, w_ = p.w, h_ = p.h, every_ = p.every, starts_ = std::move(starts);
+    image_ = Image(w_, h_, clear_ ? 0 : 0xff000000u);
+}
+
+std::shared_ptr<const Image> Film::at(double time) {
+    if (empty()) return nullptr;
+    const int to = int(uint64_t(std::max(0.0, time) * 1000) / uint64_t(every_) % starts_.size());
+    if (to == now_ && shown_) return shown_;
+    // Each frame only has the changes from the previous one, so go through all of them.
+    const int across = w_ / 4, blocks = across * (h_ / 4);
+    for (int n = to > now_ ? now_ + 1 : 0; n <= to; ++n) {
+        const auto* bits = reinterpret_cast<const uint8_t*>(data_.data()) + starts_[size_t(n)];
+        const uint8_t* from = bits + (blocks + 7) / 8;
+        for (int i = 0; i < blocks; ++i)
+            if (bits[i / 8] >> (i % 8) & 1) open_block(image_, i % across * 4, i / across * 4, from, clear_), from += block_bytes(clear_);
+    }
+    now_ = to;
+    return shown_ = std::make_shared<const Image>(image_);
+}
 
 SharedPiece pack_blocks(const Image& image, bool clear) {
     SharedPiece out{image.w, image.h, clear, {}};
-    out.data.reserve(size_t(image.w) * size_t(image.h) / (clear ? 1 : 2));
-    auto put = [&](uint32_t v, int bytes) {
-        for (int i = 0; i < bytes; ++i) out.data += char(v >> (8 * i) & 255);
-    };
+    out.data.reserve(size_t(image.w) * size_t(image.h) / 16 * block_bytes(clear));
     for (int by = 0; by + 4 <= image.h; by += 4)
-        for (int bx = 0; bx + 4 <= image.w; bx += 4) {
-            std::array<Color, 16> px;
-            for (int i = 0; i < 16; ++i) px[size_t(i)] = image.at(bx + (i & 3), by + (i >> 2)) | (clear ? 0 : 0xff000000u);
-            if (clear)
-                for (int row = 0; row < 4; ++row) {
-                    uint32_t alpha = 0;
-                    for (int i = 0; i < 4; ++i) alpha |= ((px[size_t(row * 4 + i)] >> 24) * 15 + 127) / 255 << (4 * i);
-                    put(alpha, 2);
-                }
-            const Fit fit = fit_block(px);
-            put(fit.a, 2), put(fit.b, 2), put(fit.picks, 4);
-        }
+        for (int bx = 0; bx + 4 <= image.w; bx += 4) put_block(out.data, block_at(image, bx, by, clear), clear);
     return out;
 }
 
 Image unpack_blocks(const SharedPiece& p) {
     const bool sized = p.w >= 4 && p.h >= 4 && p.w <= kMostSide && p.h <= kMostSide && p.w % 4 == 0 && p.h % 4 == 0;
-    if (!sized || p.data.size() != size_t(p.w) * size_t(p.h) / (p.clear ? 1 : 2)) return {};
+    if (!sized || p.data.size() != size_t(p.w) * size_t(p.h) / 16 * block_bytes(p.clear)) return {};
     Image out(p.w, p.h);
-    size_t at = 0;
-    auto take = [&](int bytes) {
-        uint32_t v = 0;
-        for (int i = 0; i < bytes; ++i) v |= uint32_t(static_cast<unsigned char>(p.data[at++])) << (8 * i);
-        return v;
-    };
+    const auto* from = reinterpret_cast<const uint8_t*>(p.data.data());
     for (int by = 0; by < p.h; by += 4)
-        for (int bx = 0; bx < p.w; bx += 4) {
-            uint32_t alpha[4] = {0xffff, 0xffff, 0xffff, 0xffff};
-            if (p.clear)
-                for (uint32_t& row : alpha) row = take(2);
-            const uint16_t a = uint16_t(take(2)), b = uint16_t(take(2));
-            const uint32_t picks = take(4);
-            const std::array<Color, 4> all = palette(a, b);
-            for (int i = 0; i < 16; ++i) out.at(bx + (i & 3), by + (i >> 2)) = (all[picks >> (2 * i) & 3] & 0xffffff) | (alpha[i >> 2] >> (4 * (i & 3)) & 15) * 17 << 24;
-        }
+        for (int bx = 0; bx < p.w; bx += 4, from += block_bytes(p.clear)) open_block(out, bx, by, from, p.clear);
     return out;
 }
 

@@ -61,6 +61,8 @@ public:
     // Image received from a friend, already with the shape of the tile. mark identifies it. clear:
     // it has transparency.
     void draw_received(App& app, Canvas& c, const std::string& mark, const std::shared_ptr<const Image>& image, bool clear, const Rect& r, int radius);
+    // A frame of an animation received from a friend. small: the same at the size of r.
+    void draw_moving(App& app, Canvas& c, const std::shared_ptr<const Image>& frame, const Image& small, const Rect& r, int radius);
 
 private:
     template <class Make>

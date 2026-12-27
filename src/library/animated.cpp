@@ -291,21 +291,37 @@ void Animations::update() {
     start();
 }
 
+int Animations::frame_at(const Clip& c, double time, const Motion& motion) {
+    const uint32_t total = c.ends.back();
+    uint64_t ms = uint64_t(std::max(0.0, time) * 1000 * double(motion.speed));
+    if (motion.loop == Motion::PingPong) {
+        ms %= uint64_t(total) * 2;
+        if (ms >= total) ms = uint64_t(total) * 2 - 1 - ms;
+    } else ms %= total;
+    return std::min(int(std::upper_bound(c.ends.begin(), c.ends.end(), uint32_t(ms)) - c.ends.begin()), c.count - 1);
+}
+
+std::shared_ptr<const Animations::Reel> Animations::reel(const fs::path& file) {
+    const ClipPtr c = clip(file);
+    return c ? std::make_shared<const Reel>(c) : nullptr;
+}
+double Animations::Reel::seconds(const Motion& motion) const { return double(clip_->ends.back()) / 1000 / double(motion.speed) * (motion.loop == Motion::PingPong ? 2 : 1); }
+Image Animations::Reel::frame(double time, const Motion& motion, int w, int h, Color back, const Crop& crop) const {
+    const Color* from = reinterpret_cast<const Color*>(clip_->frame(frame_at(*clip_, time, motion)));
+    return cover_fit(fitted(from, clip_->w, clip_->h, motion, w, h, back), w, h, crop);
+}
+
+Image Animations::Reel::whole(double time) const {
+    const auto* from = reinterpret_cast<const Color*>(clip_->frame(frame_at(*clip_, time, Motion{})));
+    return fitted(from, clip_->w, clip_->h, Motion{}, clip_->w, clip_->h, kClear);
+}
+
 bool Animations::show(Showing& s, const fs::path& file, double time, const Motion& motion, int w, int h, Color back) {
     const ClipPtr c = w > 0 && h > 0 ? clip(file) : nullptr;
     if (!c) return false;
-    auto frame_at = [&](double at) {
-        const uint32_t total = c->ends.back();
-        uint64_t ms = uint64_t(std::max(0.0, at) * 1000 * double(motion.speed));
-        if (motion.loop == Motion::PingPong) {
-            ms %= uint64_t(total) * 2;
-            if (ms >= total) ms = uint64_t(total) * 2 - 1 - ms;
-        } else ms %= total;
-        return std::min(int(std::upper_bound(c->ends.begin(), c->ends.end(), uint32_t(ms)) - c->ends.begin()), c->count - 1);
-    };
-    const int frame = frame_at(time);
+    const int frame = frame_at(*c, time, motion);
     if (apart_) {
-        for (const double ahead : {0.0, 0.05, 0.1}) read_ahead(c, frame_at(time + ahead));
+        for (const double ahead : {0.0, 0.05, 0.1}) read_ahead(c, frame_at(*c, time + ahead, motion));
         const uint64_t read = c->read[size_t(frame)];
         if (!read || SDL_GetTicks() > read + kFresh) return s.fine && s.clip == c.get() && s.w == w && s.h == h;
     }
@@ -320,6 +336,12 @@ void Animations::show_still(Showing& s, const std::shared_ptr<const Image>& pict
 void Animations::make(Showing& s, const void* clip, int frame, const Color* from, int cw, int ch, const Motion& motion, int w, int h, Color back) {
     if (s.fine && s.frame == frame && s.w == w && s.h == h && s.motion == motion && s.back == back && s.clip == clip) return;
     s.frame = frame, s.w = w, s.h = h, s.motion = motion, s.back = back, s.clip = clip;
+    auto out = std::make_shared<Image>(fitted(from, cw, ch, motion, w, h, back));
+    s.small = cover_fit(*out, w, h);
+    s.fine = std::move(out);
+}
+
+Image Animations::fitted(const Color* from, int cw, int ch, const Motion& motion, int w, int h, Color back) {
     // Keep the aspect ratio when filling, the presenter crops it. Otherwise use the shape of the
     // area.
     int iw = cw, ih = ch;
@@ -328,7 +350,7 @@ void Animations::make(Showing& s, const void* clip, int frame, const Color* from
         else ih = std::max(1, int(int64_t(cw) * h / w));
     }
     const bool clear = back == kClear;
-    auto out = std::make_shared<Image>(iw, ih, clear ? 0 : back | 0xff000000u);
+    Image out(iw, ih, clear ? 0 : back | 0xff000000u);
     const int ox = (iw - cw) / 2, oy = (ih - ch) / 2;
     for (int y = 0; y < ih; ++y)
         for (int x = 0; x < iw; ++x) {
@@ -336,10 +358,9 @@ void Animations::make(Showing& s, const void* clip, int frame, const Color* from
             if (motion.fit == Motion::Stretch) sx = x * cw / iw, sy = y * ch / ih;
             else if (motion.fit == Motion::Fit && ((sx = x - ox) < 0 || sx >= cw || (sy = y - oy) < 0 || sy >= ch)) continue;
             const Color p = from[size_t(sy) * size_t(cw) + size_t(sx)];
-            out->at(x, y) = clear || p >> 24 == 255 ? p : over(p, back | 0xff000000u);
+            out.at(x, y) = clear || p >> 24 == 255 ? p : over(p, back | 0xff000000u);
         }
-    s.small = cover_fit(*out, w, h);
-    s.fine = std::move(out);
+    return out;
 }
 
 }  // namespace catui

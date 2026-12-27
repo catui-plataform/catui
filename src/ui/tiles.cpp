@@ -224,6 +224,11 @@ void Tiles::draw_received(App& app, Canvas& c, const std::string& mark, const st
     c.blend(kept(app, kFinish, r, radius, [&] { return finish(app.theme(), app.look, app.settings.dark, r.w, r.h, radius); }), r.x - kRim, r.y - kRim);
 }
 
+void Tiles::draw_moving(App& app, Canvas& c, const std::shared_ptr<const Image>& frame, const Image& small, const Rect& r, int radius) {
+    c.fine(frame, small, r, radius, 1, 0, 0);
+    c.blend(kept(app, kFinish, r, radius, [&] { return finish(app.theme(), app.look, app.settings.dark, r.w, r.h, radius); }), r.x - kRim, r.y - kRim);
+}
+
 const char* detail_name(Detail d) {
     return d == Detail::Detailed ? tr("detalhado", "detailed") : d == Detail::Minimal ? tr("mínimo", "minimal") : tr("desligado", "off");
 }
