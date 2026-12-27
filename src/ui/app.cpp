@@ -1202,10 +1202,13 @@ void App::presence() {
     const bool seen = settings.inside && settings.discord && settings.status != Status::Hidden;
     // Refresh it if the name or image of the game may have changed.
     const unsigned changes = library.changes() + library.art_changes() + art.chosen();
-    if (g != presence_game_ || seen != presence_on_ || changes != presence_changes_) {
+    const int together = in_party() ? party.count() : 0;
+    if (g != presence_game_ || seen != presence_on_ || changes != presence_changes_ || together != presence_party_) {
         const int64_t now = int64_t(std::time(nullptr));
         if (g != presence_game_) presence_since_ = now;
-        presence_game_ = g, presence_on_ = seen, presence_changes_ = changes;
+        // public, so never use the party code
+        if (together && !presence_party_) presence_party_id_ = party_key();
+        presence_game_ = g, presence_on_ = seen, presence_changes_ = changes, presence_party_ = together;
         if (!started_) started_ = now;
         std::optional<Activity> a;
         if (seen) {
@@ -1217,6 +1220,10 @@ void App::presence() {
                 const std::string picture = art.web_picture(now_is);
                 a = Activity{now_is.name, now_is.system ? now_is.system->name : "", picture.empty() ? "catui_logo" : picture, now_is.name,
                              picture.empty() ? "" : "catui_logo", "CATui", true, presence_since_};
+            }
+            if (together) {
+                a->party = presence_party_id_, a->party_size = together, a->party_most = Party::kMost;
+                if (a->state.empty()) a->state = tr("em uma party", "in a party");
             }
         }
         discord.show(std::move(a));

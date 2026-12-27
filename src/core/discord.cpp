@@ -92,6 +92,11 @@ void Discord::send() {
         if (a.named) activity["status_display_type"] = 2;
         if (assets.size()) activity["assets"] = assets;
         if (a.start) times["start"] = a.start, activity["timestamps"] = times;
+        if (!a.party.empty()) {
+            Json party = Json::object(), size = Json::array();
+            size.push(a.party_size), size.push(a.party_most);
+            party["id"] = a.party, party["size"] = size, activity["party"] = party;
+        }
         args["activity"] = activity;
     }
     Json command = Json::object();

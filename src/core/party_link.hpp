@@ -189,7 +189,7 @@ private:
 };
 
 Friend friend_of(const Json& card);
-std::string party_key();  // Random 16 digit ID for a netplay session.
+std::string party_key();  // random 16 digit ID
 std::string guest_name();  // Random name for players without an account, like guest1234.
 // Normalizes a typed party code. Returns an empty string if it's not valid.
 std::string party_code(std::string_view typed);

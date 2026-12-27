@@ -445,6 +445,8 @@ private:
     int64_t presence_since_ = 0;
     unsigned presence_changes_ = 0;
     bool presence_on_ = false;
+    int presence_party_ = 0;
+    std::string presence_party_id_;
     int64_t started_ = 0;
     double alert_from_ = 0, alert_until_ = 0;
     float alert_floor_ = -1;

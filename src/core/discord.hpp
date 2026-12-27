@@ -16,6 +16,8 @@ struct Activity {
     std::string small_image, small_text;
     bool named = false;  // Show "Playing <details>" instead of the application name.
     int64_t start = 0;
+    std::string party = "";
+    int party_size = 0, party_most = 0;
     bool operator==(const Activity&) const = default;
 };
 

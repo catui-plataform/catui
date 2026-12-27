@@ -1369,11 +1369,12 @@ It uses the same Discord application as the Godot version (`kApplication` in `co
 
 - **In a game**, it shows its name, console, picture and the time since it opened, with a small cat. Discord accepts pictures only by address (`ArtBook::web_picture`). It uses the one chosen under "on discord" in the game editor, whose gallery contains only iiDB and LaunchBox pictures, since they have an address (`web_art_of`). Otherwise it uses the first of those.
 - **In the menus**, it shows the cat and the time since CATui opened.
+- **In a party**, it also shows how many players are in it ("1 of 4"). Discord puts this next to the state, so in the menus the state is "in a party". The party ID it requires is random, because the party code would let anyone join.
 - The activity shows the name of the game ("Playing <game>", `status_display_type`), not CATui's. Anything Discord detects by itself among the running programs ("dkb", with a question mark) comes from Discord, not from CATui.
 
 `Discord` implements the protocol directly: JSON frames on `discord-ipc-N`, through `LocalLink` in platform (a Unix socket, including the locations used by the Flatpak and Snap versions, or a Windows pipe). It runs on the main thread without waiting, because a local connection answers immediately. The link is read once per second. When Discord is not running, CATui looks for it every 5 s, and only while there is something to show. Nothing else is tried during a frame.
 
-`App::presence` rebuilds the activity only when the open game changes, or when its name or picture does because the player chose another match. Each frame only compares numbers, and the elapsed time continues.
+`App::presence` rebuilds the activity only when the open game changes, when its name or picture does because the player chose another match, or when the size of the party changes. Each frame only compares numbers, and the elapsed time continues.
 
 Without a window (tests, `shot`), CATui never connects to Discord.
 
