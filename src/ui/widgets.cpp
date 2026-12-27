@@ -984,23 +984,6 @@ void draw_popup(App& app, Canvas& c, Canvas& layer, const Rect& r, float out, bo
     c.stretch(layer, room, size, size, (1 - k) * 3, k);
 }
 
-int draw_number(Canvas& c, int x, int y, int value, int scale, Color color) {
-    static const char* const kDigits[10][7] = {
-        {".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."}, {"..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###."},
-        {".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####"}, {"#####", "...#.", "..#..", "...#.", "....#", "#...#", ".###."},
-        {"...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#."}, {"#####", "#....", "####.", "....#", "....#", "#...#", ".###."},
-        {"..##.", ".#...", "#....", "####.", "#...#", "#...#", ".###."}, {"#####", "....#", "...#.", "..#..", ".#...", ".#...", ".#..."},
-        {".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###."}, {".###.", "#...#", "#...#", ".####", "....#", "...#.", ".##.."}};
-    const std::string text = std::to_string(std::max(0, value));
-    for (char d : text) {
-        for (int row = 0; row < 7; ++row)
-            for (int col = 0; col < 5; ++col)
-                if (kDigits[d - '0'][row][col] == '#') c.fill({x + col * scale, y + row * scale, scale, scale}, color);
-        x += 6 * scale;
-    }
-    return int(text.size()) * 6 * scale - scale;
-}
-
 void draw_veil(Canvas& c, Image& kept, const Rect& r, Color color) {
     if (kept.w != r.w || kept.h != r.h || (kept.at(0, 0) & 0xffffff) != (color & 0xffffff)) {
         kept = Image(r.w, r.h);

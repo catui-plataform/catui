@@ -98,8 +98,6 @@ void draw_focus(App& app, Canvas& c, const Rect& r, int radius, float alpha = 1)
 void draw_focus_gliding(App& app, Canvas& c, Canvas& layer, const Rect& now, const Rect& to, int radius, float alpha = 1);
 // Horizontal gradient from a solid color to transparent, cached in `kept`.
 void draw_veil(Canvas& c, Image& kept, const Rect& r, Color color);
-// Large number using a 5 x 7 font at an integer scale. Returns its width.
-int draw_number(Canvas& c, int x, int y, int value, int scale, Color color);
 void draw_loading(App& app, Canvas& c, int cx, int cy, int radius);
 // Fades from the placeholder of a tile to its image once the media of a game have been downloaded.
 // Call `keep` while waiting.

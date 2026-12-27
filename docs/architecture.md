@@ -578,10 +578,9 @@ If there are no profiles, the boot leads to the first-time setup (`ui/welcome`),
 2. Language and look, which change immediately (`LookPicker` in `ui/look_picker`, also used in the settings). It has five parts, one line each, that open one at a time: language, light or dark theme, panel colour (`tints()`, saved as `Settings::tint`), focus colour (`focus_colors()`) and corners (`corners()`, both part of the Look). A small preview of the home is shown beside them. Each list is in `ui/app`, and adding a choice takes one line there.
 3. Name. It uses `TextEntry`, with an on-screen keyboard for controllers and system input for keyboards (`Screen::typing`, `Input::typed`).
 4. Cat, with a random one suggested each time.
-5. Games found.
-6. The finished profile, with its cover and the choices made. The cover (`ui/banner`, `Profile::banner`) is the drawing or a two-colour pixel art sky with a pattern, chosen with left and right.
+5. The finished profile, with its cover and the choices made. The cover (`ui/banner`, `Profile::banner`) is the drawing or a two-colour pixel art sky with a pattern, chosen with left and right.
 
-A profile created from the start screen only goes through the language and look, name, cat and final steps. If it is cancelled, the previous language is restored. Nothing is saved until the last step.
+A profile created from the start screen goes through the same steps, without the welcome. If it is cancelled, the previous language is restored. Nothing is saved until the last step.
 
 An installation from before profiles existed becomes one profile, `root`, and its files stay where they were.
 

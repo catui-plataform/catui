@@ -1,6 +1,4 @@
-// First-time setup, guided by the mascot: language and look, account, name, avatar, Discord, games
-// and party. Signing in to an existing account skips the name and avatar. Creating another profile
-// later uses a shorter version. Nothing is saved until the last step.
+// First-time setup, guided by the mascot. Nothing is saved until the last step.
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -17,7 +15,7 @@
 namespace catui {
 namespace {
 
-enum class Step { Language, Account, Name, Cat, Discord, Games, Done };
+enum class Step { Language, Account, Name, Cat, Discord, Done };
 
 // Mascot introduction, only on the first start.
 enum class Intro { Run, Talk, Go, Over };
@@ -82,7 +80,7 @@ public:
         entrance_.update(app.look, dt);
         step_time_ += float(dt), said_time_ += float(dt);
         if (step() == Step::Language) picker_.update(dt);
-        if (const std::string now = line(app); now != said_) {
+        if (const std::string now = line(); now != said_) {
             // The language changed, so translate the current line without animating it again.
             if (app.settings.portuguese != said_portuguese_) said_ = now;
             else {
@@ -124,7 +122,6 @@ public:
                 case Step::Name: draw_name(app, on, inside); break;
                 case Step::Cat: cat_.draw(app, on, inside, name_.text); break;
                 case Step::Discord: draw_discord(app, on, inside); break;
-                case Step::Games: draw_games(app, on, inside); break;
                 case Step::Done: draw_done(app, on, inside); break;
             }
             on.reset_clip();
@@ -132,7 +129,7 @@ public:
 
         if (!narrow && first_) draw_guide(app, c, side, bottom);
         else if (!narrow) entrance_.piece(c, {0, 34, side + 16, c.h()}, turn::menu, [&](Canvas& on) { draw_guide(app, on, side, bottom); });
-        else entrance_.piece(c, {0, 0, c.w(), 40}, turn::menu, [&](Canvas& on) { on.text_center(c.w() / 2, 24, upper(line(app)), t.text); });
+        else entrance_.piece(c, {0, 0, c.w(), 40}, turn::menu, [&](Canvas& on) { on.text_center(c.w() / 2, 24, upper(line()), t.text); });
 
         draw_hints(app, c, hints(app), c.w() - 16, c.h() - 12, entrance_, turn::actions);
         if (leaving_ >= 0) c.dim(t.back, std::clamp(leaving_ / kLeaving, 0.f, 1.f));
@@ -149,7 +146,6 @@ private:
         if (!account_.took()) steps_.push_back(Step::Name);
         if (!mine) steps_.push_back(Step::Cat);
         steps_.push_back(Step::Discord);
-        if (first_) steps_.push_back(Step::Games);
         steps_.push_back(Step::Done);
     }
     void with_account(App& app) {
@@ -254,98 +250,6 @@ private:
     }
     bool discord_ = true;
 
-    // Number of games found and how many can be played, by console, with a hint about where to get
-    // the missing cores.
-    void draw_games(App& app, Canvas& c, const Rect& r) {
-        const Theme& t = app.theme();
-        const auto& ready = app.library.games();
-        const auto& waiting = app.library.waiting();
-        const int total = int(ready.size() + waiting.size());
-        const float counted = ease_out(std::min(1.f, step_time_ / 1.1f)), land = std::clamp((step_time_ - 1.1f) / 0.3f, 0.f, 1.f);
-        const int hop = int(std::sin(land * 3.1416f) * 2), sy = r.y, gap = 8;
-        constexpr int kRing = 30, kThick = 6;
-        const bool narrow = r.w < 260;
-        const int cx = narrow ? r.cx() : r.x + kRing, cy = sy + kRing - hop, stat_h = 2 * kRing + (narrow ? 28 : 0);
-        const float part = total ? float(ready.size()) / float(total) * counted : 0;
-        for (int y = -kRing; y < kRing; ++y)
-            for (int x = -kRing; x < kRing; ++x) {
-                const float d = std::hypot(float(x) + 0.5f, float(y) + 0.5f);
-                if (d > float(kRing) || d < float(kRing - kThick)) continue;
-                // 0 at the top, clockwise.
-                const float turn = std::fmod(std::atan2(float(x) + 0.5f, -(float(y) + 0.5f)) / 6.2832f + 1, 1.f);
-                c.fill({cx + x, cy + y, 1, 1}, turn < part ? app.look.accent : t.panel_light);
-            }
-        const std::string of = tr("de ", "of ") + std::to_string(int(std::lround(float(total) * counted)));
-        const int shown = int(std::lround(float(ready.size()) * counted)), nw = 6 * 2 * int(std::to_string(shown).size()) - 2;
-        draw_number(c, cx - nw / 2, cy - 11, shown, 2, ready.empty() ? t.dim : t.text);
-        c.text_center(cx, cy + 6, of, t.dim, Font::Thin);
-        const std::string ready_text = tr("prontos para jogar", "ready to play");
-        const std::string found_text = std::to_string(total) + (total == 1 ? tr(" encontrado nas suas pastas", " found in your folders")
-                                                                           : tr(" encontrados nas suas pastas", " found in your folders"));
-        if (narrow) {
-            c.text_center(r.cx(), sy + 2 * kRing + 8, ellipsis(ready_text, r.w), t.text);
-            c.text_center(r.cx(), sy + 2 * kRing + 18, std::to_string(total) + (total == 1 ? tr(" encontrado", " found") : tr(" encontrados", " found")), t.dim);
-        } else {
-            const int tx = r.x + 2 * kRing + 14, room_x = r.right() - tx;
-            const bool big = Canvas::text_width(ready_text, Font::Big) <= room_x;
-            c.text(tx, sy + kRing - (big ? 15 : 10), ellipsis(ready_text, room_x, big ? Font::Big : Font::Small), t.text, big ? Font::Big : Font::Small);
-            c.text(tx, sy + kRing + 3, ellipsis(found_text, room_x), t.dim);
-        }
-
-        struct Console { const System* system; int n; bool ready; };
-        std::vector<Console> consoles;
-        auto count = [&](const Game& g, bool can) {
-            if (!g.system) return;
-            const auto it = std::find_if(consoles.begin(), consoles.end(), [&](const Console& k) { return k.system == g.system; });
-            if (it == consoles.end()) consoles.push_back({g.system, 1, can});
-            else it->n++;
-        };
-        for (const Game& g : ready) count(g, true);
-        for (const Game& g : waiting) count(g, false);
-        std::stable_sort(consoles.begin(), consoles.end(), [](const Console& a, const Console& b) { return a.ready != b.ready ? a.ready : a.n > b.n; });
-        const bool short_words = r.w < 260;
-        const std::string where = short_words ? tr("veja na loja", "see the store") : tr("baixe em ajustes > sistema > loja", "settings > system > store");
-        const std::string wait = std::to_string(waiting.size()) + (short_words ? tr(" sem core", " without a core")
-                                                                   : waiting.size() == 1 ? tr(" jogo sem core", " game without a core") : tr(" jogos sem core", " games without a core"));
-        const bool two = 22 + Canvas::text_width(wait) + 18 + Canvas::text_width(where) + 8 > r.w;
-        const int foot = waiting.empty() ? 0 : two ? 36 : 26, top = sy + stat_h + 18, room = r.bottom() - foot - top;
-        const int columns = std::max(1, std::min(4, (r.w + gap) / (84 + gap))), card_w = (r.w - (columns - 1) * gap) / columns;
-        const int card_h = 22, lines = std::max(1, (room + gap) / (card_h + gap));
-        for (int i = 0; i < int(consoles.size()); ++i) {
-            const Console& k = consoles[size_t(i)];
-            if (i / columns >= lines) break;
-            const bool more = i == columns * lines - 1 && int(consoles.size()) > columns * lines;
-            const float in = std::clamp((step_time_ - 0.15f - 0.04f * float(i)) / 0.25f, 0.f, 1.f);
-            if (in <= 0) continue;
-            const Rect card{r.x + i % columns * (card_w + gap), top + i / columns * (card_h + gap) + int(std::lround((1 - ease_out(in)) * 6)), card_w, card_h};
-            draw_panel(app, c, card);
-            if (more) {
-                c.text_center(card.cx(), card.cy() - 2, "+" + std::to_string(int(consoles.size()) - i) + tr(" consoles", " consoles"), t.dim);
-                break;
-            }
-            const Color hue = rgb(k.system->color);
-            const std::string n = std::to_string(k.n);
-            const int nw = Canvas::text_width(n, Font::Big);
-            c.text(card.right() - 8 - nw, card.cy() - 5, n, k.ready ? app.look.accent : mix(t.dim, t.panel, 0.3f), Font::Big);
-            draw_tag(c, card.x + 8, card.cy() - 5, k.system->tag, k.ready ? hue : mix(hue, t.panel, 0.65f));
-        }
-        if (consoles.empty()) c.text(r.x, top + 4, tr("aponte as pastas dos jogos em ajustes > emulação", "point to your games folders in settings > emulation"), t.dim);
-        if (!waiting.empty()) {
-            const Rect bar{r.x, r.bottom() - (two ? 30 : 20), r.w, two ? 30 : 20};
-            draw_panel(app, c, bar);
-            if (two) {
-                const int x = narrow ? bar.x + 8 : bar.x + 22;
-                if (!narrow) c.mask(mask::store, 7, bar.x + 8, bar.y + 7, app.look.accent);
-                c.text(x, bar.y + 8, ellipsis(wait, bar.right() - 6 - x), t.text);
-                c.text(x, bar.y + 18, ellipsis(where, bar.right() - 6 - x), t.dim);
-            } else {
-                c.mask(mask::store, 7, bar.x + 8, bar.cy() - 3, app.look.accent);
-                c.text(bar.x + 22, bar.cy() - 2, wait, t.text);
-                c.text(bar.right() - 8 - Canvas::text_width(where), bar.cy() - 2, where, t.dim);
-            }
-        }
-    }
-
     void act_done(App& app, Act a) {
         if (a == Act::Back) return back(app);
         if (row_ == 1) {
@@ -387,8 +291,7 @@ private:
         const bool big = Canvas::text_width(name, Font::Big) <= r.right() - tx;
         c.text(tx, ty, big ? name : ellipsis(name, r.right() - tx), t.text, big ? Font::Big : Font::Small);
         const Tint& tint = tint_of(app.settings.tint);
-        std::string about = std::string(app.settings.portuguese ? "português" : "english") + "  //  " + (app.settings.dark ? tr("escuro", "dark") : tr("claro", "light")) + " " + tr(tint.pt, tint.en);
-        if (first_) about += "  //  " + std::to_string(app.library.games().size() + app.library.waiting().size()) + tr(" jogos", " games");
+        const std::string about = std::string(app.settings.portuguese ? "português" : "english") + "  //  " + (app.settings.dark ? tr("escuro", "dark") : tr("claro", "light")) + " " + tr(tint.pt, tint.en);
         c.text(tx, ty + (big ? 16 : 10), ellipsis(upper(about), r.right() - tx), t.dim);
 
         const Rect covers{r.x, cat.bottom() + 10, r.w, r.bottom() - button - 8 - cat.bottom() - 10};
@@ -402,7 +305,7 @@ private:
         if (row_ == 1) draw_focus(app, c, go, app.look.key());
     }
 
-    std::string line(App& app) const {
+    std::string line() const {
         if (intro_ == Intro::Talk) return tr(kIntroLines[intro_line_].pt, kIntroLines[intro_line_].en);
         if (intro_ != Intro::Over) return "";
         switch (step()) {
@@ -434,9 +337,6 @@ private:
                 return said[(cat_.changes() / 3) % 4];
             }
             case Step::Discord: return tr("conto o que você joga?", "do i say what you play?");
-            case Step::Games:
-                return app.library.games().empty() && app.library.waiting().empty() ? tr("não achei jogos ainda... tudo bem!", "no games yet... that is fine!")
-                                                   : tr("olha só o que eu achei!", "look what i found!");
             case Step::Done:
                 return row_ == 0 ? tr("e uma capa pro seu perfil!", "and a cover for your profile!") : tr("tudo pronto! vamos lá?", "all set! shall we?");
         }
@@ -483,7 +383,7 @@ private:
     }
     int pet_frame(App& app) const {
         const int half = app.guide.count() / 2, frame = int(app.time * 12) % std::max(1, half);
-        return (int(said_time_ * 38) < letters(upper(line(app))) ? half : 0) + frame;
+        return (int(said_time_ * 38) < letters(upper(line())) ? half : 0) + frame;
     }
 
     // Speech bubble with a typing effect. Its width is based on the full text, so it doesn't change
@@ -559,7 +459,7 @@ private:
         if (a != Act::Ok) return;
         if (intro_ == Intro::Run) intro_ = Intro::Talk, intro_time_ = 0, app.mixer.sfx("ok");
         else if (intro_ == Intro::Talk) {
-            if (int(said_time_ * 38) < letters(upper(line(app)))) said_time_ = 1000;
+            if (int(said_time_ * 38) < letters(upper(line()))) said_time_ = 1000;
             else if (intro_line_ + 1 < kIntroCount) intro_line_++, app.mixer.sfx("ok");
             else intro_ = Intro::Go, intro_time_ = 0;
         }
@@ -649,8 +549,8 @@ private:
             case Step::Language: return {{Act::Ok, !picker_.last() ? app.canvas.w() < 300 ? tr("próxima", "next") : tr("próxima parte", "next part") : tr("continuar", "next")}, {Act::Back, tr("voltar", "back")}};
             case Step::Cat: return cat_.hints(tr("continuar", "next"));
             case Step::Discord: return {{Act::Ok, tr("escolher", "select")}, {Act::Back, tr("voltar", "back")}};
-            default: return {{Act::Ok, tr("continuar", "next")}, {Act::Back, tr("voltar", "back")}};
         }
+        return {};
     }
 
     bool first_;
