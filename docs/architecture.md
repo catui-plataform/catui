@@ -283,6 +283,8 @@ It works with both types of input:
 - **Controller.** An on-screen keyboard, as on consoles. Space, erase, clear and done show their own buttons: Y, X, and Start, which moves to done the first time and confirms the second. The directions wrap around, and the shoulder buttons go to the ends of a row. The hints at the bottom only need to show choose and back.
 - **Keyboard.** Letters come from the system (`Screen::typing`, `Input::typed`), and Ctrl+V pastes.
 
+Erasing goes on while its button is held, and gets faster (`TextEntry::hold_erase`). It looks at the button itself (`Input::holding`), because the repeats of the system are ignored: a held key must not repeat an action.
+
 The field opens with its current text. The font has only capitals, so text is shown in capitals, but its case is kept.
 
 New fields must use `TextEntry`. The first-time setup, the search and the settings once had separate fields, and each handled keys and pasting differently.

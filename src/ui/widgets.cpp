@@ -1097,7 +1097,7 @@ enum Special { Space, Erase, Clear, Ready, kSpecials };
 bool TextEntry::on_screen(const App& app) const { return app.settings.screen_keyboard && (!quick_ || app.input.using_gamepad()); }
 
 void TextEntry::start(std::string now, int longest, bool spaces, bool quick) {
-    text = std::move(now), longest_ = longest, spaces_ = spaces, quick_ = quick, secret = seen = cased_ = handle_ = false, page_ = Upper, row_ = column_ = 0, pressed_ = typed_ = refused_ = 1;
+    text = std::move(now), longest_ = longest, spaces_ = spaces, quick_ = quick, secret = seen = cased_ = handle_ = false, page_ = Upper, row_ = column_ = 0, pressed_ = typed_ = refused_ = 1, erases_ = Act::None;
 }
 
 // Gamepad layout based on console keyboards: the focus wraps around, the shoulder buttons go to the
@@ -1107,7 +1107,7 @@ TextEntry::Went TextEntry::act(App& app, Act a) {
     if (!on_screen(app)) {
         if (a == Act::Ok || a == Act::Start || a == Act::Down) return Went::Done;
         if (a == Act::Menu || (a == Act::Back && (app.input.using_gamepad() || app.input.escape()))) return Went::Back;
-        if (a == Act::Back) erase(app);
+        if (a == Act::Back) hold_erase(app, a);
         return Went::Stay;
     }
     const int rows = kKeyRows + 1, columns = columns_of(row_);
@@ -1133,9 +1133,9 @@ TextEntry::Went TextEntry::act(App& app, Act a) {
     } else if (a == Act::Back) {
         // Backspace only erases, it never leaves the field.
         if (app.input.using_gamepad() || app.input.escape()) return Went::Back;
-        erase(app);
+        hold_erase(app, a);
     } else if (a == Act::Notices && app.input.using_gamepad()) {
-        erase(app);
+        hold_erase(app, a);
     } else if (a == Act::Start) {
         if (row_ == kKeyRows && column_ == Ready) return Went::Done;
         row_ = kKeyRows, column_ = Ready, app.mixer.sfx("nav");
@@ -1151,7 +1151,7 @@ void TextEntry::press_key(App& app) {
     else if (cased_ && column_ == (secret ? Space : Clear)) page_ = (page_ + 1) % kPages, app.mixer.sfx("page");
     else if (secret && column_ == Clear) seen = !seen, app.mixer.sfx("page");
     else if (column_ == Space) app.mixer.sfx(type(" ") ? "nav" : "back");
-    else if (column_ == Erase) erase(app);
+    else if (column_ == Erase) hold_erase(app, Act::Ok);
     else clear(app);
 }
 
@@ -1169,14 +1169,26 @@ void TextEntry::clear(App& app) {
     if (!text.empty()) gone_ = text, erased_ = 0, text.clear(), typed_ = 1, app.mixer.sfx("back");
 }
 
-void TextEntry::erase(App& app) {
+void TextEntry::erase(App& app, bool quiet) {
     if (text.empty()) return;
     const std::string was = text;
-    drop_last_letter(text), gone_ = was.substr(text.size()), erased_ = 0, typed_ = 1, app.mixer.sfx("back");
+    drop_last_letter(text), gone_ = was.substr(text.size()), erased_ = 0, typed_ = 1;
+    if (!quiet) app.mixer.sfx("back");
+}
+
+void TextEntry::hold_erase(App& app, Act by) {
+    erase(app);
+    erases_ = by, erase_in_ = 0.4f, erased_letters_ = 0;
 }
 
 void TextEntry::update(App& app, double dt) {
     pressed_ += float(dt), typed_ += float(dt), refused_ += float(dt), erased_ += float(dt);
+    if (erases_ != Act::None && (text.empty() || !app.input.holding(erases_))) erases_ = Act::None;
+    if (erases_ != Act::None) {
+        constexpr int kSlow = 12;  // Letters erased before it gets faster.
+        for (erase_in_ -= float(dt); erase_in_ <= 0; erase_in_ += erased_letters_ < kSlow ? 0.06f : 0.03f) erase(app, ++erased_letters_ % 3);
+        pressed_ = 0;
+    }
     if (app.input.typed.empty()) return;
     bool any = false;
     for (size_t i = 0; i < app.input.typed.size();) {  // Process pasted text one letter at a time.

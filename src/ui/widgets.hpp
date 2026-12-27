@@ -268,7 +268,12 @@ private:
     void press_key(App& app);
     const char* keys_of(int row) const;
     int columns_of(int row) const;
-    void erase(App& app);
+    void erase(App& app, bool quiet = false);
+    // Erases, and goes on while the button of this action is held.
+    void hold_erase(App& app, Act by);
+    Act erases_ = Act::None;
+    float erase_in_ = 0;
+    int erased_letters_ = 0;
     void clear(App& app);
     int row_ = 0, column_ = 0, longest_ = 14;
     bool spaces_ = true, quick_ = false;
