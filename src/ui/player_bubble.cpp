@@ -47,6 +47,7 @@ bool PlayerBubble::quiet(const App& app, const News& n) const {
 }
 
 void PlayerBubble::tell(App& app, News news) {
+    if (app.party_overlay.take(app, news)) return;
     if (news.from && app.player_page.is_open()) return app.mixer.sfx(news.sound);
     coming_.push_back(std::move(news));
 }
@@ -250,6 +251,22 @@ int PlayerBubble::friends_end(const App& app, int room, std::vector<std::pair<in
     return int(std::lround(end));
 }
 
+// Button to write to the party over a game (PartyOverlay), after the one of the player page. Below
+// everything if there is no room.
+void PlayerBubble::draw_talk(App& app, Canvas& c, int x, int y) {
+    const Theme& t = app.theme();
+    const Act act = app.input.using_gamepad() ? Act::View : Act::Chat;
+    const int key = key_width(app, act);
+    const std::string text = tr("falar com a party", "talk to the party");
+    if (x + 13 + key + 19 + Canvas::text_width(text) > c.w() - 8) x = left_x(c.w()) - kCat / 2, y += kCat / 2 + 13;
+    else c.fill({x + 2, y - 8, 1, 17}, t.panel_light), x += 11;
+    const Rect all{x - 3, y - 10, key + 23 + Canvas::text_width(text), 20};
+    const bool under = app.spots.button(c, all, act);
+    draw_key(app, c, act, x, y - 6);
+    c.mask(mask::chat, 7, x + key + 6, y - 3, under ? app.look.accent : mix(t.dim, t.text, 0.35f));
+    c.text(x + key + 19, y - 2, text, under ? app.look.accent : t.text);
+}
+
 void PlayerBubble::draw(App& app, Canvas& c) {
     drawn_ = true;
     if (here_ <= 0 || app.player_page.is_seen()) return;
@@ -260,7 +277,7 @@ void PlayerBubble::draw(App& app, Canvas& c) {
     const bool home = app.screen().player(), named = home || app.dock.is_seen(), button = home || app.dock.is_open();
     const int half = kCat / 2, key = key_width(app, Act::Notices), limit = home ? clock_rect(app, c.w() - left_x(c.w()) + half).x - 10 : c.w() - 8;
     const int room = limit - cx - half - key - 8;
-    const bool seated = named || (app.on("play") && app.settings.in_game == InGame::Always);
+    const bool seated = (named || (app.on("play") && app.settings.in_game == InGame::Always)) && !app.party_overlay.shows();
     const float shut = 1 - std::clamp(out_ * 2, 0.f, 1.f);
     std::vector<std::pair<int, const Seat*>> sit;
     // Draw it first, or its glass would blur the friends coming back.
@@ -301,6 +318,8 @@ void PlayerBubble::draw(App& app, Canvas& c) {
             c.text(x + 12, y - 2, count, brand::orange), x += w + 7;
         }
     }
+    const int page = x;
+    if (shut > 0.5f && app.party_overlay.offers(app)) draw_talk(app, c, x, y);
     if (close_ <= 0) draw_said(app, c, cx, y);
     if (handing()) {
         const auto to = std::find_if(sit.begin(), sit.end(), [&](const auto& one) { return one.second->who.id == now_->from->id; });
@@ -308,7 +327,7 @@ void PlayerBubble::draw(App& app, Canvas& c) {
         draw_friend(app, c, cx + int(std::lround(from + (there - from) * k)), y, to == sit.end() ? 21 : 21 + 2 * int(std::lround(k * float((kFriend - 21) / 2))), *now_->from, to != sit.end() && k > 0.8f);
     }
     draw_me(app, c, cx, y, kCat);
-    if (button) app.spots.button(c, {cx - half - 2, y - half - 2, std::max(kCat, x - cx + half) + 4, kCat + 4}, Act::Notices);
+    if (button) app.spots.button(c, {cx - half - 2, y - half - 2, std::max(kCat, page - cx + half) + 4, kCat + 4}, Act::Notices);
 }
 
 }  // namespace catui

@@ -1,5 +1,6 @@
 // Settings of the running game, opened from its quick menu on the dock. A side panel with tabs for
-// the screen, the core or emulator, frame generation, the performance stats and the panel itself.
+// the screen, the core or emulator, frame generation, the performance stats, the party
+// and the panel itself.
 // The core options come from the core (Session::options), so nothing is hardcoded here.
 #pragma once
 #include <functional>
@@ -29,7 +30,7 @@ public:
     void draw(App& app, Canvas& c);
 
 private:
-    enum Tab { kScreen, kRunner, kLossless, kStats, kPanel, kTabs };
+    enum Tab { kScreen, kRunner, kLossless, kStats, kParty, kPanel, kTabs };
     struct Row {
         // Note: text only, uses as many lines as needed.
         enum Kind { Choice, Switch, Slider, Header, Note } kind;
@@ -45,6 +46,7 @@ private:
     void runner_rows(App& app, Screen* game, const Game* g, std::vector<Row>& out) const;
     void lossless_rows(App& app, const Game& g, std::vector<Row>& out) const;
     void stats_rows(App& app, std::vector<Row>& out) const;
+    void party_rows(App& app, std::vector<Row>& out) const;
     void panel_rows(App& app, std::vector<Row>& out) const;
     // nullptr if the game uses a core or is a PC game.
     const Emulator* own_emulator(App& app) const;

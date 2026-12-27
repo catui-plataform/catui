@@ -328,6 +328,13 @@ void Settings::load() {
     for (int i = 0; i < Stats::kPlaces; ++i)
         if (over["place"].str_or("") == stats_place(i).id) stats.place = i;
     for (size_t i = 0; i < stats.shown.size(); ++i) stats.shown[i] = over["shown"][name_of(Stat(i)).id].as_bool(stats.shown[i]);
+    const Json& together = me["party_overlay"];
+    party_look = {};
+    party_look.on = together["on"].as_bool(party_look.on);
+    party_look.signal = together["signal"].as_bool(party_look.signal), party_look.balloons = together["balloons"].as_bool(party_look.balloons);
+    party_look.key = int(together["key"].as_number(party_look.key));
+    for (int i = 0; i < Stats::kPlaces; ++i)
+        if (stats_place(i).x && together["place"].str_or("") == stats_place(i).id) party_look.place = i;
     auto folders = [&](const char* key, std::vector<fs::path>& out) {
         out.clear();
         if (j[key].is_array())
@@ -564,6 +571,10 @@ void Settings::save() const {
     over["shown"] = Json::object();
     for (size_t i = 0; i < stats.shown.size(); ++i) over["shown"][name_of(Stat(i)).id] = bool(stats.shown[i]);
     me["stats"] = over;
+    Json together = Json::object();
+    together["on"] = party_look.on, together["signal"] = party_look.signal, together["balloons"] = party_look.balloons;
+    together["key"] = party_look.key, together["place"] = stats_place(party_look.place).id;
+    me["party_overlay"] = together;
     if (Json mine = look_json(look, defaults); mine.size()) me["look"] = mine;
     if (apart && inside) {
         write_later(profile_config_dir() / "config.json", me.dump(2) + "\n");
@@ -736,6 +747,9 @@ bool App::fake_party(std::string_view what) {
         Friend& f = *party.find(in[at].id);
         f.playing = library.games().empty() ? "Super Catui World" : library.games()[(at * 5 + 2) % library.games().size()].name;
         player_bubble.tell(*this, {f, tr("abriu ", "opened ") + f.playing, "friend"});
+    } else if (what == "ping") {
+        if (in.empty()) return alert(tr("não tem ninguém na party", "nobody is in the party")), true;
+        pretend.change_pings(in);
     } else if (what == "tags") {
         std::vector<std::string>& mine = account.tags;
         if (mine.empty()) mine = {"dev"};
@@ -945,7 +959,7 @@ void App::heard(const Friend& from, const std::string& text, bool mine, const st
     party.hear({from, text, with, mine, false, visible ? clock_text() : "19:16"});
     if (mine) return;
     const Said& s = party.chat().back();
-    player_bubble.tell(*this, {from, !s.song.empty() && s.words.empty() ? tr("mandou uma música", "sent a song") : s.words, "friend", 0, 0, true});
+    player_bubble.tell(*this, {from, !s.song.empty() && s.words.empty() ? tr("mandou uma música", "sent a song") : s.words, "friend", 0, 0, true, !with.empty()});
 }
 
 // Applies the current members. coming: we just joined, so don't announce those already there.
@@ -1071,6 +1085,11 @@ std::optional<int> App::way_to(const std::string& id) const {
     return it == ways_.end() || it->second < 0 ? std::nullopt : std::optional<int>(it->second);
 }
 
+std::optional<int> App::ping_of(const Friend& f) const {
+    if (const auto ms = pretend.ping(f.id)) return ms;
+    return net ? net->ping(f.id == net->host() ? net->player() : f.seat) : std::nullopt;
+}
+
 void App::hear_net() {
     for (const std::string& line : party_link.take_raw()) {
         const size_t bar = line.find('|');
@@ -1125,9 +1144,12 @@ void App::tick(double dt) {
     else if (input.clicked & 4 && !screen_->own_program()) Spots::press(*this, Act::Menu);
     for (Act a; !next_ && (a = input.next()) != Act::None;) {
         if (a >= Act::Up && a <= Act::Right && !input.from_mouse()) spots.follow_buttons();
+        if (a == Act::View && input.using_gamepad() && party_overlay.offers(*this)) a = Act::Chat;
         if (a == Act::View && !player_page.is_open() && (dock.is_open() || !screen_->views())) continue;
         if (a == Act::Debug) debug_.toggle(*this);
         else if (player_page.is_open()) player_page.act(*this, a);
+        else if (party_overlay.typing()) party_overlay.act(*this, a);
+        else if (a == Act::Chat) party_overlay.write(*this);
         else if (a == Act::Notices && opens_player()) player_page.open(*this);
         else if (dock.is_open()) dock.act(*this, a);
         else if (a == Act::PrevArea || a == Act::NextArea) {
@@ -1204,7 +1226,7 @@ void App::tick(double dt) {
         library.fetch_media(), animations.update();
         if constexpr (launcher::kBuilt) app_art.update(settings.iidb_key);
     }
-    notices.update(*this, dt), player_bubble.update(*this, dt), player_page.update(*this, dt);
+    notices.update(*this, dt), player_bubble.update(*this, dt), player_page.update(*this, dt), party_overlay.update(*this, dt);
     if (visible) presence();
     debug_.update(*this);
     input.mouse.wheel = 0, input.clicked = 0;

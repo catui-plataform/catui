@@ -117,6 +117,7 @@ static const char* printed(PadKind kind, int button) {
 }
 
 std::string Input::prompt(Act a) const {
+    if (a == Act::Chat) return chat_key < 0 ? "" : key_prompt(chat_key);
     for (const Binding& b : bindings()) {
         if (b.act != a) continue;
         if (gamepad_last_ && !b.buttons.empty()) return pad_prompt(face(b.buttons[0], nintendo));
@@ -202,7 +203,7 @@ void Input::event(const SDL_Event& e) {
             if (typing && ((e.key.scancode >= SDL_SCANCODE_A && e.key.scancode <= SDL_SCANCODE_0) || e.key.scancode == SDL_SCANCODE_SPACE ||
                            (e.key.scancode >= SDL_SCANCODE_MINUS && e.key.scancode <= SDL_SCANCODE_SLASH)))
                 break;
-            Act a = copies && e.key.scancode == SDL_SCANCODE_C ? Act::Copy : copies && e.key.scancode == SDL_SCANCODE_V ? Act::Paste : key_act(e.key.scancode);
+            Act a = e.key.scancode == chat_key ? Act::Chat : copies && e.key.scancode == SDL_SCANCODE_C ? Act::Copy : copies && e.key.scancode == SDL_SCANCODE_V ? Act::Paste : key_act(e.key.scancode);
             if (a == Act::None) break;
             gamepad_last_ = false, keyboard_used_ = true;
             if (is_direction(a)) direction(a, e.key.down);
@@ -212,6 +213,10 @@ void Input::event(const SDL_Event& e) {
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
         case SDL_EVENT_GAMEPAD_BUTTON_UP: {
             Act a = button_act(uint8_t(face(e.gbutton.button, nintendo)));
+            if (pads_play && a != Act::Menu) {
+                if (is_direction(a) && !e.gbutton.down) direction(a, false);
+                break;
+            }
             gamepad_last_ = true, pad_kind_ = kind_of(e.gbutton.which), pointer = false, mouse_act_ = Act::None;
             if (e.gbutton.down) press = Press{false, e.gbutton.button};
             if (is_direction(a)) direction(a, e.gbutton.down);
@@ -222,23 +227,24 @@ void Input::event(const SDL_Event& e) {
             if (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) {
                 const int t = e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
                 const bool down = e.gaxis.value > (trigger_[size_t(t)] ? 8000 : 16000);
-                if (down && !trigger_[size_t(t)]) {
+                if (down && !trigger_[size_t(t)] && !pads_play) {
                     press = Press{false, t ? kRightTrigger : kLeftTrigger};
                     if (const Act a = button_act(uint8_t(t ? kRightTrigger : kLeftTrigger)); a != Act::None) push(a);
                 }
                 trigger_[size_t(t)] = down;
-                if (down) gamepad_last_ = true, pad_kind_ = kind_of(e.gaxis.which), pointer = false;
+                if (down && !pads_play) gamepad_last_ = true, pad_kind_ = kind_of(e.gaxis.which), pointer = false;
                 break;
             }
-            if (std::abs(e.gaxis.value) > 12000) gamepad_last_ = true, pad_kind_ = kind_of(e.gaxis.which), pointer = false;
+            if (std::abs(e.gaxis.value) > 12000 && !pads_play) gamepad_last_ = true, pad_kind_ = kind_of(e.gaxis.which), pointer = false;
             int axis = e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX ? 0 : e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY ? 1 : -1;
             if (axis < 0) break;
             int now = stick_[axis] ? (std::abs(e.gaxis.value) > 12000 ? stick_[axis] : 0) : (std::abs(e.gaxis.value) > 18000 ? (e.gaxis.value > 0 ? 1 : -1) : 0);
             if (now == stick_[axis]) break;
             auto act = [&](int side) { return axis ? (side > 0 ? Act::Down : Act::Up) : (side > 0 ? Act::Right : Act::Left); };
             if (stick_[axis]) direction(act(stick_[axis]), false);
-            if (now) direction(act(now), true);
             stick_[axis] = now;
+            if (pads_play) break;
+            if (now) direction(act(now), true);
             gamepad_last_ = true, pad_kind_ = kind_of(e.gaxis.which), pointer = false, mouse_act_ = Act::None;
             break;
         }
@@ -253,6 +259,8 @@ void Input::click(Act a) { by_mouse(), push(a), mouse_act_ = a; }
 
 void Input::update(double dt) {
     for (float& s : since_) s += float(dt);
+    if (typing) muted_ = true;
+    else if (keys.none()) muted_ = false;
     if (held_ == Act::None) return;
     repeat_in_ -= dt;
     if (repeat_in_ <= 0) {
@@ -345,7 +353,7 @@ Players Input::players(const Mapping& m) const {
         SDL_Gamepad* p = by[i];
         PadState& s = out[i];
         if (!p) {
-            const bool* down = SDL_GetKeyboardState(nullptr);
+            const bool* down = muted() ? nullptr : SDL_GetKeyboardState(nullptr);
             if (down)
                 for (int b = 0; b < int(Pad::Count); ++b)
                     if (const int key = m.key[size_t(b)]; key >= 0 && key < SDL_SCANCODE_COUNT && down[key]) s.set(Pad(b), true);
@@ -402,7 +410,7 @@ void Input::hold_pretend(const std::vector<int>& buttons) {
 
 Act act_from_name(const std::string& n) {
     static const std::pair<const char*, Act> names[] = {{"up", Act::Up}, {"down", Act::Down}, {"left", Act::Left}, {"right", Act::Right},
-        {"ok", Act::Ok}, {"back", Act::Back}, {"menu", Act::Menu}, {"edit", Act::Edit}, {"debug", Act::Debug}, {"prev", Act::PrevPage}, {"next", Act::NextPage}, {"view", Act::View}, {"mail", Act::Notices}, {"lt", Act::PrevArea}, {"rt", Act::NextArea}, {"start", Act::Start}, {"copy", Act::Copy}, {"paste", Act::Paste}};
+        {"ok", Act::Ok}, {"back", Act::Back}, {"menu", Act::Menu}, {"edit", Act::Edit}, {"debug", Act::Debug}, {"prev", Act::PrevPage}, {"next", Act::NextPage}, {"view", Act::View}, {"mail", Act::Notices}, {"lt", Act::PrevArea}, {"rt", Act::NextArea}, {"start", Act::Start}, {"chat", Act::Chat}, {"copy", Act::Copy}, {"paste", Act::Paste}};
     for (auto& [name, act] : names)
         if (n == name) return act;
     return Act::None;

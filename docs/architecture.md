@@ -38,6 +38,7 @@ Some sections mention the original version of CATui, which was made in Godot. It
 - [Player page](#player-page)
 - [Party](#party)
 - [Shared games](#shared-games)
+- [Party over a game](#party-over-a-game)
 - [Accounts](#accounts)
 - [Connection and server](#connection-and-server)
 
@@ -867,6 +868,15 @@ Two alternatives were considered:
 - If the host chooses another game while they play, it changes for everyone. The open one is closed (`App::close_games`), including a game of the host's own when the party game starts. A guest who is playing a game of their own is only notified and can join when they want; that game is not closed.
 - Only cores with complete states are supported (`can_save_state`).
 
+### Ping
+
+`App::ping_of` is the only source of the ping of a member, for the party over the game and for the seats of the player page. It is always the round trip between that member and the host. The row of the host shows the player's own.
+
+- A direct connection measures it (`core/direct`).
+- Through the server, where every message counts, the host estimates it from the age of the last frame a guest confirmed (`Netplay::heard_pads`), without sending anything more.
+- Guests are not connected to each other, so the host adds everyone's ping to the checksum it already sends (`mark`). Versions that don't know it ignore it.
+- After 1.5 seconds without anything, a member counts as lost (`kLost`).
+
 ### Direct connections
 
 Input goes directly between the computers (`core/direct`: UDP, in `catui_party`), which find each other through the server. A round trip to the server takes 97 ms from Brazil, which is too much for this, so the server is used only when no direct connection opens.
@@ -874,6 +884,18 @@ Input goes directly between the computers (`core/direct`: UDP, in `catui_party`)
 A direct connection over the internet reveals each player's IP address to the other. It is therefore used only between friends, and only if the player has not turned it off (`Settings::refuses`, `App::say_net`). With anyone else, only local network addresses are shared, tried and accepted (`Direct::at_home`): the connection is direct on the same network, and goes through the server otherwise. Every message counts there, so guests who need the same frames receive them in a single message. No connection is opened before a game starts.
 
 `CATUI_DIRECT` changes this for tests: `off` uses only the server, and `here` skips the external request for the public address.
+
+## Party over a game
+
+While a game is open, the party members are stacked at a side of the screen (`ui/party_overlay`, drawn by `Play` above the stats): a photo in the colour of the player, and during a shared game a small balloon beside it with the signal. That balloon grows with what they say, or with the name and the ping while the mouse is over it, and the signal stays in its place. On the photo, the signal hid part of it. Names and pings were always visible at first, on a panel for each member, and it was too much over a game. What they say comes out of their photo in a balloon. `PartyLook` has the options, in the party tab of the game panel (`"party_overlay"` in `config.json`). While that panel is open the stack stays visible, to show the changes.
+
+- **One place for each thing.** An event of a member goes to their balloon or to the player bubble, never to both (`PartyOverlay::take`, asked by `PlayerBubble::tell`). Private messages always go to the bubble. While the stack is visible, the bubble doesn't show the friends. With the dock open, it is the opposite.
+- **Typing.** A key (`Act::Chat`) opens a field in the player's own balloon, and Enter sends it to the party chat. The game goes on: the gamepads keep playing (`Input::pads_play`), and the keyboard only returns to the game once its keys are released (`Input::muted`), or Enter would also be Start.
+- **The key is shown** below the photos, until the player's own photo takes its place. With a gamepad it's the button of the dock.
+- **From the dock**, where the game doesn't need the controller, View opens a sheet with the on-screen keyboard in place of the bar (`draw_sheet`). Its button is beside the members at the top (`PlayerBubble::draw_talk`). In the corner opposite to them, it looked unrelated. Sending closes the dock, and Back returns to the bar. The stack moves up, so that answers can be read. On a keyboard, the same key as in the game closes the dock and opens the field in the balloon, or the sheet where the balloon can't be used.
+- **The key never belongs to the game.** `chat_keys` leaves out those in the mapping of the core. An external program reads the whole keyboard, so it only gets function keys, and the chosen one is hidden from it.
+- **PC games on Windows** have the focus in their own window (`Session::goes_alone`), so there is no key there. The stack only appears while someone talks, and writing is possible from the dock.
+- Long messages scroll inside the balloon at reading speed. All of them are in the chat.
 
 ## Accounts
 

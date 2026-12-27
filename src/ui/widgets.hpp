@@ -284,6 +284,9 @@ private:
     int page_ = Upper;  // Page of the on-screen keyboard.
     bool cased_ = false, handle_ = false;
 };
+// Draws the lines of a message being typed, with its cursor. pitch: distance between lines. back:
+// color behind the text.
+void draw_written(App& app, Canvas& c, int x, int y, int pitch, const std::vector<std::string>& lines, const TextEntry& entry, Color ink, Color back);
 // Draws a password field. entry is the active input, or nullptr. Returns the cursor position.
 int draw_password(App& app, Canvas& c, int x, int y, int room, const std::string& text, bool seen, const TextEntry* entry, Color ink, Color back);
 

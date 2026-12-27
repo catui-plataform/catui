@@ -382,13 +382,15 @@ Rect StatsPanel::draw_at(App& app, Canvas& c, const Reading& now, const Of& of, 
     return {x, y, w_, h_};
 }
 
-void StatsPanel::draw(App& app, Canvas& c, const Reading& now, const Of& of) {
+Rect StatsPanel::draw(App& app, Canvas& c, const Reading& now, const Of& of) {
     ready(app, now, of, c.w() - 2 * kEdge);
     const StatsPlace& place = stats_place(app.settings.stats.place);
     auto at = [](int side, int room, int length) { return side < 0 ? kEdge : side > 0 ? room - kEdge - length : (room - length) / 2; };
     // Move down while the player bubble is visible in that corner.
     const int down = place.y < 0 && (place.x < 0 || app.settings.stats.bar || at(place.x, c.w(), w_) < 60) ? app.player_bubble.under() : 0;
-    put(app, c, at(place.x, c.w(), w_), at(place.y, c.h(), h_) + down);
+    const Rect r{at(place.x, c.w(), w_), at(place.y, c.h(), h_) + down, w_, h_};
+    put(app, c, r.x, r.y);
+    return r;
 }
 
 }  // namespace catui

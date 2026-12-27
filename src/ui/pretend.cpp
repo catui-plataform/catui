@@ -160,6 +160,19 @@ void Pretend::play(App& app, int n, const std::string& game) {
     f.here = true, f.playing = game, show(app);
 }
 
+std::optional<int> Pretend::ping(const std::string& id) const {
+    const auto it = pings_.find(id);
+    return it == pings_.end() ? std::nullopt : std::optional<int>(it->second);
+}
+
+void Pretend::change_pings(const std::vector<Friend>& of) {
+    static constexpr int kPings[] = {24, 78, 190, Netplay::kLost};
+    constexpr int kinds = int(std::size(kPings));
+    if (pinged_ == kinds) return pinged_ = 0, pings_.clear();
+    for (size_t i = 0; i < of.size(); ++i) pings_[of[i].id] = kPings[(size_t(pinged_) + i) % size_t(kinds)];
+    ++pinged_;
+}
+
 void Pretend::heard(App& app) {
     if (!party_ || app.party.friends().empty()) return;
     const std::string who = app.party.friends()[size_t(turn_) % app.party.friends().size()].id;

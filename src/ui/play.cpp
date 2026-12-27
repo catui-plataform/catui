@@ -153,6 +153,7 @@ public:
     void rest() override { session_->flush(); }
     const GameOptions* game_options() const override { return session_->options(); }
     bool own_program() const override { return session_->fills(); }
+    bool goes_alone() const override { return session_->goes_alone(); }
     void set_game_option(App& app, const std::string& key, const std::string& value) override {
         const GameOptions* all = session_->options();
         if (!all) return;
@@ -352,7 +353,9 @@ public:
             const Rect box{c.w() / 2 - Canvas::text_width(wait) / 2 - 18, 14, Canvas::text_width(wait) + 36, 19};
             draw_panel(app, c, box, true), draw_loading(app, c, box.x + 11, box.cy(), 4), c.text(box.x + 23, box.cy() - 2, wait, app.theme().text);
         }
-        if (!waiting_ && shown_ >= kOut && app.settings.stats.on) stats_.draw(app, c, app.reading(processes_), {frame_.width, frame_.height, app.visible ? work_ : 1.5f, shown_, app.frame_gen});
+        Rect stats;
+        if (!waiting_ && shown_ >= kOut && app.settings.stats.on) stats = stats_.draw(app, c, app.reading(processes_), {frame_.width, frame_.height, app.visible ? work_ : 1.5f, shown_, app.frame_gen});
+        if (!waiting_ && shown_ >= kOut) app.party_overlay.draw(app, c, stats);
     }
     const Frame* game() const override { return waiting_ ? nullptr : &frame_; }
     Rect game_place() const override { return shown_at_; }
@@ -391,7 +394,8 @@ private:
     }
     Desktop desktop(App& app) const {
         Desktop d;
-        d.keys = app.input.keys;
+        if (!app.input.muted()) d.keys = app.input.keys;
+        if (app.input.chat_key >= 0) d.keys[size_t(app.input.chat_key)] = false;
         for (const Binding& b : bindings())
             if (b.act == Act::Menu)
                 for (int k : b.keys) d.keys[size_t(k)] = false;

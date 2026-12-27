@@ -120,6 +120,7 @@ std::vector<Debug::Tab> Debug::tabs(App& app) {
                      fake(tr("lotar a party", "fill the party"), "fill", kGreen), fake(tr("esvaziar", "empty it"), "clear", rgb(0xf0506e)),
                      fake(tr("amigo convida", "a friend invites"), "invite", kFriends), fake(tr("amigo fala", "a friend talks"), "say", kFriends),
                      fake(tr("amigo abre jogo", "a friend plays"), "play", kFriends), fake(tr("amigos ocupados", "friends busy"), "busy", kFriends),
+                     fake(tr("mudar o ping", "change the ping"), "ping", kFriends),
                      {std::string(tr("eu: ", "me: ")) + status_name(app.settings.status), [a] {
                          a->settings.status = Status((int(a->settings.status) + 1) % int(Status::Count));
                          a->settings.save();

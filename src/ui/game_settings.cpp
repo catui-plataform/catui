@@ -19,6 +19,8 @@ const char* const kForward[] = {".............", ".............", "##.....##....
                                 "######.######", "#####..#####.", "####...####..", "##.....##....", ".............", "............."};
 const char* const kGauge[] = {".............", "....#####....", "..##.....##..", ".#.........#.", ".#......##.#.", "#......##...#", "#.....##....#",
                               "#.....##....#", "#...........#", ".#.........#.", ".#.........#.", "..#########..", "............."};
+const char* const kPeople[] = {".............", "...###.......", "..#####..##..", "..#####.####.", "..#####.####.", "...###...##..", ".............",
+                               "..#####.####.", ".#######.####", "#########.###", "#########.###", "#########.###", "............."};
 const char* const kGear[] = {".....###.....", "..#.#####.#..", ".###########.", "..#########..", ".####...####.", "####.....####", "####.....####",
                              "####.....####", ".####...####.", "..#########..", ".###########.", "..#.#####.#..", ".....###....."};
 struct TabLook {
@@ -28,7 +30,7 @@ struct TabLook {
 };
 const TabLook kTabLooks[] = {
     {"tela", "screen", kMonitor, rgb(0x3b82f6)},    {"opções", "options", kPad, rgb(0x8b5cf6)}, {"lossless", "lossless", kForward, rgb(0xf59e0b)},
-    {"medidor", "stats", kGauge, rgb(0x22a55a)}, {"painel", "panel", kGear, rgb(0x14a89a)},
+    {"medidor", "stats", kGauge, rgb(0x22a55a)}, {"party", "party", kPeople, rgb(0xec5f9b)}, {"painel", "panel", kGear, rgb(0x14a89a)},
 };
 constexpr int kWidth = 212;
 constexpr float kTall = 0.86f;  // Maximum height, relative to the screen.
@@ -306,6 +308,36 @@ void GameSettings::stats_rows(App& app, std::vector<Row>& out) const {
     for (Row* r : {&place, &shape, &level, &back}) out.push_back(std::move(*r));
 }
 
+void GameSettings::party_rows(App& app, std::vector<Row>& out) const {
+    const PartyLook& look = app.settings.party_look;
+    auto change = [](auto set) {
+        return [set](App& app, int way) { set(app.settings.party_look, way ? way : 1), app.settings.save(); };
+    };
+    Row on{Row::Switch, tr("mostrar", "show"), "", app.in_party() ? tr("quem está na party, sobre o jogo", "who is in the party, over the game") : tr("quem está na party, sobre o jogo. você não está em uma agora", "who is in the party, over the game. you are not in one now")};
+    on.on = look.on, on.change = change([](PartyLook& l, int) { l.on = !l.on; });
+    out.push_back(std::move(on));
+    if (!look.on) return;
+    out.push_back({Row::Header, tr("aparência", "looks")});
+    Row place{Row::Choice, tr("posição", "position"), stats_place_name(look.place), tr("o lado da tela", "the side of the screen")};
+    place.change = change([](PartyLook& l, int way) { l.place = next_side(l.place, way); });
+    Row signal{Row::Switch, tr("conexão", "connection"), "", tr("o sinal de cada um no jogo da party. com o mouse na foto, o ping", "the signal of each one in the game of the party. with the mouse on the photo, the ping")};
+    signal.on = look.signal, signal.change = change([](PartyLook& l, int) { l.signal = !l.signal; });
+    for (Row* r : {&place, &signal}) out.push_back(std::move(*r));
+    out.push_back({Row::Header, tr("conversa", "chat")});
+    Row balloons{Row::Switch, tr("balões", "balloons"), "", tr("o que falam na party sai da foto de quem falou", "what is said in the party comes out of the photo of who said it")};
+    balloons.on = look.balloons, balloons.change = change([](PartyLook& l, int) { l.balloons = !l.balloons; });
+    out.push_back(std::move(balloons));
+    const std::vector<int> keys = chat_keys(app);
+    if (keys.empty()) return out.push_back({Row::Note, tr("neste jogo o teclado é todo dele: pra falar, abra a dock", "this game takes the whole keyboard: to talk, open the dock")});
+    const int now = chat_key(app);
+    Row key{Row::Choice, tr("tecla pra falar", "key to talk"), Input::key_prompt(now).substr(4), tr("escreve pra party sem sair do jogo. só as teclas que o jogo não usa", "writes to the party without leaving the game. only the keys the game does not use")};
+    key.change = change([keys, now](PartyLook& l, int way) {
+        const int n = int(keys.size()), at = int(std::find(keys.begin(), keys.end(), now) - keys.begin());
+        l.key = keys[size_t((at + way + n) % n)];
+    });
+    out.push_back(std::move(key));
+}
+
 void GameSettings::panel_rows(App& app, std::vector<Row>& out) const {
 auto& p = app.settings.game_panel;
 Row side{Row::Choice, tr("lado", "side"),
@@ -338,6 +370,7 @@ std::vector<GameSettings::Row> GameSettings::rows(App& app) const {
         case kRunner: runner_rows(app, game, g, out); break;
         case kLossless: lossless_rows(app, *g, out); break;
         case kStats: stats_rows(app, out); break;
+        case kParty: party_rows(app, out); break;
         default: panel_rows(app, out); break;
     }
     return out;
@@ -359,6 +392,7 @@ void GameSettings::defaults(App& app) {
     }
     if (tab_ == kLossless) app.settings.set_lossless(*g, {});
     if (tab_ == kStats) app.settings.stats = Stats{app.settings.stats.on}, app.settings.save();
+    if (tab_ == kParty) app.settings.party_look = {}, app.settings.save();
     if (tab_ == kPanel) app.settings.game_panel = {}, app.settings.save();
     since_ = 0, way_ = 0;
     move(app, 0, 0);

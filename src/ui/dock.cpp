@@ -159,7 +159,7 @@ void Dock::update(App& app, double dt) {
         v = app.look.still ? (there ? 1.f : 0.f) : std::clamp(v + float(dt) / (there ? in : -out), 0.f, 1.f);
     };
     toward(veil_, open_ && (!panel_.is_open() || panel_.blurs(app)), 0.25f, 0.22f);
-    toward(bar_, open_ && !panel_.is_open(), 0.3f, 0.22f);
+    toward(bar_, open_ && !panel_.is_open() && !app.party_overlay.sheet(), 0.3f, 0.22f);
     toward(punch_, false, 1, 0.2f);
     shown_ += float(dt), quick_t_ += float(dt), slot_x_ = follow(slot_x_, float(pick_), dt, 20);
     for (int i = 0; i < count(); ++i) out_[size_t(i)] += (float(i == at_) - out_[size_t(i)]) * (1 - std::exp(-18 * float(dt)));
@@ -209,13 +209,14 @@ void Dock::draw(App& app, Canvas& c) {
     });
     app.screen().draw_over(app, c);
     panel_.draw(app, c);
+    app.party_overlay.draw_sheet(app, c);
     if (bar_ <= 0) return;
     const int size = int(app.look.dock_size), w = count() * (size + kGap) - kGap + 2 * kAround, h = size + 2 * kAround;
     const float away = 1 - bar_, dive = away * away * (2.9f * away - 1.9f);
     const Rect bar{(c.w() - w) / 2, c.h() - h - 16 + int(std::lround(dive * (float(h) + 16 + app.look.dock_lift + app.look.dock_size))), w, h};
     draw_panel(app, c, bar, true, app.look.dock());
     top_ = bar.bottom() - kAround - int(app.look.dock_lift + app.look.dock_size * app.look.dock_zoom) + 8;
-    const bool answers = open_ && !panel_.is_open();
+    const bool answers = open_ && !panel_.is_open() && !app.party_overlay.sheet();
     if (answers) app.spots.over(c, bar), app.spots.wheel(c, c.bounds(), Act::Left, Act::Right);
     const size_t spots = app.spots.count();
     for (int i = 0; i < count(); ++i)

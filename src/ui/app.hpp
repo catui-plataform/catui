@@ -33,6 +33,7 @@
 #include "ui/dock.hpp"
 #include "ui/notices.hpp"
 #include "ui/page_share.hpp"
+#include "ui/party_overlay.hpp"
 #include "ui/player_bubble.hpp"
 #include "ui/player_page.hpp"
 #include "ui/pretend.hpp"
@@ -218,6 +219,7 @@ struct Settings {
         float opacity = 1;
     } game_panel;
     Stats stats;
+    PartyLook party_look;
     std::vector<fs::path> game_folders;  // Games folders shared by all cores.
     std::vector<Core> cores;
     std::vector<fs::path> pc_games;
@@ -282,6 +284,7 @@ public:
     virtual void game_menu(App&, std::vector<Menu::Item>&) {}
     virtual const GameOptions* game_options() const { return nullptr; }
     virtual bool own_program() const { return false; }
+    virtual bool goes_alone() const { return false; }
     virtual void set_game_option(App&, const std::string&, const std::string&) {}
 };
 
@@ -383,10 +386,15 @@ public:
     const Netplay::Start* party_run() const { return running_ ? &*running_ : nullptr; }
     // Round trip time in ms. Empty if connected through the server.
     std::optional<int> way_to(const std::string& id) const;
+    // Ping between a party member and the host of the shared game (Netplay::ping). For the host, it's
+    // ours. Empty without a shared game.
+    std::optional<int> ping_of(const Friend& f) const;
+    bool typing() const { return screen_->typing() || player_page.typing() || party_overlay.typing(); }
     void chose(const Friend& who, const PartySetup& setup);
     void heard(const Friend& from, const std::string& text, bool mine, const std::string& with = "");
     PlayerBubble player_bubble;
     PlayerPage player_page;
+    PartyOverlay party_overlay;
     // Simulates a party event for the debug panel and the `party` command. Returns false if it's
     // unknown.
     bool fake_party(std::string_view what);

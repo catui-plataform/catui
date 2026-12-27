@@ -108,12 +108,13 @@ static int run(First first, std::vector<std::string> script = {}, const std::str
                             if (const Game* game = find_game(app.library, word.substr(5))) app.show(make_loading(app, *game));
                             else log("no game like %s", word.substr(5).c_str());
                         } else if (word.rfind("enter:", 0) == 0) app.enter_party(party_code(word.substr(6)));
+                        else if (word.rfind("party:", 0) == 0) app.fake_party(word.substr(6));
                         else script_at = app.time + std::atof(word.c_str()), since = app.time, drawn = 0, std::fill(std::begin(spent), std::end(spent), 0.0);
                     }
                     const uint64_t t0 = SDL_GetTicksNS();
                     app.tick(dt);
                     const uint64_t t1 = SDL_GetTicksNS();
-                    if (const bool want = app.screen().typing() || app.player_page.typing(); want != app.input.typing)
+                    if (const bool want = app.typing(); want != app.input.typing)
                         app.input.typing = want, want ? SDL_StartTextInput(window) : SDL_StopTextInput(window);
                     int w, h;
                     SDL_GetWindowSizeInPixels(window, &w, &h);

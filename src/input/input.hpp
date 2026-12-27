@@ -16,8 +16,9 @@ namespace catui {
 
 // View: toggles how a screen shows its content. Notices: player page, search in the library, or
 // clear history in the store. PrevArea, NextArea: previous or next screen on the dock. Start:
-// confirms text input, otherwise it belongs to the game.
-enum class Act { None, Up, Down, Left, Right, Ok, Back, Menu, Edit, PrevPage, NextPage, View, Notices, Debug, PrevArea, NextArea, Start, Copy, Paste, Count };
+// confirms text input, otherwise it belongs to the game. Chat: writes to the party over a game, with
+// the key in Input::chat_key.
+enum class Act { None, Up, Down, Left, Right, Ok, Back, Menu, Edit, PrevPage, NextPage, View, Notices, Debug, PrevArea, NextArea, Start, Chat, Copy, Paste, Count };
 
 // Maps keys and gamepad buttons to an Act. Button prompts show the first entry of each list
 // (Input::prompt). Buttons are identified by position (SDL_GamepadButton), not by their label.
@@ -104,6 +105,13 @@ public:
     // C and V give Act::Copy and Act::Paste, with or without Ctrl. They are not in bindings() because
     // other screens may use these keys.
     bool copies = false;
+    // Key for Act::Chat, or -1 while it belongs to the game. It's not in bindings() because it
+    // depends on the keys the game uses.
+    int chat_key = -1;
+    // Text is being typed over a running game, so the gamepads keep playing and give no actions.
+    bool pads_play = false;
+    // True while typing and until the keys are released, so the game doesn't see them.
+    bool muted() const { return typing || muted_; }
     std::string typed;  // Text typed or pasted since it was last consumed.
     std::string dropped;
     uint16_t held_outside = 0;
@@ -132,7 +140,7 @@ private:
     std::vector<unsigned> pretend_;  // SDL_JoystickID of the virtual controllers.
     void pump();
     bool gamepad_last_ = false;
-    bool keyboard_used_ = false;
+    bool keyboard_used_ = false, muted_ = false;
     PadKind pad_kind_ = PadKind::Xbox;
 };
 

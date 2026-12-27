@@ -501,6 +501,7 @@ public:
         f.gpu = nullptr, f.pixels = pixels_.size() == size_t(f.width) * size_t(f.height) ? pixels_.data() : nullptr;
         return f;
     }
+    bool goes_alone() const override { return true; }
     bool running() const override { return !shared_->over; }
     bool fills() const override { return true; }
     std::function<std::vector<int>()> processes() const override {

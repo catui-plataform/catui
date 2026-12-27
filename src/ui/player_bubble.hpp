@@ -25,6 +25,7 @@ struct News {
     int xp = 0;
     int level = 0;
     bool said = false;  // The text was typed by the user, so keep its case.
+    bool alone = false;  // Only for the player, not for the whole party.
     bool own() const { return xp || level; }  // About the player, so it's also shown while busy.
 };
 
@@ -58,6 +59,7 @@ private:
     void experience(App& app, double dt);
     int needs(const News& n) const;
     void draw_said(App& app, Canvas& c, int x, int y);
+    void draw_talk(App& app, Canvas& c, int x, int y);
     void draw_news(App& app, Canvas& c, const News& n, int x, int y, int room, float since, int behind);
     // Closing animation where the friend moves to their seat.
     bool handing() const { return now_ && now_->from && close_ > 0; }

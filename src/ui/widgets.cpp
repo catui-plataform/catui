@@ -1301,6 +1301,15 @@ int draw_typed(App& app, Canvas& c, int x, int y, const std::string& text, float
     return x;
 }
 
+void draw_written(App& app, Canvas& c, int x, int y, int pitch, const std::vector<std::string>& lines, const TextEntry& entry, Color ink, Color back) {
+    int end = x;
+    for (size_t k = 0; k < lines.size(); ++k)
+        if (k + 1 < lines.size()) c.text(x, y + int(k) * pitch, lines[k], ink, Font::Cased);
+        else end = draw_typed(app, c, x, y + int(k) * pitch, lines[k], entry.typed(), entry.gone(), entry.erased(), ink, back, Font::Cased);
+    if (!entry.text.empty() && entry.text.back() == ' ') end += 8;
+    if (int(app.time * 2.2) % 2 == 0) c.fill({end + 1, y + pitch * std::max(0, int(lines.size()) - 1) - 1, 1, 9}, app.look.accent);
+}
+
 void SearchField::draw(App& app, Canvas& c, const Rect& button, const Rect& f, size_t found, Act key) {
     static const char* const kGlass[] = {".###...", "#...#..", "#...#..", "#...#..", ".###...", "....##.", ".....##"};
     const Theme& t = app.theme();

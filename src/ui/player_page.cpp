@@ -1142,13 +1142,7 @@ void PlayerPage::draw_chat(App& app, Canvas& c, const Rect& r) {
     const bool any = writes && entry_->text.find_first_not_of(' ') != std::string::npos;
     if (!writes || entry_->text.empty()) c.text(x + (writes ? 4 : 0), y, ellipsis(f ? tr("mensagem para ", "message to ") + f->name : std::string(tr("mensagem para a party", "message to the party")), in.w - 50, Font::Cased), mix(t.dim, t.text, 0.15f), Font::Cased);
     if (writes) {
-        int end = x, line = y;
-        for (size_t k = 0; k < words.size(); ++k, line += kWritten)
-            if (k + 1 < words.size()) c.text(x, line, words[k], t.text, Font::Cased);
-            else end = draw_typed(app, c, x, line, words[k], entry_->typed(), entry_->gone(), entry_->erased(), t.text, inside, Font::Cased);
-        line = y + kWritten * std::max(0, int(words.size()) - 1);
-        if (!entry_->text.empty() && entry_->text.back() == ' ') end += 8;
-        if (int(app.time * 2.2) % 2 == 0) c.fill({end + 1, line - 1, 1, 9}, app.look.accent);
+        draw_written(app, c, x, y, kWritten, words, *entry_, t.text, inside);
         if (const int left = kPartySaid - letters(entry_->text); left <= 40) c.text(field.right() - 12 - Canvas::text_width(std::to_string(left), Font::Thin), field.y - 8, std::to_string(left), left <= 10 ? rgb(0xf0506e) : t.dim, Font::Thin);
     }
     if (any || !writes) {
@@ -1431,7 +1425,7 @@ void PlayerPage::draw_places(App& app, Canvas& c, const Rect& r) {
         c.fill_round(at, surface(t, 0.08f, player_color(seat), 0.22f), app.look.tile());
         const bool leads = f ? f->id == app.party.leader : app.leads();
         if (named) c.text(at.x + 5, at.y + 5, "P" + std::to_string(seat + 1), player_color(seat));
-        if (const auto ms = f && app.net ? app.way_to(f->id) : std::nullopt; ms && at.w >= 66) c.text(at.right() - 5 - Canvas::text_width(std::to_string(*ms) + " ms", Font::Thin), at.y + 5, std::to_string(*ms) + " ms", detail(t), Font::Thin);
+        if (const auto ms = f ? app.ping_of(*f) : std::nullopt; ms && *ms < Netplay::kLost && at.w >= 66) c.text(at.right() - 5 - Canvas::text_width(std::to_string(*ms) + " ms", Font::Thin), at.y + 5, std::to_string(*ms) + " ms", detail(t), Font::Thin);
         if (f) draw_friend(app, c, at.cx(), cy, 23, *f, false);
         else {
             const Profile* me = app.profiles.active();

@@ -6,9 +6,11 @@
 // host also assigns the player numbers. When someone leaves, the others move up on the same frame
 // for everyone.
 #pragma once
+#include <array>
 #include <deque>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -45,6 +47,10 @@ public:
     void party(int mine, const std::vector<Member>& others);
     void hear(const std::string& from, const std::string& text);
     void way(const std::string& id, bool direct, int ms);
+    // Round trip in ms between a player and the host, kLost if nothing arrives from them. Empty for
+    // the host and while it's unknown.
+    static constexpr int kLost = 9999;
+    std::optional<int> ping(int player) const;
 
     // Called before showing the game. Guests wait for the state, the host waits for the others to
     // finish loading.
@@ -87,8 +93,9 @@ private:
         std::deque<PadState> pads;
         PadState now;
         int64_t heard = -1, acked = -1, sent = -1;
-        double since = 0, given = -9;
+        double since = 0, given = -9, last = 0;  // last: when their input last arrived.
         bool direct = false;
+        int ms = -1;
     };
     void tell(const std::string& id, const std::string& text) { send_("~" + id + "|" + text); }
     void give(const std::string& id, Guest& g, Session& session);
@@ -130,6 +137,11 @@ private:
     int target_ = 2;
     int resyncs_ = 0;
     uint64_t marked_ = 0;
+    double fps_ = 0;
+    int ms_ = -1;  // Direct connections only.
+    double arrived_ = 0;
+    std::array<int, kPlayers> pings_ = unknown_pings();  // Guest only, measured by the host.
+    static constexpr std::array<int, kPlayers> unknown_pings() { return {-1, -1, -1, -1}; }
     // Number of controllers connected to the game. Must match for everyone, so it's sent with the
     // state.
     int seats_ = 1;

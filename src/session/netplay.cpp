@@ -18,6 +18,7 @@ struct Silent final : AudioSink {
 constexpr int64_t kMark = 120;
 constexpr size_t kPart = 16000, kPacket = 1150;  // Encoded size of a state chunk and of a packet.
 constexpr size_t kLargest = 32u << 20;
+constexpr double kSilent = 1.5;  // Seconds without anything before a player counts as lost.
 
 void put(std::string& out, uint16_t v) {
     static const char* const kHex = "0123456789abcdef";
@@ -130,10 +131,32 @@ void Netplay::party(int mine, const std::vector<Member>& others) {
     }
 }
 
-void Netplay::way(const std::string& id, bool direct, int) {
+void Netplay::way(const std::string& id, bool direct, int ms) {
+    if (!direct) ms = -1;
     if (hosts()) {
-        if (const auto it = guests_.find(id); it != guests_.end()) it->second.direct = direct, it->second.sent = it->second.acked;
-    } else if (id == host_) direct_ = direct, target_ = direct ? 2 : 4;
+        const auto it = guests_.find(id);
+        if (it == guests_.end()) return;
+        it->second.ms = ms;
+        if (std::exchange(it->second.direct, direct) != direct) it->second.sent = it->second.acked;
+    } else if (id == host_) {
+        ms_ = ms;
+        // This is called for every change of the ping, so keep the buffer that was already found.
+        if (std::exchange(direct_, direct) != direct) target_ = direct ? 2 : 4;
+        else if (!direct) target_ = std::max(target_, 4);
+    }
+}
+
+std::optional<int> Netplay::ping(int player) const {
+    auto known = [](int ms) { return ms < 0 ? std::nullopt : std::optional<int>(ms); };
+    if (!begun_ || player < 0 || player >= kPlayers) return std::nullopt;
+    if (!hosts()) {
+        if (player != mine_) return known(pings_[size_t(player)]);
+        if (time_ - arrived_ > kSilent) return kLost;
+        return known(direct_ ? ms_ : pings_[size_t(player)]);
+    }
+    for (const auto& [id, g] : guests_)
+        if (g.player == player && g.at == Guest::In) return time_ - g.last > kSilent ? kLost : known(g.ms);
+    return std::nullopt;
 }
 
 void Netplay::hear(const std::string& from, const std::string& text) {
@@ -151,12 +174,13 @@ void Netplay::hear(const std::string& from, const std::string& text) {
             if (g.at == Guest::Out) refused_.push_back({from, w.size() > 3 ? w[3] : ""});
         }
         else if (w[0] == "ready") g.at = Guest::Ready;
-        else if (w[0] == "got" && g.at == Guest::Given) g.at = Guest::In, g.pads.clear(), g.now = {};
+        else if (w[0] == "got" && g.at == Guest::Given) g.at = Guest::In, g.pads.clear(), g.now = {}, g.last = time_;
         else if (w[0] == "lost" && time_ - g.given > 1.5) g.at = Guest::Ready, ++resyncs_;
         else if (w[0] == "left") g.at = Guest::Out, g.now = {};
         return;
     }
     if (from != host_) return;
+    arrived_ = time_;
     if (text[0] == 'f' && text[1] == ' ') return heard_frames(text);
     const std::vector<std::string> w = split(text, 7);
     if (w.size() < 2 || w[1] != start_.run) return;
@@ -173,6 +197,9 @@ void Netplay::hear(const std::string& from, const std::string& text) {
     } else if (w[0] == "mark" && w.size() >= 4) {
         if (marks_.size() < 64) marks_[number(w[2])] = std::strtoull(w[3].c_str(), nullptr, 16);
         compare();
+        pings_ = unknown_pings();
+        for (size_t i = 4; i < w.size(); ++i)
+            if (const int player = w[i][0] - '0'; w[i].size() > 2 && w[i][1] == ':' && player >= 0 && player < kPlayers) pings_[size_t(player)] = std::clamp(std::atoi(w[i].c_str() + 2), 0, kLost);
     }
 }
 
@@ -209,7 +236,12 @@ void Netplay::heard_pads(Guest& g, const std::string& text) {
     const int64_t last = number(w[1]);
     // This can go down after sending a new state, because direct packets arrive before those sent
     // through the server.
-    if (last > g.heard) g.acked = std::min(number(w[2]), frame_ - 1);
+    if (last > g.heard) {
+        g.acked = std::min(number(w[2]), frame_ - 1);
+        // The server doesn't measure it, but the age of the last frame they have is about the same.
+        if (const float ms = float(frame_ - 1 - g.acked) * 1000 / float(std::max(1.0, fps_)); !g.direct) g.ms = int(g.ms < 0 ? ms : float(g.ms) + (ms - float(g.ms)) * 0.3f);
+    }
+    g.last = time_;
     std::vector<PadState> all;
     for (size_t at = 0; at < w[3].size() && all.size() < 32;) {
         PadState p;
@@ -251,7 +283,7 @@ void Netplay::stream(const std::string& id, Guest& g) {
 }
 
 int Netplay::play(Session& session, double dt, int due, const PadState& mine, AudioSink& audio) {
-    time_ += dt;
+    time_ += dt, fps_ = session.fps();
     const PadState pad = rested(mine);
     if (!hosts()) return say_pads(dt, pad), follow_frames(session, dt, audio);
     if (!begun_) return 0;
@@ -274,10 +306,13 @@ int Netplay::play(Session& session, double dt, int due, const PadState& mine, Au
             char text[80];
             marked_ = session.mark();
             std::snprintf(text, sizeof text, "%lld %016llx", static_cast<long long>(frame_), static_cast<unsigned long long>(marked_));
+            std::string pings;
+            for (const auto& [id, g] : guests_)
+                if (const auto ms = ping(g.player)) pings += " " + std::to_string(g.player) + ":" + std::to_string(*ms);
             for (const auto& [id, g] : guests_)
                 // Uses the same path as the frames, so direct connections don't use the server.
                 // It's fine if one gets lost.
-                if (g.at == Guest::In) send_("=" + id + "|mark " + start_.run + " " + text);
+                if (g.at == Guest::In) send_("=" + id + "|mark " + start_.run + " " + text + pings);
         }
     }
     if (!due) return due;
@@ -404,7 +439,7 @@ void Netplay::take_over(const std::string& run) {
     host_.clear(), start_.run = run, end_ = End::None, guests_.clear(), past_.clear(), coming_.clear(), marks_.clear(), here_.clear();
 }
 void Netplay::follow(const std::string& host, const std::string& run) {
-    host_ = host, start_.run = run, end_ = End::None, coming_.clear(), marks_.clear(), here_.clear(), begun_ = false, load_ = false, state_at_ = -1, direct_ = false, target_ = 4;
+    host_ = host, start_.run = run, end_ = End::None, coming_.clear(), marks_.clear(), here_.clear(), begun_ = false, load_ = false, state_at_ = -1, direct_ = false, ms_ = -1, target_ = 4;
     tell(host_, "can " + run + " 1"), send_("+" + host_), tell(host_, "ready " + run);
 }
 

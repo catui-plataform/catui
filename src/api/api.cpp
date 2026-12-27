@@ -177,7 +177,7 @@ const std::vector<Command>& commands() {
          [](Host& h, const Json& a) {
              return h.app.notices.push(h.app, notice_kind(a["kind"].str_or("message")), a["title"].str_or(""), a["text"].str_or("")), h.play(1 / 60.0), done(h);
          }},
-        {"party", "Friends made up, to see the party: join, leave, fill, clear, invite (a notification: ok on it, they join), message, say (in the chat), play (one opens a game), busy. Friends made up: people (on or off), host (one calls who plays to their party), change (who leads it, the game), plays:n:game (friend n of them, from 0, opens it), ask, whisper, away. And the one of the network: open, enter (with its code), out, who (its code and who is in it), chat (what was said in it), tell (says the text in it, or to a friend), and by the name `to`: add (a friend), accept, call (to the party); friends (all of them).",
+        {"party", "Friends made up, to see the party: join, leave, fill, clear, invite (a notification: ok on it, they join), message, say (in the chat), play (one opens a game), busy. Friends made up: people (on or off), host (one calls who plays to their party), change (who leads it, the game), plays:n:game (friend n of them, from 0, opens it), says:n:text and ping:n:ms (member n of the party), ask, whisper, away. And the one of the network: open, enter (with its code), out, who (its code and who is in it), chat (what was said in it), tell (says the text in it, or to a friend), and by the name `to`: add (a friend), accept, call (to the party); friends (all of them).",
          {{"what", "string", "one of those"}, {"code", "string", "of the party to enter", false}, {"text", "string", "what tell says", false}, {"to", "string", "the name of who tell is for, alone; none: all", false}},
          [](Host& h, const Json& a) {
              const std::string what = a["what"].str_or(""), code = party_code(what.rfind("enter:", 0) == 0 ? what.substr(6) : a["code"].str_or(""));
@@ -193,6 +193,15 @@ const std::vector<Command>& commands() {
                  return h.play(1 / 60.0), done(h);
              }
              if (what.rfind("plays:", 0) == 0 && what.size() > 8) return h.app.pretend.play(h.app, what[6] - '0', what.substr(8)), h.play(1 / 60.0), done(h);
+             if (int n = 0, ms = 0; std::sscanf(what.c_str(), "ping:%d:%d", &n, &ms) == 2) {
+                 if (n < 0 || n >= int(h.app.party.friends().size())) return fail("not in the party: " + what);
+                 return h.app.pretend.set_ping(h.app.party.friends()[size_t(n)].id, ms), h.play(1 / 60.0), done(h);
+             }
+             if (what.rfind("says:", 0) == 0 && what.size() > 7) {
+                 const size_t n = size_t(what[5] - '0');
+                 if (n >= h.app.party.friends().size()) return fail("not in the party: " + what);
+                 return h.app.heard(Friend(h.app.party.friends()[n]), what.substr(7), false), h.play(1 / 60.0), done(h);
+             }
              if (what == "out") return h.app.leave_party(), h.play(1 / 60.0), done(h);
              const std::string to = a["to"].str_or(""), text = a["text"].str_or("");
              auto of = [&](const std::vector<Friend>& all) {
@@ -228,6 +237,8 @@ const std::vector<Command>& commands() {
                  for (const Friend& f : h.app.party.friends()) text += " // " + f.name + (f.playing.empty() ? "" : " (" + f.playing + ")");
                  if (h.app.in_party()) text += std::string(" // ") + (h.app.party.setup.mode == PartySetup::Coop ? "local" : "online") + ": " + (h.app.party.setup.game.empty() ? "-" : h.app.party.setup.game) + (h.app.leads() ? " // leads" : "");
                  if (h.app.net) text += " // plays P" + std::to_string(h.app.net->player() + 1) + (h.app.net->hosts() ? " host" : " guest") + " frame " + std::to_string(h.app.net->frame()) + (std::any_of(h.app.party.friends().begin(), h.app.party.friends().end(), [&](const Friend& f) { return h.app.way_to(f.id).has_value(); }) ? " direct" : " served") + " late " + std::to_string(h.app.net->behind()) + " again " + std::to_string(h.app.net->resyncs()) + " mark " + std::to_string(h.app.net->marked());
+                 for (const Friend& f : h.app.party.friends())
+                     if (const auto ms = h.app.ping_of(f)) text += " ping P" + std::to_string(f.seat + 1) + ":" + std::to_string(*ms);
                  else if (h.app.party_run()) text += " // runs " + h.app.party_run()->game;
                  return Reply{true, text + "\n", {}};
              }

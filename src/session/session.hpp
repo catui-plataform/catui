@@ -140,6 +140,9 @@ public:
     virtual void pause(bool) {}  // Called when the dock opens. External programs are suspended.
     virtual void desktop(const Desktop&) {}
     virtual bool pointer() const { return true; }
+    // The game's own window has the focus, so its keys never reach CATui. Avoid drawing something
+    // small over it all the time.
+    virtual bool goes_alone() const { return false; }
     // The window is rendered for the full screen, so only show it at that size (Fit::Whole).
     virtual bool fills() const { return false; }
     virtual Frame grab() { return frame(); }  // Image as pixels, even if it lives on the GPU. Slow.

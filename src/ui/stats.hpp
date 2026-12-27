@@ -69,7 +69,7 @@ public:
     };
     FrameTimes frames;
     // Cached between sensor readings. Only the graph is updated on every frame.
-    void draw(App& app, Canvas& c, const Reading& now, const Of& of);
+    Rect draw(App& app, Canvas& c, const Reading& now, const Of& of);  // Returns its place.
     // Draws only the panel, for the settings. Returns its size.
     Rect draw_at(App& app, Canvas& c, const Reading& now, const Of& of, int x, int y, int width);
 
