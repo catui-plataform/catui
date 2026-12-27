@@ -14,6 +14,7 @@ static Friend made_up(int n, bool here) {
     if (n == 0) f.tags = {"founder", "tester", "night"};
     if (n == 1) f.tags = {"tester", "party"};
     if (n == 2) f.tags = {"night", "party", "hours"};
+    if (n == 3) f.tags = {"dev"};
     return f;
 }
 

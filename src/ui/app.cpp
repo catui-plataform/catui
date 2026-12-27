@@ -735,10 +735,11 @@ bool App::fake_party(std::string_view what) {
         player_bubble.tell(*this, {f, tr("abriu ", "opened ") + f.playing, "friend"});
     } else if (what == "tags") {
         std::vector<std::string>& mine = account.tags;
-        if (mine.empty()) mine = {"founder"};
+        if (mine.empty()) mine = {"dev"};
         else if (mine.size() > 1) mine.clear();
+        else if (mine[0] == "dev") mine = {"founder"};
         else if (mine[0] == "founder") mine = {"tester"};
-        else mine = {"founder", "tester", "night"};
+        else mine = {"dev", "founder", "tester"};
     } else if (what == "people") pretend.turn(*this, !pretend.on());
     else if (what == "host") pretend.call(*this);
     else if (what == "ask") pretend.ask(*this);
