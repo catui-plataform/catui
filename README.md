@@ -4,6 +4,10 @@
 
 **All your games in one place. Play alone, or with friends over the network.**
 
+<a href="https://github.com/catui-plataform/catui-store"><img src="https://img.shields.io/badge/Go_to-CATui_Store-7CB342?style=for-the-badge&logo=github&logoColor=white" alt="Go to CATui Store"></a>
+
+<sub>The cores, emulators and tools you install from inside the app.</sub>
+
 </div>
 
 ## AI Usage
