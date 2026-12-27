@@ -3,7 +3,7 @@
 // "me" receives messages and invites for the player instead of joining a party, and never gives up
 // reconnecting.
 // Extra messages sent to CATui:
-//   {"type":"lost"}  disconnected, trying to rejoin the same party for two minutes
+//   {"type":"lost"}  disconnected, trying to rejoin the same party for two minutes ("me": forever)
 //   {"type":"end","why":...}  exiting: none (no such party), full, often (rate limited), over
 //   (session expired), spent (daily server limit, see spent.hpp) or offline
 // Netplay lines are not JSON. <id> is a party member:
@@ -97,6 +97,7 @@ std::vector<std::string> offers;
 bool talk(CURL* curl, std::string& code) {
     auto heard = Clock::now(), asked = heard;
     std::string whole;
+    bool greeted = false;
     {
         const std::lock_guard hold(lock);
         fresh = !me.empty();
@@ -105,8 +106,9 @@ bool talk(CURL* curl, std::string& code) {
         std::vector<std::string> lines;
         {
             const std::lock_guard hold(lock);
-            if (fresh) lines.push_back(me), fresh = false;
-            lines.insert(lines.end(), words.begin(), words.end()), words.clear();
+            lines.swap(words);
+            // a new picture has to arrive before its card
+            if (fresh) lines.insert(greeted ? lines.end() : lines.begin(), me), greeted = true, fresh = false;
         }
         for (const std::string& line : lines) {
             const size_t bar = line.find('|');
@@ -220,6 +222,7 @@ int main(int argc, char** argv) {
         if (left) break;
         if (in) tries = 0;
         if (!in && status == 401) end("over");
+        if (mine && in) say("{\"type\":\"lost\"}");
         if (!mine) {
             if (in && code.empty()) end("offline");
             if (in) lost = Clock::now(), say("{\"type\":\"lost\"}");

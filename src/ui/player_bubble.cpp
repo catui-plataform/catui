@@ -136,8 +136,11 @@ int PlayerBubble::above() const { return int(std::lround(down() * float(kUnder +
 void draw_friend(App& app, Canvas& c, int cx, int cy, int size, const Friend& f, bool status) {
     // Avatars this small have no border, it would take up a third of the image.
     const Rect r{cx - size / 2, cy - size / 2, size, size};
-    const Image* own = app.picture_of(f);
-    Avatar a = f.avatar;
+    // messages keep an old card
+    const Friend* latest = f.address.empty() ? nullptr : app.friends.find(f.address);
+    const Friend& now = latest ? *latest : f;
+    const Image* own = app.picture_of(now);
+    Avatar a = now.avatar;
     a.picture = own;
     draw_avatar(c, r, a, app.look.round(float(size) / 2), own, false);
     if (status) draw_status(app, c, r, f.status);

@@ -3,6 +3,7 @@
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_iostream.h>
 #include <SDL3/SDL_process.h>
+#include <SDL3/SDL_timer.h>
 
 #include <algorithm>
 #include <cctype>
@@ -98,9 +99,12 @@ static Json line_of(const Friend& me) {
     return j;
 }
 
-void FriendsLink::close() { link_.stop(), known_ = false, name_.clear(), address_.clear(), card_.reset(), told_.clear(), shown_.clear(), friends_ = made_up_, asks_ = made_up_asks_;
-    // Request missing pictures again after reconnecting.
-    std::erase_if(pictures_, [](const auto& one) { return one.second.empty(); });
+void FriendsLink::close() { link_.stop(), name_.clear(), address_.clear(), card_.reset(), told_.clear(), friends_ = made_up_, asks_ = made_up_asks_, lost(); }
+
+// what was sent before may not have arrived
+void FriendsLink::lost() {
+    known_ = false, shown_.clear();
+    std::erase_if(pictures_, [](const auto& one) { return one.second.pixels.empty(); });
     for (auto& [_, visit] : visits_)
         if (!visit.page || visit.page->of != visit.asked) visit.asked.clear();
     sending_ = {}, kept_.clear();
@@ -139,10 +143,10 @@ void FriendsLink::show(const std::string& mark, const std::string& pixels) {
 
 const std::string* FriendsLink::picture_of(const Friend& f) {
     if (f.picture.empty() || f.address.empty()) return nullptr;
-    const auto [it, fresh] = pictures_.try_emplace(f.picture);
-    if (fresh && known_) order("look", "address", f.address, "of", f.picture);
-    else if (fresh) pictures_.erase(it);
-    else if (!it->second.empty()) return &it->second;
+    Picture& p = pictures_[f.picture];
+    if (!p.pixels.empty()) return &p.pixels;
+    // the card may arrive before the picture
+    if (const uint64_t now = SDL_GetTicks(); known_ && now >= p.next) order("look", "address", f.address, "of", f.picture), p.next = now + (uint64_t(1000) << std::min(p.tries++, 6));
     return nullptr;
 }
 
@@ -199,7 +203,8 @@ std::vector<FriendsLink::News> FriendsLink::update() {
                 known_ = true, name_ = j["name"].str_or(""), address_ = j["address"].str_or("");
                 card_ = Card{int(j["version"].as_int()), {}, int(j["card"]["banner"].as_int()), int(j["card"]["refuses"].as_int()), j["discord"].as_bool(), name_, int(j["rename"].as_int())};
                 if (j["card"].is_object()) card_->newer = friend_of(j["card"]);
-            } else if (type == "end") over_ = j["why"].str_or("") == "over";
+            } else if (type == "lost") lost();
+            else if (type == "end") over_ = j["why"].str_or("") == "over";
             else if (type == "friends") {
                 friends_.clear(), asks_.clear();
                 if (j["friends"].is_array())
@@ -214,7 +219,7 @@ std::vector<FriendsLink::News> FriendsLink::update() {
                 sort();
             } else if (type == "picture") {
                 const std::string pixels = from_base64(j["data"].str_or("")), mark = j["of"].str_or("");
-                if (pixels.size() == size_t(kSide * kSide * 3) && mark_of(pixels) == mark) pictures_[mark] = pixels;
+                if (pixels.size() == size_t(kSide * kSide * 3) && mark_of(pixels) == mark) pictures_[mark].pixels = pixels;
             } else if (type == "want") {
                 const std::string of = j["of"].str_or("");
                 if (const auto it = sending_.pieces.find(of); it != sending_.pieces.end()) {

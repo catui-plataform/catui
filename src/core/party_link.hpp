@@ -76,7 +76,7 @@ public:
     static std::string mark_of(const std::string& pixels);
     // Sets our picture, if it changed. Pass empty strings for none.
     void show(const std::string& mark, const std::string& pixels);
-    // Requests the picture on the first call. Returns nullptr until it arrives.
+    // nullptr until the picture arrives
     const std::string* picture_of(const Friend& f);
     // Sends our profile page. The server asks for the pieces it doesn't have, and take_kept returns
     // its hash once everything was stored.
@@ -114,8 +114,13 @@ public:
 
 private:
     std::string shown_;
-    // By hash. Empty while the picture is being downloaded.
-    std::map<std::string, std::string> pictures_;
+    struct Picture {
+        std::string pixels;
+        uint64_t next = 0;  // ms
+        int tries = 0;
+    };
+    std::map<std::string, Picture> pictures_;  // by hash
+    void lost();
     void order(const char* type, const char* a, const std::string& av, const char* b = nullptr, const std::string& bv = "");
     void sort();
     SharedPage sending_;

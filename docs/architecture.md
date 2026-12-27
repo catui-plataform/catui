@@ -868,7 +868,7 @@ The account page (`ui/account_page`) is in settings > system and is also a step 
 
 Players with an account are connected while their profile is open, but never in tests or when generating images. Friends who were already online when the player connects are not announced as if they had just arrived.
 
-Custom profile pictures are sent as pixels (32 x 32), never as a file, so nothing received from another computer has to be decoded. The card seen by friends and party members contains an identifier of the picture, which is used to request it once (`App::picture_of`).
+Custom profile pictures are sent as pixels (32 x 32), never as a file, so nothing received from another computer has to be decoded. The card seen by friends and party members contains an identifier of the picture, which is used to request it (`App::picture_of`). A new picture is sent before the card that announces it, and again after the connection was lost. The first card of a connection always goes first, so a friend may ask before the server has the picture: they ask again, waiting longer each time.
 
 ### Profile pages over the network
 
