@@ -4,6 +4,7 @@
 #include <condition_variable>
 #include <deque>
 #include <mutex>
+#include <set>
 #include <thread>
 
 #include "core/json.hpp"
@@ -28,48 +29,54 @@ static const std::vector<Service>& services() {
     };
     return all;
 }
-static fs::path arrivals_file(const Game& game) { return game.media_dir() / "arrivals.json"; }
+static constexpr const char* kArrivals = "arrivals.json";
+static fs::path arrivals_file(const Game& game) { return game.media_dir() / kArrivals; }
 
-// Files that belong to another game it was wrongly matched with before (library/media).
-static std::vector<std::string> left_of(const Game& game) {
+static std::vector<std::string> names_in(const fs::path& folder) {
     std::vector<std::string> out;
+    std::error_code ec;
+    for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec))
+        if (std::error_code failed; it->is_regular_file(failed)) out.push_back(it->path().filename().string());
+    std::sort(out.begin(), out.end());
+    return out;
+}
+static bool has(const std::vector<std::string>& names, const std::string& name) { return std::binary_search(names.begin(), names.end(), name); }
+
+// without the files of a wrong match (library/media)
+static std::vector<std::string> media_names(const Game& game) {
+    std::vector<std::string> names = names_in(game.media_dir());
+    if (!has(names, kMediaLeft)) return names;
     try {
-        if (const std::string text = read_text(game.media_dir() / kMediaLeft); !text.empty()) {
-            const Json names = Json::parse(text);
-            for (const Json& name : names.arr()) out.push_back(name.str_or(""));
-        }
+        std::set<std::string> left;
+        const Json all = Json::parse(read_text(game.media_dir() / kMediaLeft));
+        for (const Json& name : all.arr()) left.insert(name.str_or(""));
+        std::erase_if(names, [&](const std::string& name) { return left.count(name) > 0; });
     } catch (const std::exception&) {
     }
-    return out;
+    return names;
 }
 
 // Existing files for the given slots, following the names used by catui_media: numbered ones
 // (screenshot-2.png), then the ones picked from the gallery (screenshot-id4512.png).
-static std::vector<fs::path> files_of(const Game& game, const std::vector<const char*>& slots, const std::vector<const char*>& exts = {".png", ".jpg", ".jpeg", ".gif"}) {
-    std::vector<fs::path> out, chosen;
-    std::error_code ec;
-    const std::vector<std::string> left = left_of(game);
+static std::vector<fs::path> files_of(const Game& game, const std::vector<std::string>& names, const std::vector<const char*>& slots,
+                                      const std::vector<const char*>& exts = {".png", ".jpg", ".jpeg", ".gif"}) {
+    std::vector<fs::path> out;
+    const fs::path folder = game.media_dir();
     for (const char* slot : slots) {
         for (int n = 1; n <= 6; ++n)
             for (const char* ext : exts)
-                if (const fs::path p = game.media_dir() / (std::string(slot) + (n > 1 ? "-" + std::to_string(n) : "") + ext); fs::is_regular_file(p, ec)) out.push_back(p);
+                if (const std::string name = std::string(slot) + (n > 1 ? "-" + std::to_string(n) : "") + ext; has(names, name)) out.push_back(folder / name);
         const std::string mark = std::string(slot) + "-id";
-        for (fs::directory_iterator it(game.media_dir(), ec), end; !ec && it != end; it.increment(ec)) {
-            const std::string stem = it->path().stem().string(), ext = it->path().extension().string();
-            if (stem.starts_with(mark) && std::find_if(exts.begin(), exts.end(), [&](const char* e) { return ext == e; }) != exts.end()) chosen.push_back(it->path());
-        }
-        std::sort(chosen.begin(), chosen.end());
-        out.insert(out.end(), chosen.begin(), chosen.end());
-        chosen.clear();
+        for (auto it = std::lower_bound(names.begin(), names.end(), mark); it != names.end() && it->starts_with(mark); ++it)
+            if (const std::string ext = fs::path(*it).extension().string(); std::any_of(exts.begin(), exts.end(), [&](const char* e) { return ext == e; })) out.push_back(folder / *it);
     }
-    if (!left.empty()) std::erase_if(out, [&](const fs::path& p) { return std::find(left.begin(), left.end(), p.filename().string()) != left.end(); });
     return out;
 }
 
 // Services sorted by arrivals.json. The ones not listed there keep their default order.
-static std::vector<const Service*> in_order(const Game& game) {
+static std::vector<const Service*> in_order(const Game& game, const std::vector<std::string>& media) {
     std::vector<const Service*> out;
-    try {
+    if (has(media, kArrivals)) try {
         const Json names = Json::parse(read_text(arrivals_file(game)));
         for (const Json& name : names.arr())
             for (const Service& s : services())
@@ -82,8 +89,9 @@ static std::vector<const Service*> in_order(const Game& game) {
 }
 
 void note_arrivals(const Game& game) {
+    const std::vector<std::string> media = media_names(game);
     std::vector<std::string> noted;
-    try {
+    if (has(media, kArrivals)) try {
         const Json names = Json::parse(read_text(arrivals_file(game)));
         for (const Json& name : names.arr()) noted.push_back(name.str_or(""));
     } catch (const std::exception&) {
@@ -93,7 +101,7 @@ void note_arrivals(const Game& game) {
         if (std::find(noted.begin(), noted.end(), s.name) != noted.end()) continue;
         std::vector<const char*> all = s.art;
         all.push_back(s.logo);
-        if (!files_of(game, all).empty()) noted.push_back(s.name), more = true;
+        if (!files_of(game, media, all).empty()) noted.push_back(s.name), more = true;
     }
     if (!more) return;
     Json list = Json::array();
@@ -106,8 +114,9 @@ void note_arrivals(const Game& game) {
 static std::vector<fs::path> pictures(const Game& game, bool logo, const char* own) {
     std::vector<fs::path> out;
     std::error_code ec;
-    for (const Service* s : in_order(game)) {
-        const std::vector<fs::path> files = files_of(game, logo ? std::vector<const char*>{s->logo} : s->art);
+    const std::vector<std::string> media = media_names(game);
+    for (const Service* s : in_order(game, media)) {
+        const std::vector<fs::path> files = files_of(game, media, logo ? std::vector<const char*>{s->logo} : s->art);
         out.insert(out.end(), files.begin(), files.end());
     }
     std::vector<fs::path> mine;
@@ -145,18 +154,12 @@ std::string media_name(const std::vector<fs::path>& files, size_t k) {
 }
 
 std::vector<fs::path> seen_of(const Game& game) {
-    std::vector<fs::path> out = art_of(game), moving;
-    std::error_code ec;
-    const std::vector<std::string> left = left_of(game);
-    for (fs::directory_iterator it(game.media_dir(), ec), end; !ec && it != end; it.increment(ec)) {
-        std::string e = it->path().extension().string();
+    std::vector<fs::path> out = art_of(game);
+    for (const std::string& name : media_names(game)) {
+        std::string e = fs::path(name).extension().string();
         std::transform(e.begin(), e.end(), e.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-        if (it->is_regular_file(ec) && (e == ".gif" || e == ".webp" || e == ".mp4" || e == ".webm") &&
-            std::find(left.begin(), left.end(), it->path().filename().string()) == left.end())
-            moving.push_back(it->path());
+        if (e == ".gif" || e == ".webp" || e == ".mp4" || e == ".webm") out.push_back(game.media_dir() / name);
     }
-    std::sort(moving.begin(), moving.end());
-    out.insert(out.end(), moving.begin(), moving.end());
     return out;
 }
 
@@ -167,7 +170,7 @@ bool is_sound(const fs::path& file) {
 }
 
 std::vector<fs::path> sounds_of(const Game& game) {
-    std::vector<fs::path> out = files_of(game, {"soundbite"}, {".mp3", ".ogg", ".wav"}), mine;
+    std::vector<fs::path> out = files_of(game, media_names(game), {"soundbite"}, {".mp3", ".ogg", ".wav"}), mine;
     std::error_code ec;
     for (fs::directory_iterator it(imported_dir(game), ec), end; !ec && it != end; it.increment(ec))
         if (it->is_regular_file(ec) && is_sound(it->path()) && it->path().filename().string().starts_with("sound")) mine.push_back(it->path());

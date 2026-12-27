@@ -540,6 +540,10 @@ std::vector<Option> core_page(App& app, const std::string& id) {
         page.push_back({Option::Submenu, "todas as opções do core", "all the options of the core", "o que ele declara, por grupo, como no retroarch",
                         "what it declares, by group, as in retroarch", nullptr, nullptr,
                         [options](App&) { return std::to_string(options->all.size()); }, [id](App& app) { return core_all_options(app, id); }, kChip});
+    } else if (app.library.reading_options(*core)) {
+        // leave out the rows below, or the focus moves when the options arrive
+        page.push_back({Option::Info, "lendo as opções do core...", "reading the options of the core..."});
+        return page;
     } else {
         page.push_back({Option::Info, "este core não declara opções", "this core declares no options", "ou não abriu sozinho", "or it did not open by itself"});
     }

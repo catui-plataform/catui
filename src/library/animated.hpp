@@ -1,16 +1,19 @@
 // Media shown on a home tile (ui/media_edit): an image, or an animation such as a GIF or video.
 // ffmpeg runs once per file in a separate process (`catui animate`) and the resulting frames are
 // stored in the data folder (animations/), limited by kSide, kFps and kSeconds. Playback uses a
-// memory mapped file, so frames never wait for the disk. We only use the ffmpeg from the CATui
+// memory mapped file, read ahead by a thread. We only use the ffmpeg from the CATui
 // store, never the system's, to get the same results everywhere.
 #pragma once
+#include <atomic>
 #include <deque>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <string>
 
 #include "core/json.hpp"
+#include "core/worker.hpp"
 #include "gfx/canvas.hpp"
 #include "library/library.hpp"
 
@@ -59,7 +62,7 @@ struct Showing {
 
 class Animations {
 public:
-    enum State { NoTool, Working, Ready, Failed };
+    enum State { NoTool, Working, Reading, Ready, Failed };
     State state(const fs::path& file);
     // Gets the frame at `time` for an area of w x h over `back`. Use kClear to keep the
     // transparency. Returns false if there is no frame yet.
@@ -78,22 +81,34 @@ private:
         int w = 0, h = 0, count = 0;
         std::vector<uint32_t> ends;
         uint64_t used = 0;
+        // ms, 0 if never
+        std::vector<uint64_t> asked;
+        std::vector<std::atomic<uint64_t>> read;
+        const uint8_t* frame(int i) const;
     };
-    Clip* clip(const fs::path& file);  // Returns nullptr if it's not ready.
+    using ClipPtr = std::shared_ptr<Clip>;
+    static ClipPtr open(const fs::path& file);
+    ClipPtr clip(const fs::path& file);
+    void keep(const std::string& key, ClipPtr clip);
+    void take_opened();
+    void read_ahead(const ClipPtr& clip, int frame);
     void start();
     // Does nothing if the frame in `s` is already the right one.
     void make(Showing& s, const void* clip, int frame, const Color* from, int cw, int ch, const Motion& motion, int w, int h, Color back);
     const fs::path& tool();
-    std::map<std::string, Clip> clips_;  // Up to 16, then the least recently used is dropped.
+    // up to 16, more only if all are on screen
+    std::map<std::string, ClipPtr> clips_;
     std::map<std::string, bool> failed_;
-    std::set<std::string> tried_;
+    std::set<std::string> tried_, opening_;
     fs::path tool_;
     bool tool_known_ = false;
     std::deque<fs::path> waiting_;
     fs::path doing_;
     Job job_;
-    uint64_t asks_ = 0;
     bool apart_ = false;
+    std::mutex lock_;
+    std::vector<std::pair<std::string, ClipPtr>> opened_;
+    Worker reader_;  // last, its jobs use the members above
 };
 
 }  // namespace catui

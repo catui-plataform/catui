@@ -17,6 +17,7 @@
 
 #include "core/pack.hpp"
 #include "core/platform.hpp"
+#include "core/worker.hpp"
 #include "libretro.h"
 #include "session/core_gl.hpp"
 #include "session/session.hpp"
@@ -367,7 +368,7 @@ public:
         api_.run();
         if (!sound_.empty()) audio.play(sound_.data(), sound_.size() / 2);
         // Save the battery memory every 10 seconds, in case we crash.
-        if (++steps_ % 600 == 0) flush();
+        if (++steps_ % 600 == 0) flush(false);
     }
 
     Frame frame() const override {
@@ -453,13 +454,13 @@ public:
         if (multitap_) api_.set_controller_port_device(1, players > 2 ? multitap_ : unsigned(RETRO_DEVICE_JOYPAD));
     }
 
-    void flush() override {
+    void flush(bool wait = true) override {
         if (launch_.save.empty()) return;
-        if (std::vector<uint8_t> clock = memory(RETRO_MEMORY_RTC); !clock.empty() && clock != clock_ && write_file(clock_file(), clock.data(), clock.size())) clock_ = std::move(clock);
-        std::vector<uint8_t> now = battery();
-        if (now.empty() || now == saved_) return;
-        if (write_file(launch_.save, now.data(), now.size())) saved_ = std::move(now);
-        else log("could not write %s", launch_.save.string().c_str());
+        if (wait) writer_.wait();
+        if (unwritten_.exchange(false)) saved_.clear(), clock_.clear();
+        if (std::vector<uint8_t> clock = memory(RETRO_MEMORY_RTC); !clock.empty() && clock != clock_) write(clock_file(), clock_ = std::move(clock));
+        if (std::vector<uint8_t> now = battery(); !now.empty() && now != saved_) write(launch_.save, saved_ = std::move(now));
+        if (wait) writer_.wait();
     }
 
 private:
@@ -469,6 +470,11 @@ private:
         return at ? std::vector<uint8_t>(at, at + api_.get_memory_size(which)) : std::vector<uint8_t>();
     }
     std::vector<uint8_t> battery() const { return memory(RETRO_MEMORY_SAVE_RAM); }
+    void write(const fs::path& file, const std::vector<uint8_t>& data) {
+        writer_.add([this, file, data] {
+            if (!write_file(file, data.data(), data.size())) unwritten_ = true, log("could not write %s", file.string().c_str());
+        });
+    }
     fs::path clock_file() const { return fs::path(launch_.save).replace_extension(".rtc"); }
 
     bool environment(unsigned cmd, void* data) {
@@ -614,6 +620,8 @@ private:
     std::string system_dir_, save_dir_, game_path_, kind_;
     unsigned multitap_ = 0;
     std::vector<uint8_t> rom_, saved_, clock_;
+    std::atomic<bool> unwritten_ = false;
+    Worker writer_;
     GameOptions options_;
     bool options_changed_ = false;
     retro_core_options_update_display_callback_t update_display_ = nullptr;

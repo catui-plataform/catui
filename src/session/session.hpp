@@ -136,7 +136,7 @@ public:
     virtual std::string kind() const { return ""; }
     virtual uint64_t mark() { return 0; }
     virtual void seats(int) {}
-    virtual void flush() {}
+    virtual void flush([[maybe_unused]] bool wait = true) {}
     virtual void pause(bool) {}  // Called when the dock opens. External programs are suspended.
     virtual void desktop(const Desktop&) {}
     virtual bool pointer() const { return true; }

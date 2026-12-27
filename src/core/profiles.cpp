@@ -155,6 +155,7 @@ void Profiles::remove(const std::string& id) {
     active_.clear(), g_folder.clear();
     if (!all_.empty()) use(all_.front().id);
     write();
+    finish_writes();
     std::error_code ec;
     if (gone.root) {
         for (const char* file : {"home.json", "page.json", "art.json", "avatar.png", "banner.png"}) fs::remove(config_dir() / file, ec);

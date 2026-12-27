@@ -452,6 +452,7 @@ private:
     float alert_floor_ = -1;
     Debug debug_;
     float scale_ = 1;
+    Worker assets_;
 };
 
 std::unique_ptr<Screen> make_boot(App& app);

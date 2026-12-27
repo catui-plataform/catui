@@ -125,7 +125,7 @@ static Animations::State shape(App& app, Showing& s, MediaShown::Held& held, con
         return picture ? Animations::Ready : Animations::Working;
     }
     const Animations::State state = app.animations.state(file);
-    return state == Animations::Ready && !app.animations.show(s, file, time, motion, w, h, back) ? Animations::Failed : state;
+    return state == Animations::Ready && !app.animations.show(s, file, time, motion, w, h, back) ? Animations::Reading : state;
 }
 
 void Tiles::draw_media(App& app, Canvas& c, MediaShown& s, const Media& m, const Rect& r, int radius, float near, Detail detail) {
@@ -163,7 +163,7 @@ void Tiles::draw_media(App& app, Canvas& c, MediaShown& s, const Media& m, const
     else if (state != Animations::Ready) {
         draw_empty(app, c, r, radius);
         if (state == Animations::Working) draw_loading(app, c, r.cx(), r.cy(), std::min(11, std::min(r.w, r.h) / 2 - 4));
-        else mark();
+        else if (state != Animations::Reading) mark();
     }
     if (state == Animations::Ready) c.fine(now.fine, now.small, r, radius, zoom, dx, dy, ease_out(in));
     finished();

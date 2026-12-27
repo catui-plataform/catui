@@ -36,8 +36,7 @@ static Json read(const fs::path& path) {  // Returns null if it's missing or inv
     return Json::object();
 }
 static void write(const fs::path& path, const Json& j) {
-    const std::string text = j.dump(2) + "\n";
-    write_file(path, text.data(), text.size());
+    write_later(path, j.dump(2) + "\n");
 }
 
 void HomeLayout::load(const Library& library) {

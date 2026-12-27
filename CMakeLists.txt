@@ -65,7 +65,7 @@ target_compile_definitions(catui PRIVATE CATUI_SOURCE_DIR="${CMAKE_SOURCE_DIR}" 
 target_link_libraries(catui PRIVATE SDL3::SDL3 ${CMAKE_DL_LIBS})  # dl: loads NVML (core/sensors)
 
 # Downloads game media (library/media).
-add_executable(catui_media src/library/media.cpp src/library/webp.c src/core/json.cpp src/core/platform.cpp src/gfx/canvas.cpp src/gfx/stb.cpp)
+add_executable(catui_media src/library/media.cpp src/library/webp.c src/core/json.cpp src/core/platform.cpp src/core/worker.cpp src/gfx/canvas.cpp src/gfx/stb.cpp)
 target_include_directories(catui_media PRIVATE src)
 target_include_directories(catui_media SYSTEM PRIVATE third_party/stb third_party/simplewebp)
 target_compile_definitions(catui_media PRIVATE CATUI_SOURCE_DIR="${CMAKE_SOURCE_DIR}")

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "core/platform.hpp"
+#include "core/worker.hpp"
 #include "session/session.hpp"
 
 struct SDL_AudioStream;
@@ -84,6 +85,8 @@ private:
     SDL_AudioStream* bite_stream_ = nullptr;
     std::unique_ptr<Bite> bite_;
     std::atomic<bool> biting_ = false;
+    std::atomic<unsigned> bites_ = 0;
+    Worker loader_;
 };
 
 }  // namespace catui

@@ -5,6 +5,7 @@
 #include <deque>
 #include <future>
 #include <map>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -157,6 +158,9 @@ public:
     // (catui core-options) and caches the result until the next scan. Empty if it has none or
     // crashed.
     const GameOptions& core_options(const Core& core);
+    bool reading_options(const Core& core) const { return core_asked_.count(core.path) && !core_failed_.count(core.path); }
+    // off without a window, so scripts always give the same image
+    void read_apart(bool on) { apart_ = on; }
     // Generates missing covers one at a time, in a separate process. Call it every frame. Returns
     // true when one is ready.
     bool make_covers();
@@ -222,7 +226,19 @@ private:
     std::vector<Core> cores_;
     // Installed standalone emulators by id, updated on every scan.
     std::map<std::string, fs::path> programs_;
-    std::map<fs::path, GameOptions> core_options_;
+    struct Known {
+        unsigned scan = 0;
+        GameOptions options;
+    };
+    std::map<fs::path, Known> core_options_;
+    struct Asked {
+        unsigned scan;
+        std::future<std::optional<GameOptions>> answer;
+    };
+    std::atomic<bool> core_stop_{false};
+    std::map<fs::path, Asked> core_asked_;
+    unsigned scans_ = 0;
+    bool apart_ = false;
     // Time of the last failure (SDL_GetTicks), so it can be retried later.
     std::map<fs::path, uint64_t> core_failed_;
     Job covers_, media_, get_, find_, box_;

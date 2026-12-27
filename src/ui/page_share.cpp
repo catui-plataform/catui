@@ -45,8 +45,8 @@ PieceState piece_of(App& app, const Tile& t, SharedPiece& out, bool now) {
     const Motion motion = t.is_media() ? t.media.motion : Motion{};
     if (!file.empty() && moves(file) && app.animations.state(file) != Animations::Failed && app.animations.has_tool()) {
         Showing s;
-        if (app.animations.state(file) != Animations::Ready) return PieceState::Waiting;
-        if (app.animations.show(s, file, 0, motion, w, h, app.theme().panel)) return out = pack_blocks(s.small), PieceState::Ready;
+        if (app.animations.state(file) != Animations::Ready || !app.animations.show(s, file, 0, motion, w, h, app.theme().panel)) return PieceState::Waiting;
+        return out = pack_blocks(s.small), PieceState::Ready;
     }
     const auto image = file.empty() ? nullptr : now ? app.art.image_now(file) : app.art.image(file);
     if (image && image->see_through()) {

@@ -103,7 +103,21 @@ These rules keep the parts separate:
 4. `Presenter::draw` draws the game image and then the canvas to the window.
 5. Wait for the monitor.
 
-Everything runs on one thread, apart from SDL's audio thread, the thread that reads game pictures (`ArtBook`, see [Pictures](#pictures)) and the one that reads the game folders (`Library::scan`). If the desktop does not limit the window to the monitor's refresh rate, the loop waits by itself.
+Everything runs on one thread, apart from SDL's audio thread, the thread that reads game pictures (`ArtBook`, see [Pictures](#pictures)), the one that reads the game folders (`Library::scan`) and a few `Worker` queues (`core/worker`). If the desktop does not limit the window to the monitor's refresh rate, the loop waits by itself.
+
+### The disk
+
+A frame never waits for the disk. On a busy or failing SSD a single read takes longer than a frame, so the first use of anything stuttered. Each `Worker` runs its jobs in order on its own thread:
+
+- `Animations` reads the next frames of what is playing.
+- `Mixer` loads game sounds.
+- `write_later` writes the home, the profile page and the settings. Until a file is written, `read_file` returns its new content. Closing CATui, Android suspending it and deleting a profile wait for the writes (`finish_writes`).
+- `Libretro` writes the battery memory while playing. When a game closes, or Android may end the app, it waits for the write (`flush(true)`).
+- `App` reads all assets once after opening, so the system has them in memory before their first use.
+
+Without a window, animations are read immediately, so scripts always produce the same image.
+
+`Library::scan` waits for the game folders for up to 1.5 s (`patience`). A larger one, like a whole drive, is read in the background, and `Library::update` adds its games when it ends. Any folder can be chosen, so nothing in it may stop CATui from opening: files with names that Windows can't convert to text are skipped, broken links are ignored and each folder is read once, even through a junction. Without a window it always waits.
 
 ### Presenter on slow graphics cards
 
@@ -443,7 +457,7 @@ Every grid used to choose pictures (here, wallpapers, game pictures, collections
 
 - ffmpeg is never linked. It is installed from the CATui store (`store/tools/ffmpeg`), and the system's copy is never used, so every computer has the same version. If it is missing, the player is always asked the same way (`draw_ffmpeg`).
 - `catui animate`, a separate process, runs ffmpeg once per file and saves the frames in `animations/` in the data folder. The limits are 320 pixels on the longest side, 20 frames per second, 20 seconds and 128 MB. A repeated frame only extends the previous one. When the folder exceeds 768 MB, the oldest animations are deleted.
-- The home reads these files as mapped memory (`MappedFile`). There is no disk access during a frame, and the system can free the memory when needed. A frame is copied only when it changes, in the shape of its tile (`Showing`), and is then passed to the presenter as a fine picture.
+- The home reads these files as mapped memory (`MappedFile`). The first access to mapped memory reads the disk, so a thread reads the frames of the next 0.1 s before they are shown. If the disk is late, the tile keeps its previous frame. The system can free the memory when needed. A frame is copied only when it changes, in the shape of its tile (`Showing`), and is then passed to the presenter as a fine picture.
 - Media tiles are drawn every frame over the kept scene (`Still`), never inside it.
 - Without a window (`shot`), files are converted immediately, so scripts always produce the same image.
 
@@ -520,7 +534,7 @@ There are two levels, both passed to the core when it opens (`Settings::options`
 - Per core, chosen in the settings (`Settings::core_options`). Only values that differ from the core's defaults are saved.
 - Per game, chosen in the game panel (`Settings::GameOwn`, by file). Only values that differ from the core's settings are saved.
 
-In the settings, the options are on the core's page in the emulation section, with everything else about that core or emulator. Since no game is running there, `Library::core_options` gets them from a separate process (`catui core-options`), which loads the core just for this, once per scan. Only successful answers are kept. If it fails, because the core crashed or the program was being replaced, it tries again after 10 s, not every frame.
+In the settings, the options are on the core's page in the emulation section, with everything else about that core or emulator. Since no game is running there, `Library::core_options` gets them from a separate process (`catui core-options`), which loads the core just for this, once per scan. The page never waits for it: it says that the options are being read, or keeps the previous ones after a scan. The rows below them only appear afterwards, so the focus stays in place. A core that does not answer in 20 s is stopped. Only successful answers are kept. If it fails, because the core crashed or the program was being replaced, it tries again after 10 s, not every frame.
 
 An option with only yes and no is shown as a switch. Text that does not fit is never cut with "...": it fades at the end (`draw_fitted`), and when focused it scrolls to show the rest, one text at a time (`fitted_turn`).
 
@@ -1166,7 +1180,7 @@ ffmpeg -i x.wav -ar 32000 -ac 2 -c:a libvorbis -q:a 5 x.ogg
 
 ## Game sounds
 
-A game can have its own sound (`Mixer::bite`): its sound from iiDB (MP3) or one added by the player (MP3, Ogg or WAV). It plays on a separate stream. The file is read once, when requested, and decoded gradually (`dr_mp3`, one file, MIT-0 or public domain, in `third_party/dr_libs`).
+A game can have its own sound (`Mixer::bite`): its sound from iiDB (MP3) or one added by the player (MP3, Ogg or WAV). It plays on a separate stream. The file is read once by a thread, when requested, and decoded gradually (`dr_mp3`, one file, MIT-0 or public domain, in `third_party/dr_libs`).
 
 The music fades out (0.5 s) and pauses. After the sound there is a short silence (0.9 s), and the music then returns slowly (2.2 s) from where it stopped. When the music only played more quietly, it competed with the sound. When it stopped and returned at once, it felt abrupt.
 

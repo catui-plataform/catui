@@ -22,6 +22,7 @@ constexpr uintmax_t kFolder = uintmax_t(768) << 20;
 constexpr char kMagic[8] = {'C', 'A', 'T', 'A', 'N', 'I', 'M', '1'};
 // Magic number, width, height, frame count and a reserved field, 4 bytes each.
 constexpr size_t kHead = 24;
+constexpr uint64_t kFresh = 10000;  // ms a frame stays in memory after being read
 // File format: header, RGBA frames, then the duration of each frame in ms (4 bytes each).
 
 fs::path folder() { return data_dir() / "animations"; }
@@ -182,23 +183,58 @@ Media media_of(const Json& j) {
 
 void Animations::make_apart(bool on) { apart_ = on; }
 
-Animations::Clip* Animations::clip(const fs::path& file) {
-    const std::string key = file.string();
-    if (auto it = clips_.find(key); it != clips_.end()) return it->second.used = ++asks_, &it->second;
-    Clip c;
-    if (!c.map.open(made_of(file)) || c.map.size() < kHead || std::memcmp(c.map.data(), kMagic, 8) != 0) return nullptr;
-    const uint8_t* p = c.map.data();
-    c.w = int(word(p + 8)), c.h = int(word(p + 12)), c.count = int(word(p + 16));
-    const size_t bytes = size_t(c.w) * size_t(c.h) * 4;
-    if (c.w <= 0 || c.h <= 0 || c.w > kSide || c.h > kSide || c.count <= 0 || c.map.size() != kHead + size_t(c.count) * (bytes + 4)) return nullptr;
+const uint8_t* Animations::Clip::frame(int i) const { return map.data() + kHead + size_t(i) * size_t(w) * size_t(h) * 4; }
+
+Animations::ClipPtr Animations::open(const fs::path& file) {
+    auto c = std::make_shared<Clip>();
+    if (!c->map.open(made_of(file)) || c->map.size() < kHead || std::memcmp(c->map.data(), kMagic, 8) != 0) return nullptr;
+    const uint8_t* p = c->map.data();
+    c->w = int(word(p + 8)), c->h = int(word(p + 12)), c->count = int(word(p + 16));
+    const size_t bytes = size_t(c->w) * size_t(c->h) * 4;
+    if (c->w <= 0 || c->h <= 0 || c->w > kSide || c->h > kSide || c->count <= 0 || c->map.size() != kHead + size_t(c->count) * (bytes + 4)) return nullptr;
     uint32_t at = 0;
-    for (int i = 0; i < c.count; ++i) c.ends.push_back(at += std::max(1u, word(p + kHead + size_t(c.count) * bytes + size_t(i) * 4)));
+    for (int i = 0; i < c->count; ++i) c->ends.push_back(at += std::max(1u, word(c->frame(c->count) + size_t(i) * 4)));
+    c->asked.resize(size_t(c->count)), c->read = std::vector<std::atomic<uint64_t>>(size_t(c->count));
+    return c;
+}
+
+Animations::ClipPtr Animations::clip(const fs::path& file) {
+    const auto it = clips_.find(file.string());
+    if (it == clips_.end()) return nullptr;
+    return it->second->used = SDL_GetTicks(), it->second;
+}
+
+void Animations::keep(const std::string& key, ClipPtr clip) {
+    tried_.insert(key);
+    if (!clip) return;
+    const uint64_t now = SDL_GetTicks();
     if (clips_.size() >= 16) {
-        const auto old = std::min_element(clips_.begin(), clips_.end(), [](const auto& a, const auto& b) { return a.second.used < b.second.used; });
-        tried_.erase(old->first), clips_.erase(old);
+        const auto old = std::min_element(clips_.begin(), clips_.end(), [](const auto& a, const auto& b) { return a.second->used < b.second->used; });
+        if (!apart_ || old->second->used + 1000 < now) tried_.erase(old->first), clips_.erase(old);
     }
-    c.used = ++asks_;
-    return &(clips_[key] = std::move(c));
+    clip->used = now;
+    clips_[key] = std::move(clip);
+}
+
+void Animations::take_opened() {
+    std::vector<std::pair<std::string, ClipPtr>> opened;
+    {
+        const std::lock_guard hold(lock_);
+        opened.swap(opened_);
+    }
+    for (auto& [key, clip] : opened) opening_.erase(key), keep(key, std::move(clip));
+}
+
+void Animations::read_ahead(const ClipPtr& clip, int frame) {
+    const uint64_t now = std::max<uint64_t>(1, SDL_GetTicks());
+    uint64_t& asked = clip->asked[size_t(frame)];
+    if (asked && now - asked < kFresh / 2) return;
+    asked = now;
+    reader_.add([clip, frame] {
+        const volatile uint8_t* p = clip->frame(frame);
+        for (size_t i = 0, n = size_t(clip->w) * size_t(clip->h) * 4; i < n; i += 4096) p[i];
+        clip->read[size_t(frame)] = std::max<uint64_t>(1, SDL_GetTicks());
+    });
 }
 
 const fs::path& Animations::tool() {
@@ -210,10 +246,23 @@ void Animations::look_for_tool() { tool_known_ = false; }
 
 Animations::State Animations::state(const fs::path& file) {
     const std::string key = file.string();
-    if (clips_.count(key)) return clip(file), Ready;
+    if (apart_) take_opened();
+    if (clip(file)) return Ready;
     if (failed_.count(key)) return Failed;
     if (doing_ == file || std::find(waiting_.begin(), waiting_.end(), file) != waiting_.end()) return Working;
-    if (tried_.insert(key).second && clip(file)) return Ready;
+    if (!tried_.count(key)) {
+        if (apart_) {
+            if (opening_.insert(key).second)
+                reader_.add([this, file, key] {
+                    ClipPtr opened = open(file);
+                    const std::lock_guard hold(lock_);
+                    opened_.emplace_back(key, std::move(opened));
+                });
+            return Reading;
+        }
+        keep(key, open(file));
+        if (clip(file)) return Ready;
+    }
     if (tool().empty()) return NoTool;
     waiting_.push_back(file);
     if (!apart_) {  // Without a window, scripts need the result right away.
@@ -235,7 +284,7 @@ void Animations::start() {
 
 void Animations::update() {
     if (!doing_.empty() && !job_.busy()) {
-        if (tried_.insert(doing_.string()), !clip(doing_)) failed_[doing_.string()] = true, log("no animation of %s", doing_.string().c_str());
+        if (keep(doing_.string(), open(doing_)); !clip(doing_)) failed_[doing_.string()] = true, log("no animation of %s", doing_.string().c_str());
         doing_.clear();
     }
     if (int code = 0; job_.busy() && job_.ended(code)) return update();
@@ -243,17 +292,24 @@ void Animations::update() {
 }
 
 bool Animations::show(Showing& s, const fs::path& file, double time, const Motion& motion, int w, int h, Color back) {
-    Clip* c = w > 0 && h > 0 ? clip(file) : nullptr;
+    const ClipPtr c = w > 0 && h > 0 ? clip(file) : nullptr;
     if (!c) return false;
-    const uint32_t total = c->ends.back();
-    uint64_t ms = uint64_t(std::max(0.0, time) * 1000 * double(motion.speed));
-    if (motion.loop == Motion::PingPong) {
-        ms %= uint64_t(total) * 2;
-        if (ms >= total) ms = uint64_t(total) * 2 - 1 - ms;
-    } else ms %= total;
-    const int frame = int(std::upper_bound(c->ends.begin(), c->ends.end(), uint32_t(ms)) - c->ends.begin());
-    const Color* from = reinterpret_cast<const Color*>(c->map.data() + kHead + size_t(std::min(frame, c->count - 1)) * size_t(c->w) * size_t(c->h) * 4);
-    make(s, c, frame, from, c->w, c->h, motion, w, h, back);
+    auto frame_at = [&](double at) {
+        const uint32_t total = c->ends.back();
+        uint64_t ms = uint64_t(std::max(0.0, at) * 1000 * double(motion.speed));
+        if (motion.loop == Motion::PingPong) {
+            ms %= uint64_t(total) * 2;
+            if (ms >= total) ms = uint64_t(total) * 2 - 1 - ms;
+        } else ms %= total;
+        return std::min(int(std::upper_bound(c->ends.begin(), c->ends.end(), uint32_t(ms)) - c->ends.begin()), c->count - 1);
+    };
+    const int frame = frame_at(time);
+    if (apart_) {
+        for (const double ahead : {0.0, 0.05, 0.1}) read_ahead(c, frame_at(time + ahead));
+        const uint64_t read = c->read[size_t(frame)];
+        if (!read || SDL_GetTicks() > read + kFresh) return s.fine && s.clip == c.get() && s.w == w && s.h == h;
+    }
+    make(s, c.get(), frame, reinterpret_cast<const Color*>(c->frame(frame)), c->w, c->h, motion, w, h, back);
     return true;
 }
 

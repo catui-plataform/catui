@@ -13,6 +13,8 @@
 #include <cstring>
 #include <ctime>
 #include <fstream>
+#include <map>
+#include <memory>
 #include <mutex>
 #include <utility>
 #ifdef _WIN32
@@ -39,9 +41,53 @@
 #include <sys/system_properties.h>
 #endif
 
+#include "core/worker.hpp"
+
 namespace catui {
 
+namespace {
+struct Writes {
+    std::mutex lock;
+    std::map<fs::path, std::shared_ptr<const std::string>> pending;
+    Worker worker;  // last, its jobs use the members above
+    ~Writes() { worker.wait(); }
+};
+Writes& writes() {
+    static Writes all;
+    return all;
+}
+}  // namespace
+
+void write_later(const fs::path& path, std::string data) {
+    Writes& w = writes();
+    const auto text = std::make_shared<const std::string>(std::move(data));
+    {
+        const std::lock_guard hold(w.lock);
+        w.pending[path] = text;
+    }
+    w.worker.add([&w, path, text] {
+        auto latest = [&] {
+            const auto it = w.pending.find(path);
+            return it != w.pending.end() && it->second == text;
+        };
+        {
+            const std::lock_guard hold(w.lock);
+            if (!latest()) return;
+        }
+        if (!write_file(path, text->data(), text->size())) log("could not write %s", path.string().c_str());
+        const std::lock_guard hold(w.lock);
+        if (latest()) w.pending.erase(path);
+    });
+}
+
+void finish_writes() { writes().worker.wait(); }
+
 std::optional<std::vector<uint8_t>> read_file(const fs::path& path) {
+    {
+        Writes& w = writes();
+        const std::lock_guard hold(w.lock);
+        if (const auto it = w.pending.find(path); it != w.pending.end()) return std::vector<uint8_t>(it->second->begin(), it->second->end());
+    }
     std::ifstream in(path, std::ios::binary | std::ios::ate);
     if (!in) return std::nullopt;
     std::vector<uint8_t> data(size_t(in.tellg()));

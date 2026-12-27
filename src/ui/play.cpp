@@ -386,7 +386,7 @@ private:
         since_ = -1;  // Don't count the time while paused as a frame.
         wait_release_ = !on;  // Don't pass the button that closed the dock to the game.
         app.mixer.game_pause(on);
-        if (on) session_->flush(), still_ = copy(session_->grab());
+        if (on) session_->flush(false), still_ = copy(session_->grab());
         session_->pause(on);
     }
     Desktop desktop(App& app) const {

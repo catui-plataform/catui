@@ -563,8 +563,7 @@ void Settings::save() const {
     me["stats"] = over;
     if (Json mine = look_json(look, defaults); mine.size()) me["look"] = mine;
     if (apart && inside) {
-        const std::string text = me.dump(2) + "\n";
-        write_file(profile_config_dir() / "config.json", text.data(), text.size());
+        write_later(profile_config_dir() / "config.json", me.dump(2) + "\n");
     }
     // A root profile also uses this file, so keep its values if another profile is active.
     Json j = apart || !inside ? read_json(config_dir() / "config.json") : me;
@@ -596,13 +595,13 @@ void Settings::save() const {
         for (const auto& [key, value] : computer.obj())
             if (!j.has(key)) now.obj().erase(key);
     computer = std::move(j);
-    const std::string text = now.dump(2) + "\n";
-    write_file(config_dir() / "config.json", text.data(), text.size());
+    write_later(config_dir() / "config.json", now.dump(2) + "\n");
 }
 
 App::App(bool visible) : guest(visible ? guest_name() : "guest4334"), visible(visible) {
     animations.make_apart(visible);
     art.read_apart(visible);
+    library.read_apart(visible);
     profiles.load();
     // Write the file, so the next start doesn't treat this as an install from before profiles.
     if (profiles.empty()) profiles.save();
@@ -619,6 +618,13 @@ App::App(bool visible) : guest(visible ? guest_name() : "guest4334"), visible(vi
         mixer.set_levels(settings.music_volume, settings.interface_volume, settings.games_volume);
     }
     rescan();
+    // load the assets into the disk cache
+    if (visible)
+        assets_.add([this] {
+            std::error_code ec;
+            for (fs::recursive_directory_iterator it(asset_path(""), ec), end; !ec && it != end; it.increment(ec))
+                if (std::error_code failed; it->is_regular_file(failed)) assets_.add([file = it->path()] { read_file(file); });
+        });
     library.set_media_key(settings.iidb_key), library.set_launchbox(settings.launchbox);
     updates.load();
 }
@@ -1017,6 +1023,7 @@ void App::play_party() {
 
 void App::rest() {
     if (Screen* game = open_game()) game->rest();
+    finish_writes();
 }
 
 void App::close_games() {

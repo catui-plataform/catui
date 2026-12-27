@@ -147,6 +147,7 @@ static int run(First first, std::vector<std::string> script = {}, const std::str
             }
         }
         app.library.pause(), app.app_art.pause();
+        finish_writes();
         SDL_DestroyWindow(window);
     }
     SDL_Quit();

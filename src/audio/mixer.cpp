@@ -108,6 +108,7 @@ void Mixer::Close::operator()(stb_vorbis* v) const { stb_vorbis_close(v); }
 Mixer::Mixer() = default;
 
 Mixer::~Mixer() {
+    loader_.stop();
     // Destroy it first, so its callback stops running.
     if (bite_stream_) SDL_DestroyAudioStream(bite_stream_);
     if (music_) SDL_DestroyAudioStream(music_);
@@ -224,18 +225,25 @@ void Mixer::set_levels(float music, float interface, float games) {
 
 void Mixer::bite(const std::string& file) {
     if (!bite_stream_) return;
-    std::unique_ptr<Bite> next;
-    if (!file.empty()) {
-        next = std::make_unique<Bite>();
-        if (!next->sound.open(file) || !next->sound.plays()) log("cannot play %s", file.c_str()), next.reset();
+    const unsigned turn = ++bites_;
+    if (file.empty()) {
+        SDL_LockAudioStream(bite_stream_);
+        if (bite_) bite_->stopping = true;
+        SDL_UnlockAudioStream(bite_stream_);
+        return;
     }
-    SDL_LockAudioStream(bite_stream_);
-    if (next) {
-        SDL_ClearAudioStream(bite_stream_);
-        SDL_SetAudioStreamFormat(bite_stream_, &next->sound.spec, nullptr);
-        std::swap(bite_, next), biting_ = true;
-    } else if (bite_) bite_->stopping = true;
-    SDL_UnlockAudioStream(bite_stream_);
+    loader_.add([this, file, turn] {
+        if (turn != bites_) return;
+        auto next = std::make_unique<Bite>();
+        if (!next->sound.open(file) || !next->sound.plays()) log("cannot play %s", file.c_str()), next.reset();
+        SDL_LockAudioStream(bite_stream_);
+        if (turn == bites_ && next) {
+            SDL_ClearAudioStream(bite_stream_);
+            SDL_SetAudioStreamFormat(bite_stream_, &next->sound.spec, nullptr);
+            std::swap(bite_, next), biting_ = true;
+        } else if (turn == bites_ && bite_) bite_->stopping = true;
+        SDL_UnlockAudioStream(bite_stream_);
+    });
 }
 
 void Mixer::feed_bite(void* me, SDL_AudioStream* stream, int wanted, int) {

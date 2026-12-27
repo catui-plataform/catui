@@ -9,6 +9,7 @@
 #include "library/saves.hpp"
 
 #include <SDL3/SDL_endian.h>
+#include <SDL3/SDL_iostream.h>
 #include <SDL3/SDL_process.h>
 #include <SDL3/SDL_timer.h>
 
@@ -486,7 +487,7 @@ static std::string pc_name(const fs::path& exe) {
     return clean_name(exe.stem().string());
 }
 
-Library::~Library() { stop_walk(), pause(); }
+Library::~Library() { core_stop_ = true, stop_walk(), pause(); }
 
 static Json json_of(const fs::path& file) {  // Returns null if it's missing or invalid.
     try {
@@ -544,42 +545,65 @@ int print_core_options(const fs::path& core, bool portuguese) {
     return 0;
 }
 
-const GameOptions& Library::core_options(const Core& core) {
-    if (const auto it = core_options_.find(core.path); it != core_options_.end()) return it->second;
-    static const GameOptions none;
-    // Don't retry on every frame, or a core that always crashes would slow everything down.
-    if (const auto failed = core_failed_.find(core.path); failed != core_failed_.end() && SDL_GetTicks() - failed->second < 10000) return none;
-    const std::string self = self_path().string(), path = core.path.string(), language = portuguese() ? "pt" : "en";
-    const char* args[] = {self.c_str(), "core-options", path.c_str(), language.c_str(), nullptr};
+static std::optional<GameOptions> ask_core(const std::string& path, bool pt, const std::atomic<bool>& stop) {
+    constexpr uint64_t kLongest = 20000;
+    const std::string self = self_path().string();
+    const char* args[] = {self.c_str(), "core-options", path.c_str(), pt ? "pt" : "en", nullptr};
     SDL_Process* process = SDL_CreateProcess(args, true);
-    if (!process) return log("core-options %s: no process", path.c_str()), none;
-    size_t size = 0;
-    int code = -1;
-    // This blocks, but loading a core only for its options is fast.
-    char* text = static_cast<char*>(SDL_ReadProcess(process, &size, &code));
-    SDL_DestroyProcess(process);
-    // Failures are not cached, so they are retried.
-    GameOptions out;
-    bool answered = false;
-    try {
-        if (code == 0 && text) {
-            const Json j = Json::parse(std::string_view(text, size));
-            for (const Json& g : j["groups"].arr()) out.groups.push_back({g.arr().at(0).str_or(""), g.arr().at(1).str_or("")});
-            for (const Json& o : j["all"].arr()) {
-                GameOption one{o["key"].str_or(""), o["group"].str_or(""), o["label"].str_or(""), o["info"].str_or("")};
-                for (const Json& v : o["values"].arr()) one.values.push_back({v.arr().at(0).str_or(""), v.arr().at(1).str_or("")});
-                one.fallback = one.value = o["fallback"].str_or("");
-                if (!one.key.empty() && !one.values.empty()) out.all.push_back(std::move(one));
-            }
-            answered = true;
-        } else log("core-options %s: no answer (code %d)", path.c_str(), code);
-    } catch (const std::exception& e) {
-        log("core-options %s: %s", path.c_str(), e.what());
+    if (!process) return log("core-options %s: no process", path.c_str()), std::nullopt;
+    SDL_IOStream* from = SDL_GetProcessOutput(process);
+    std::string text;
+    const uint64_t start = SDL_GetTicks();
+    bool ended = false;
+    while (!ended && !stop && SDL_GetTicks() - start < kLongest) {
+        char part[4096];
+        const size_t n = SDL_ReadIO(from, part, sizeof part);
+        text.append(part, n);
+        if (n == 0 && !(ended = SDL_GetIOStatus(from) != SDL_IO_STATUS_NOT_READY)) SDL_Delay(2);
     }
-    SDL_free(text);
-    if (!answered) return core_failed_[core.path] = SDL_GetTicks(), none;
+    if (!ended) SDL_KillProcess(process, true);
+    int code = -1;
+    SDL_WaitProcess(process, true, &code);
+    SDL_DestroyProcess(process);
+    if (stop) return std::nullopt;
+    if (!ended || code != 0) return log("core-options %s: no answer (code %d)", path.c_str(), code), std::nullopt;
+    try {
+        GameOptions out;
+        const Json j = Json::parse(text);
+        for (const Json& g : j["groups"].arr()) out.groups.push_back({g.arr().at(0).str_or(""), g.arr().at(1).str_or("")});
+        for (const Json& o : j["all"].arr()) {
+            GameOption one{o["key"].str_or(""), o["group"].str_or(""), o["label"].str_or(""), o["info"].str_or("")};
+            for (const Json& v : o["values"].arr()) one.values.push_back({v.arr().at(0).str_or(""), v.arr().at(1).str_or("")});
+            one.fallback = one.value = o["fallback"].str_or("");
+            if (!one.key.empty() && !one.values.empty()) out.all.push_back(std::move(one));
+        }
+        return out;
+    } catch (const std::exception& e) {
+        return log("core-options %s: %s", path.c_str(), e.what()), std::nullopt;
+    }
+}
+
+const GameOptions& Library::core_options(const Core& core) {
+    static const GameOptions none;
+    const auto known = core_options_.find(core.path);
+    if (known != core_options_.end() && known->second.scan == scans_) return known->second.options;
+    const GameOptions& meanwhile = known != core_options_.end() ? known->second.options : none;
+    auto asked = core_asked_.find(core.path);
+    if (asked == core_asked_.end()) {
+        // don't retry a crashing core every frame
+        if (const auto failed = core_failed_.find(core.path); failed != core_failed_.end() && SDL_GetTicks() - failed->second < 10000) return meanwhile;
+        asked = core_asked_.emplace(core.path, Asked{scans_, std::async(apart_ ? std::launch::async : std::launch::deferred,
+                                                                       [this, path = core.path.string(), pt = portuguese()] { return ask_core(path, pt, core_stop_); })}).first;
+    }
+    if (apart_ && asked->second.answer.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return meanwhile;
+    const unsigned scan = asked->second.scan;
+    std::optional<GameOptions> got = asked->second.answer.get();
+    core_asked_.erase(asked);
+    if (!got) return core_failed_[core.path] = SDL_GetTicks(), meanwhile;
     core_failed_.erase(core.path);
-    return core_options_[core.path] = std::move(out);
+    Known& now = core_options_[core.path];
+    now = {scan, std::move(*got)};
+    return now.options;
 }
 
 // PC games have thousands of small .bin files
@@ -653,7 +677,7 @@ bool Library::update() {
 void Library::list_games() {
     const auto& [folders, installed, pc_games, proton, chosen] = wanted_;
     pause();
-    core_options_.clear(), core_failed_.clear();
+    ++scans_, core_failed_.clear();
     games_.clear(), waiting_.clear(), cores_.clear(), ++changes_;
     next_ = media_next_ = 0, media_stop_ = MediaState::Off, launchbox_offline_ = false;
     std::error_code ec;
