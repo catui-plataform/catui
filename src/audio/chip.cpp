@@ -8,14 +8,13 @@ namespace catui {
 
 static constexpr double kTurn = 2 * std::numbers::pi;
 static constexpr int kChunk = 32;  // Samples between changes of pitch and volume.
-static constexpr int kScale[Tune::kNotes] = {0, 2, 4, 5, 7, 9, 11, 12};
 static constexpr float kFeedback = 0.3f;
 struct Shape {
     int lowest;  // MIDI note of the lowest one.
     float level, sustain, decay, release;  // decay and release in seconds.
     float echo;
 };
-static constexpr Shape kShapes[Tune::Drums] = {{72, 0.2f, 0.5f, 0.14f, 0.03f, 0.22f}, {48, 0.36f, 0.85f, 0.2f, 0.03f, 0}};
+static constexpr Shape kShapes[Tune::Drums] = {{72, 0.2f, 0.5f, 0.14f, 0.03f, 0.22f}, {36, 0.34f, 0.3f, 0.32f, 0.06f, 0.12f}, {36, 0.36f, 0.85f, 0.2f, 0.03f, 0}};
 
 // Smooths the jumps of a pulse wave (PolyBLEP), which would sound harsh on high notes.
 static float edge(double phase, double step) {
@@ -41,10 +40,10 @@ void Chip::restart() {
     std::fill(echo_.begin(), echo_.end(), 0.f);
 }
 
-void Chip::strike(int track, int note, double seconds) {
+void Chip::strike(int track, int note, double seconds, int shift) {
     if (track == Tune::Drums) return void(drums_[size_t(note - 1)] = {0, 0, true});
     Voice& v = voices_[size_t(track)];
-    v.freq = 440 * std::pow(2, (kShapes[track].lowest + kScale[note - 1] - 69) / 12.0);
+    v.freq = 440 * std::pow(2, (kShapes[track].lowest + Tune::semitones(note) + shift - 69) / 12.0);
     v.age = 0, v.length = int(seconds * kRate), v.on = true;
 }
 
@@ -55,7 +54,7 @@ void Chip::step_on() {
         const auto& notes = tune_.notes[size_t(track)];
         // A note followed by an empty step lasts for both, so the song isn't choppy.
         const bool longer = s + 1 < tune_.steps() && !notes[size_t(s + 1)];
-        if (const int note = notes[size_t(s)]) strike(track, note, (longer ? 2 : 1) * tune_.step_time() - 0.012);
+        if (const int note = notes[size_t(s)]) strike(track, note, (longer ? 2 : 1) * tune_.step_time() - 0.012, tune_.shift());
     }
     step_ = s, next_ = s + 1, left_ += tune_.step_time() * kRate;
 }
@@ -89,10 +88,16 @@ void Chip::play(Voice& v, int track, float* out, float* echo, int frames) {
     if (over > 0) to *= std::max(0.f, 1 - over / shape.release);
     double freq = v.freq;
     if (track == Tune::Melody && age > 0.28f) freq *= 1 + 0.006 * std::min(1.f, (age - 0.28f) / 0.2f) * std::sin(kTurn * 5.6 * age);
-    const double step = freq / kRate;
+    const double step = freq / kRate, other = step * 1.004;
+    const float open = 1 - std::exp(-float(kTurn) * (1100 + 3200 * std::exp(-age / 0.09f)) / kRate);  // bright when plucked, then darker
+    auto guitar = [&] {
+        const float strings = 0.6f * pulse(v.phase, step, 0.5) + 0.4f * pulse(v.second, other, 0.3);
+        v.second += other, v.second -= std::floor(v.second);
+        return v.low += open * (strings - v.low);
+    };
     for (int i = 0; i < frames; ++i) {
         const float level = v.level + (to - v.level) * float(i + 1) / float(frames);
-        const float s = level * (track == Tune::Bass ? triangle(v.phase) : pulse(v.phase, step, 0.25));
+        const float s = level * (track == Tune::Bass ? triangle(v.phase) : track == Tune::Guitar ? guitar() : pulse(v.phase, step, 0.25));
         out[2 * i] += s * shape.level, out[2 * i + 1] += s * shape.level, echo[i] += s * shape.level * shape.echo;
         v.phase += step, v.phase -= std::floor(v.phase);
     }

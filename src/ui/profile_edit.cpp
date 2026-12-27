@@ -65,6 +65,10 @@ void ProfileHead::draw(App& app, Canvas& c, const Rect& r, const PageLook& page,
     const int after = x + Canvas::text_width(name, big ? Font::Big : Font::Small) + 7, handle_w = Canvas::text_width(handle, Font::Thin);
     const bool named = !handle.empty() && after + handle_w <= x + most;
     if (named) said = std::max(said, after + handle_w - x);
+    const int song_x = named ? after + handle_w + 7 : after;
+    const int song_w = tune_tag_width(page.song);
+    const bool sung = !page.song.empty(), beside = song_x + song_w <= x + most;
+    if (sung && beside) said = std::max(said, song_x + song_w - x);
     const int tags = badges_width(app.account.tags);
     if (tags) said = std::max(said, std::min(most, tags));
     const bool wide = r.w > 330;
@@ -73,11 +77,15 @@ void ProfileHead::draw(App& app, Canvas& c, const Rect& r, const PageLook& page,
     c.fill_round({pic.x, pic.y, from - pic.x, pic.h}, ground, radius), c.fill({pic.x + radius, pic.y, from - pic.x - radius, pic.h}, ground);
     if (over > 0) draw_veil(c, veil_, {from, pic.y, over, pic.h}, ground);
     app.player_bubble.draw_me(app, c, pic.x + 14 + face / 2, r.cy(), face);
-    face_ = {pic.x + 14, r.cy() - face / 2, face, face};
-    int y = r.cy() - (tags ? 37 : 25);
+    // the song takes a line of its own if it doesn't fit beside the name
+    const int line = sung && !beside ? kTuneTagH + 2 : 0;
+    int y = r.cy() - (tags ? 37 : 25) - line / 2;
     c.text(x, y + (big ? 0 : 4), name, t.text, big ? Font::Big : Font::Small);
     if (named) c.text(after, y + 4, handle, mix(t.dim, t.text, 0.4f), Font::Thin);
+    song_ = {beside ? song_x : x, beside ? y - 1 : y + 27, song_w, kTuneTagH};
+    ground_ = ground;
     c.text(x, y + 17, phrase, page.phrase.empty() ? mix(t.dim, ground, 0.4f) : t.dim);
+    y += line;
     tags_ = {x, y + 30, most, tags ? kBadge : 0};
     y += tags ? 57 : 35;
     const int bar = std::min(most, 120);
@@ -89,7 +97,7 @@ void ProfileHead::draw(App& app, Canvas& c, const Rect& r, const PageLook& page,
 
 void ProfileHead::draw_over(App& app, Canvas& c, const PageLook& page) const {
     if (tags_.h) draw_badges(app, c, tags_.x, tags_.y, tags_.w, app.account.tags);
-    if (!page.song.empty()) draw_tune_notes(app, c, face_.right() - 6, face_.y + 14);
+    if (!page.song.empty()) draw_tune_tag(app, c, song_.x, song_.y, page.song, ground_);
 }
 
 void ProfileEdit::open(App& app, PageLook& page) {

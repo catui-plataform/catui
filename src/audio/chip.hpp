@@ -17,14 +17,15 @@ public:
     void restart();
     // Adds stereo samples to out. Without `running` it only plays what was already struck.
     void read(float* out, int frames, bool running);
-    // Plays a single note, or a drum on the drum track.
-    void strike(int track, int note, double seconds);
+    // Plays a single note, or a drum on the drum track. shift: Tune::shift().
+    void strike(int track, int note, double seconds, int shift);
     double step() const { return step_; }  // Current position, with a fraction.
 
 private:
     struct Voice {
-        double freq = 0, phase = 0;
+        double freq = 0, phase = 0, second = 0;  // second: phase of the other string of the guitar
         int age = 0, length = 0;
+        float low = 0;  // low-pass filter of the guitar
         float level = 0;  // Current envelope, so a new note never clicks.
         bool on = false;
     };

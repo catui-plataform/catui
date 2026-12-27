@@ -88,7 +88,6 @@ void FriendPage::draw_head(App& app, Canvas& c, const Rect& cover, const Friend&
     c.fill_round(face.grown(3), page && !page->color.empty() && color_.made ? color_.made : t.panel, radius + 3);
     draw_friend(app, c, face.cx(), face.cy(), size, f, f.here);
     draw_badges(app, c, x, cover.bottom() - kBadge - 3, right - x, f.tags);
-    if (page && !page->song.empty()) draw_tune_notes(app, c, face.right() - 6, face.y + 12);
     const Level level = level_of(f.xp);
     const std::string at = tr("nível ", "level ") + std::to_string(level.level);
     constexpr int kBar = 70;
@@ -99,7 +98,13 @@ void FriendPage::draw_head(App& app, Canvas& c, const Rect& cover, const Friend&
     c.text(x, y + (big ? 0 : 4), name, t.text, big ? Font::Big : Font::Small);
     const std::string handle = f.handle.empty() ? "" : handle_text(f.handle);
     const int after = x + Canvas::text_width(name, big ? Font::Big : Font::Small) + 7;
-    if (!handle.empty() && after + Canvas::text_width(handle, Font::Thin) <= x + room) c.text(after, y + 4, handle, mix(t.dim, t.text, 0.4f), Font::Thin);
+    const bool named = !handle.empty() && after + Canvas::text_width(handle, Font::Thin) <= x + room;
+    if (named) c.text(after, y + 4, handle, mix(t.dim, t.text, 0.4f), Font::Thin);
+    if (page && !page->song.empty()) {
+        const int song_x = named ? after + Canvas::text_width(handle, Font::Thin) + 7 : after;
+        const bool beside = song_x + tune_tag_width(page->song) <= x + room;
+        draw_tune_tag(app, c, beside ? song_x : x, beside ? y - 1 : cover.y + 6, page->song, tinted(page->color, t.panel, 0.13f));
+    }
     if (page && !page->phrase.empty()) {
         std::vector<std::string> lines = wrap(page->phrase, right - x);
         if (narrow) y += 9;

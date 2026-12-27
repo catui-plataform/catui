@@ -1,5 +1,5 @@
 // Page of the profile editor where the player composes the song of their profile page (core/tune).
-// The three tracks are always visible, one above the other, and every step is a little creature that
+// The four tracks are always visible, one above the other, and every step is a little creature that
 // sings a higher note the higher it is.
 #pragma once
 #include <array>
@@ -13,14 +13,17 @@
 
 namespace catui {
 
-// Notes floating up from a point, shown on the profile pages that have a song.
-void draw_tune_notes(App& app, Canvas& c, int x, int y);
+// Tag beside the name on the profile pages that have a song: a creature for each track, jumping
+// with its notes. The guitar is only there if the song has it.
+constexpr int kTuneTagH = 14;
+int tune_tag_width(const Tune& tune);
+void draw_tune_tag(App& app, Canvas& c, int x, int y, const Tune& tune, Color ground);
 // A song in small, one part at a time. now: step that is playing, or -1.
 void draw_tune_small(Canvas& c, const Rect& r, const Tune& tune, int now, Color ink);
 
 class TuneEdit final : public OwnPage {
 public:
-    static constexpr int kW = 366, kH = 206;  // Size of the popup without its hints.
+    static constexpr int kW = 432, kH = 262;  // Size of the popup without its hints.
     Tune tune;  // Set it before start().
     void start(App& app) override;
     Went act(App& app, Act a) override;
@@ -53,8 +56,16 @@ private:
     void pull(App& app, float y, const Grid& g);
     void draw_tools(App& app, Canvas& c, const Rect& r);
     void draw_track(App& app, Canvas& c, const Grid& g, int track, int now);
+    void draw_keys(App& app, Canvas& c, const Rect& r);
+    void set_key(App& app, int to);
+    void turn(App& app, int page, int size);  // size: steps on each page
+    void let_go(App& app);
 
-    int track_ = 0, step_ = 0;
+    enum class On { Tools, Notes, Keys };  // From top to bottom.
+    On on_ = On::Notes;
+    int track_ = 0, step_ = 0, tool_ = 0;
+    int shown_ = Tune::kPart;  // steps on each page, fewer in a narrow window
+    bool grabbed_ = false;  // Ok is held on a note, up and down change it
     std::array<uint8_t, Tune::kTracks> last_{};  // Last note used in each track, for the next one.
     bool playing_ = false, changed_ = false;
     float at_ = 0, cat_ = 0;

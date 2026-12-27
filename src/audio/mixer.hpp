@@ -45,7 +45,7 @@ public:
     // Current step of the tune with a fraction, or -1 without an audio device.
     float tune_at() const { return tune_stream_ ? tune_at_.load() : -1; }
     // Plays a single note or drum, see Chip::strike.
-    void note(int track, int note);
+    void note(int track, int note, int shift = 0);
 
     void game_start(double sample_rate);
     void game_stop();

@@ -17,7 +17,7 @@ namespace catui {
 // View: toggles how a screen shows its content. Notices: player page, search in the library, or
 // clear history in the store. PrevArea, NextArea: previous or next screen on the dock. Start:
 // confirms text input, otherwise it belongs to the game.
-enum class Act { None, Up, Down, Left, Right, Ok, Back, Menu, Edit, PrevPage, NextPage, View, Notices, Debug, PrevArea, NextArea, Start, Count };
+enum class Act { None, Up, Down, Left, Right, Ok, Back, Menu, Edit, PrevPage, NextPage, View, Notices, Debug, PrevArea, NextArea, Start, Copy, Paste, Count };
 
 // Maps keys and gamepad buttons to an Act. Button prompts show the first entry of each list
 // (Input::prompt). Buttons are identified by position (SDL_GamepadButton), not by their label.
@@ -101,8 +101,8 @@ public:
     // Whether the cursor is visible. Hidden by the gamepad, shown again by the mouse.
     bool pointer = true;
     bool typing = false;  // The screen wants text input, so letters are not treated as buttons.
-    // The screen copies and pastes with Act::PrevArea and Act::NextArea, so C and V also do it, with
-    // or without Ctrl.
+    // C and V give Act::Copy and Act::Paste, with or without Ctrl. They are not in bindings() because
+    // other screens may use these keys.
     bool copies = false;
     std::string typed;  // Text typed or pasted since it was last consumed.
     std::string dropped;

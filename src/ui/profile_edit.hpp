@@ -32,7 +32,8 @@ public:
     void draw_over(App& app, Canvas& c, const PageLook& page) const;
 
 private:
-    Rect tags_, face_;
+    Rect tags_, song_;
+    Color ground_ = 0;
     BannerView cover_;
     Image own_, veil_;
     int of_ = -1;

@@ -76,6 +76,7 @@ extern const char* const palette[7];
 extern const char* const note[7];
 extern const char* const drum[7];
 extern const char* const wave[7];
+extern const char* const guitar[7];
 extern const char* const fast[7];
 extern const char* const undo[7];
 extern const char* const copy[7];

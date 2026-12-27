@@ -9,7 +9,10 @@ namespace catui {
 static constexpr std::string_view kMark = "catui-";
 // No characters that chat apps use for formatting.
 static constexpr std::string_view kDigits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-";
-static constexpr uint32_t kVersion = 1;
+// Version 1 has no guitar, no key, only the higher octave of the bass and three speeds. It's still used for the songs that fit in it,
+// so older versions of the app can play them.
+static constexpr uint32_t kFirst = 1, kVersion = 2;
+static constexpr uint8_t kFirstSpeeds[] = {0, 2, 5};
 
 namespace {
 
@@ -48,20 +51,39 @@ int Tune::steps() const {
     return kPart;
 }
 
-static int bits_of(int track) { return track == Tune::Drums ? 2 : 3; }
+bool Tune::has(int track) const {
+    const auto& all = notes[size_t(track)];
+    return std::any_of(all.begin(), all.end(), [](uint8_t n) { return n != 0; });
+}
 
-// Bits: version, speed, number of parts, the steps of each track and a checksum. An empty step is a
+int Tune::semitones(int note) {
+    static constexpr int kScale[] = {0, 2, 4, 5, 7, 9, 11};
+    return 12 * ((note - 1) / 7) + kScale[(note - 1) % 7];
+}
+
+static int bits_of(int track, bool first) { return track == Tune::Drums ? 2 : track == Tune::Melody || first ? 3 : 4; }
+static int below(int track, bool first) { return first && track == Tune::Bass ? Tune::kLowNotes - Tune::kNotes : 0; }
+
+// Bits: version, speed, key, number of parts, the steps of each track and a checksum. An empty step is a
 // single bit.
 std::string Tune::code() const {
     if (empty()) return "";
     Writer w;
-    w.put(kVersion, 3), w.put(speed, 2), w.put(steps() > kPart, 1);
-    for (int track = 0; track < kTracks; ++track)
+    const auto old = std::find(std::begin(kFirstSpeeds), std::end(kFirstSpeeds), speed);
+    const auto& bass = notes[Bass];
+    const bool low = std::any_of(bass.begin(), bass.end(), [](uint8_t n) { return n && n <= below(Bass, true); });
+    const bool first = !has(Guitar) && !low && !key && old != std::end(kFirstSpeeds);
+    if (first) w.put(kFirst, 3), w.put(uint32_t(old - std::begin(kFirstSpeeds)), 2);
+    else w.put(kVersion, 3), w.put(speed, 3), w.put(key, 4);
+    w.put(steps() > kPart, 1);
+    for (int track = 0; track < kTracks; ++track) {
+        if (first && track == Guitar) continue;
         for (int s = 0; s < steps(); ++s) {
             const uint32_t note = notes[size_t(track)][size_t(s)];
             w.put(note != 0, 1);
-            if (note) w.put(note - 1, bits_of(track));
+            if (note) w.put(note - 1 - uint32_t(below(track, first)), bits_of(track, first));
         }
+    }
     w.put(check_of(w.bits, w.bits.size()), 8);
     while (w.bits.size() % 6) w.bits.push_back(false);
     std::string out(kMark);
@@ -84,11 +106,21 @@ Tune Tune::from(const std::string& text, std::string* rest) {
         for (int k = 5; k >= 0; --k) r.bits.push_back(digit >> k & 1);
     }
     Tune t;
-    if (r.take(3) != kVersion || (t.speed = uint8_t(r.take(2))) >= kSpeeds) return {};
+    const uint32_t version = r.take(3);
+    if (version == kFirst) {
+        const uint32_t speed = r.take(2);
+        if (speed >= std::size(kFirstSpeeds)) return {};
+        t.speed = kFirstSpeeds[speed];
+    } else if (version != kVersion || (t.speed = uint8_t(r.take(3))) >= kSpeeds || (t.key = uint8_t(r.take(4))) >= kKeys) return {};
     const int count = r.take(1) ? kSteps : kPart;
-    for (int track = 0; track < kTracks; ++track)
+    for (int track = 0; track < kTracks; ++track) {
+        if (version == kFirst && track == Guitar) continue;
         for (int s = 0; s < count; ++s)
-            if (r.take(1)) t.notes[size_t(track)][size_t(s)] = uint8_t(r.take(bits_of(track)) + 1);
+            if (r.take(1)) t.notes[size_t(track)][size_t(s)] = uint8_t(r.take(bits_of(track, version == kFirst)) + 1 + uint32_t(below(track, version == kFirst)));
+    }
+    for (const Track track : {Guitar, Bass})
+        for (const uint8_t note : t.notes[track])
+            if (note > kLowNotes) return {};
     const size_t end = r.at;
     if (r.take(8) != check_of(r.bits, end) || r.over) return {};
     if (rest) {

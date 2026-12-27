@@ -303,10 +303,10 @@ void Mixer::tune(const Tune* tune, const std::string& of) {
     tuning_ = tune != nullptr;
 }
 
-void Mixer::note(int track, int note) {
+void Mixer::note(int track, int note, int shift) {
     if (!tune_stream_) return;
     SDL_LockAudioStream(tune_stream_);
-    band_->solo.strike(track, note, 0.22), band_->solo_left = Chip::kRate * 2;
+    band_->solo.strike(track, note, 0.22, shift), band_->solo_left = Chip::kRate * 2;
     SDL_UnlockAudioStream(tune_stream_);
 }
 

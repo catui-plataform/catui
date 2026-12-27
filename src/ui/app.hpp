@@ -253,7 +253,8 @@ public:
     virtual int lines() const { return 360; }  // Approximate canvas height.
     virtual bool player() const { return false; }
     virtual bool views() const { return false; }
-    // Uses Act::PrevArea and Act::NextArea itself, instead of changing the screen.
+    // Uses Act::PrevArea and Act::NextArea itself, instead of changing the screen, and Act::Copy and
+    // Act::Paste.
     virtual bool takes_areas() const { return false; }
     // No profile is active yet, so use the default look.
     virtual bool outside() const { return false; }

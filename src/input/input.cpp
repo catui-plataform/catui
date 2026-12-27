@@ -202,7 +202,7 @@ void Input::event(const SDL_Event& e) {
             if (typing && ((e.key.scancode >= SDL_SCANCODE_A && e.key.scancode <= SDL_SCANCODE_0) || e.key.scancode == SDL_SCANCODE_SPACE ||
                            (e.key.scancode >= SDL_SCANCODE_MINUS && e.key.scancode <= SDL_SCANCODE_SLASH)))
                 break;
-            Act a = copies && e.key.scancode == SDL_SCANCODE_C ? Act::PrevArea : copies && e.key.scancode == SDL_SCANCODE_V ? Act::NextArea : key_act(e.key.scancode);
+            Act a = copies && e.key.scancode == SDL_SCANCODE_C ? Act::Copy : copies && e.key.scancode == SDL_SCANCODE_V ? Act::Paste : key_act(e.key.scancode);
             if (a == Act::None) break;
             gamepad_last_ = false, keyboard_used_ = true;
             if (is_direction(a)) direction(a, e.key.down);
@@ -402,7 +402,7 @@ void Input::hold_pretend(const std::vector<int>& buttons) {
 
 Act act_from_name(const std::string& n) {
     static const std::pair<const char*, Act> names[] = {{"up", Act::Up}, {"down", Act::Down}, {"left", Act::Left}, {"right", Act::Right},
-        {"ok", Act::Ok}, {"back", Act::Back}, {"menu", Act::Menu}, {"edit", Act::Edit}, {"debug", Act::Debug}, {"prev", Act::PrevPage}, {"next", Act::NextPage}, {"view", Act::View}, {"mail", Act::Notices}, {"lt", Act::PrevArea}, {"rt", Act::NextArea}, {"start", Act::Start}};
+        {"ok", Act::Ok}, {"back", Act::Back}, {"menu", Act::Menu}, {"edit", Act::Edit}, {"debug", Act::Debug}, {"prev", Act::PrevPage}, {"next", Act::NextPage}, {"view", Act::View}, {"mail", Act::Notices}, {"lt", Act::PrevArea}, {"rt", Act::NextArea}, {"start", Act::Start}, {"copy", Act::Copy}, {"paste", Act::Paste}};
     for (auto& [name, act] : names)
         if (n == name) return act;
     return Act::None;
