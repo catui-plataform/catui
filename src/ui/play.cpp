@@ -154,6 +154,7 @@ public:
     const GameOptions* game_options() const override { return session_->options(); }
     bool own_program() const override { return session_->fills(); }
     bool goes_alone() const override { return session_->goes_alone(); }
+    bool show_alone(bool on) override { return session_->show_alone(on && !waiting_ && !paused_ && !leaving_); }
     void set_game_option(App& app, const std::string& key, const std::string& value) override {
         const GameOptions* all = session_->options();
         if (!all) return;
@@ -183,7 +184,8 @@ public:
         if (shown_ < kOut) card_.update(dt, 1);
         if (leaving_) return;
         if (along_) return go_along(app, dt);
-        if (app.dock.is_open() != paused_) pause(app, app.dock.is_open());
+        // A game shown by its own window is covered first, so the dock opens over its picture.
+        if (const bool open = app.dock.is_open(); open != paused_ && !(open && session_->alone() && session_->running())) pause(app, open);
         if (paused_) return void(hide_mouse_ = session_->fills() && app.settings.hides_mouse(game_));
         if (!session_->running()) return leave(app);
         step(app, dt, app.mixer, app.input.players(app.settings.mapping(app.library.runner(game_))));

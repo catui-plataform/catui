@@ -165,6 +165,7 @@ public:
     Rect clip() const { return clip_; }
 
     void clear(Color c);
+    bool open_in(const Rect& r) const;  // True if everything inside is transparent.
     // Replaces all pixels with an image of the same size, without any fine images.
     void restore(const Image& whole);
     struct Kept {  // Snapshot of the canvas, including fine images.

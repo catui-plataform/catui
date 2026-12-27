@@ -894,7 +894,7 @@ While a game is open, the party members are stacked at a side of the screen (`ui
 - **The key is shown** below the photos, until the player's own photo takes its place. With a gamepad it's the button of the dock.
 - **From the dock**, where the game doesn't need the controller, View opens a sheet with the on-screen keyboard in place of the bar (`draw_sheet`). Its button is beside the members at the top (`PlayerBubble::draw_talk`). In the corner opposite to them, it looked unrelated. Sending closes the dock, and Back returns to the bar. The stack moves up, so that answers can be read. On a keyboard, the same key as in the game closes the dock and opens the field in the balloon, or the sheet where the balloon can't be used.
 - **The key never belongs to the game.** `chat_keys` leaves out those in the mapping of the core. An external program reads the whole keyboard, so it only gets function keys, and the chosen one is hidden from it.
-- **PC games on Windows** have the focus in their own window (`Session::goes_alone`), so there is no key there. The stack only appears while someone talks, and writing is possible from the dock.
+- **PC games on Windows** are shown by their own window (`Session::goes_alone`), and drawing over it is expensive. There the stack only appears while someone talks, and there is no key, because the game has the focus. Writing is possible from the dock.
 - Long messages scroll inside the balloon at reading speed. All of them are in the chat.
 
 ## Accounts
@@ -1499,10 +1499,15 @@ This runs the script words of `catui window` with separate folders. `adb logcat 
 
 ### PC games
 
-A PC game (`seamless_windows.cpp`) keeps its own real window, without a frame, exactly below CATui's, and has the focus. It receives the keyboard, mouse and controllers directly. Nothing is injected into it, because anti-cheat software would reject it, which is not a concern on Linux.
+A PC game (`seamless_windows.cpp`) keeps its own real window, without a frame, exactly where CATui's is, and has the focus. It receives the keyboard, mouse and controllers directly. Nothing is injected into it, because anti-cheat software would reject it, which is not a concern on Linux.
 
-CATui's window is above it and lets clicks through (`WS_EX_TRANSPARENT`). It shows the image of the game as Windows composes it: `Windows.Graphics.Capture` provides a Direct3D 11 texture, which OpenGL uses directly (`WGL_NV_DX_interop`, in `present.cpp`). The image does not go through the CPU unless the driver lacks this extension, and the log then says "copied". CATui's keys are read while the game has the focus and are passed to SDL as events.
+While CATui has nothing to draw over the game, the game's own window is what the player sees (`Session::show_alone`). CATui waits right below it, without capturing or drawing, so the game runs as it does outside CATui. `game_alone` in `main.cpp` decides this from the canvas, so anything drawn over a game is covered without being listed anywhere. The window of the game must also be exactly the size of CATui's.
 
+When something appears over the game (the dock, a notice, a screen filter, the stats), CATui's window goes above it and lets clicks through (`WS_EX_TRANSPARENT`). It shows the image of the game as Windows composes it: `Windows.Graphics.Capture` provides a Direct3D 11 texture, which OpenGL uses directly (`WGL_NV_DX_interop`, in `present.cpp`). The image does not go through the CPU unless the driver lacks this extension, and the log then says "copied". This is expensive on any computer, because the game is copied and composed again at each refresh of the monitor, so never keep something small always visible over a game. CATui's keys are read while the game has the focus and are passed to SDL as events.
+
+- **Going above the game.** CATui first captures a frame and draws it while still below, then goes above. In the opposite order, the last picture it drew would flash. The dock pauses the game only after this.
+- **Changes of size.** The capture starts again when the game's window changes size. With only a new pool, a window that lost its frame was still cropped to its old size.
+- **The taskbar.** The button of the game is removed, and Windows 10 refuses to capture a window without one. The capture item is created while the button is there and kept for the whole game, because it still works after that. It only works outside the main thread, so `Capture::from` uses a thread of its own.
 - **Windows out of place.** The player should never see the game's window outside CATui, or CATui over another program. A session thread (`keep`) is notified by Windows of each new window and focus change. CATui stays on top only while it or the game has the focus, and takes the focus only while the player is there. A window that opens before its game responds can be visible for a moment outside a CATui that is not in full screen, because Windows does not let other programs move it.
 - **Pausing.** When the dock opens, CATui takes the focus first and then suspends the processes (`NtSuspendProcess`). In the opposite order, the suspended window kept the focus.
 - **Closing.** All the processes of a game are in a Windows job, which closes with CATui. Closing a game first asks it to close (`WM_CLOSE`) and ends it after three seconds, on that same thread, so the app never waits.

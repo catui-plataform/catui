@@ -190,6 +190,16 @@ void Canvas::resize(int w, int h) {
 }
 
 void Canvas::clear(Color c) { std::fill(image_.px.begin(), image_.px.end(), c), forget_fines(); }
+bool Canvas::open_in(const Rect& r) const {
+    const Rect in = intersect(r, bounds());
+    for (int y = in.y; y < in.bottom(); ++y) {
+        Color any = 0;
+        const Color* line = &image_.px[size_t(y) * size_t(w())];
+        for (int x = in.x; x < in.right(); ++x) any |= line[x];
+        if (any >> 24) return false;
+    }
+    return in.w > 0 && in.h > 0;
+}
 
 void Canvas::forget_fines() {
     if (!fines_.empty()) std::fill(holes_.begin(), holes_.end(), uint8_t(0));

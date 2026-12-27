@@ -19,6 +19,15 @@ namespace catui {
 // script: used by the tests. Plays buttons and delays in the real window, saves a screenshot and
 // exits.
 using First = std::unique_ptr<Screen> (*)(App&);
+// True while an external program is shown by its own window, because CATui has nothing to add to it.
+static bool game_alone(App& app) {
+    Screen& s = app.screen();
+    if (!s.own_program()) return false;
+    const Frame* game = s.game();
+    const FrameGenLook made = s.frame_gen(app);
+    return s.show_alone(game && game->seen() && !app.canvas.colorblind && app.canvas.fines().empty() && app.canvas.glasses().empty() && s.game_filter(app).id.empty() &&
+                        !(made.on && !made.dll.empty()) && app.canvas.open_in(s.game_place()));
+}
 static std::string opening;
 static int run(First first, std::vector<std::string> script = {}, const std::string& picture = "", const char* id = "catui") {
     SDL_SetAppMetadata("CATui", kVersion, id);
@@ -119,6 +128,11 @@ static int run(First first, std::vector<std::string> script = {}, const std::str
                     int w, h;
                     SDL_GetWindowSizeInPixels(window, &w, &h);
                     app.draw(w, h);
+                    if (picture.empty() && game_alone(app)) {
+                        constexpr uint64_t kTurn = 16'000'000;
+                        if (const uint64_t spent_ns = SDL_GetTicksNS() - now; spent_ns < kTurn) SDL_DelayNS(kTurn - spent_ns);
+                        continue;
+                    }
                     const uint64_t t2 = SDL_GetTicksNS();
                     const Layout layout = canvas_layout(w, h, app.screen().lines());
                     cursor.set(window, app.screen().pointer() && app.input.pointer, app.pointer(), layout.whole(), app.theme().text, app.theme().back, app.time);

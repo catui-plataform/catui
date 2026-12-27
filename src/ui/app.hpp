@@ -284,6 +284,7 @@ public:
     virtual void game_menu(App&, std::vector<Menu::Item>&) {}
     virtual const GameOptions* game_options() const { return nullptr; }
     virtual bool own_program() const { return false; }
+    virtual bool show_alone(bool) { return false; }  // See Session.
     virtual bool goes_alone() const { return false; }
     virtual void set_game_option(App&, const std::string&, const std::string&) {}
 };

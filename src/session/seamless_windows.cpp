@@ -1,8 +1,11 @@
 // Seamless on Windows, for PC games. The game keeps a real borderless window right below CATui's
 // and has focus, so it reads input by itself and nothing is injected. CATui stays on top, lets
 // clicks through and shows the game with Windows.Graphics.Capture, without leaving the GPU
-// (GpuImage). When the dock opens, CATui takes focus and the game is suspended. All processes
-// belong to a job object, so the session ends with the last one and none of them outlives CATui.
+// (GpuImage). Capturing and composing a second fullscreen window is expensive, so it's only done
+// while CATui has something to draw over the game. Otherwise the game's window is on top
+// (show_alone) and CATui stays right below it. When the dock opens, CATui takes focus and the game
+// is suspended. All processes belong to a job object, so the session ends with the last one and
+// none of them outlives CATui.
 // `keep` runs in its own thread, since calls on the game's window can block until the game
 // responds. It finds, places and closes the window. `arrange` moves CATui's window and always runs
 // on the main thread.
@@ -111,6 +114,7 @@ struct Shared {  // Shared by the session, the keeper thread and calls queued fo
     std::atomic<bool> ready{false}, playing{false}, paused{false}, closing{false}, over{false};
     // False if the player switched to another program. We must not steal focus then.
     std::atomic<bool> in_front{true};
+    std::atomic<bool> alone{false};  // The game's window is above ours, and nothing is captured.
 };
 using SharedPtr = std::shared_ptr<Shared>;
 
@@ -147,6 +151,19 @@ void focus(HWND w) {
     SetForegroundWindow(w);
 }
 
+// Puts CATui right below the game. A topmost window becomes a regular one by this.
+void ours_under(SDL_Window* window, HWND game) {
+    const HWND ours = handle_of(window);
+    HWND above = GetWindow(ours, GW_HWNDPREV);
+    while (above && !IsWindowVisible(above)) above = GetWindow(above, GW_HWNDPREV);
+    const bool over = SDL_GetWindowFlags(window) & SDL_WINDOW_ALWAYS_ON_TOP;
+    if (!over && above && process_of(above) == process_of(game)) return;
+    // Below a topmost window ours would become topmost too.
+    const HWND after = GetWindowLongPtrW(game, GWL_EXSTYLE) & WS_EX_TOPMOST ? HWND_NOTOPMOST : game;
+    SetWindowPos(ours, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    ours_over(window, false, false);
+}
+
 // Keeps CATui on top of the game, with the game focused. If the player switches to another program,
 // both go behind it.
 void arrange(Shared& s) {
@@ -163,7 +180,8 @@ void arrange(Shared& s) {
     if (all.empty()) return;
     s.in_front = mine || has(all, pid);
     if (s.in_front) {
-        ours_over(window, true, s.playing);
+        if (s.alone && game) ours_under(window, game);
+        else ours_over(window, true, s.playing);
         if (mine && s.playing && game) focus(game);
     } else if (SDL_GetWindowFlags(window) & SDL_WINDOW_ALWAYS_ON_TOP) {
         ours_over(window, false, false);
@@ -263,11 +281,11 @@ struct Unseen {
 };
 
 void keep(SharedPtr s) {
-    constexpr DWORD kTurn = 50;
+    constexpr DWORD kTurn = 50, kQuiet = 250;
     Unseen unseen(s);
     s->ready = true;
     Placed placed;
-    for (; !s->closing; unseen.wait(kTurn)) {
+    for (; !s->closing; unseen.wait(s->alone ? kQuiet : kTurn)) {
         if (s->paused) continue;
         const std::vector<int> all = processes_in(s->job.get());
         if (all.empty()) break;
@@ -320,22 +338,14 @@ public:
 
     // Captures a new window. The last frame is kept until the new one delivers its first.
     bool from(HWND w) {
-        stop();
-        window_ = w;
-        ComPtr<IGraphicsCaptureItemInterop> items;
-        ComPtr<capture::IDirect3D11CaptureFramePoolStatics2> pools;
-        ComPtr<capture::IGraphicsCaptureItem> item;
-        if (!factory(L"Windows.Graphics.Capture.GraphicsCaptureItem", items) || !factory(L"Windows.Graphics.Capture.Direct3D11CaptureFramePool", pools) ||
-            FAILED(items->CreateForWindow(w, __uuidof(capture::IGraphicsCaptureItem), reinterpret_cast<void**>(item.GetAddressOf()))) || FAILED(item->get_Size(&size_))) return false;
-        size_.Width = std::max(1, size_.Width), size_.Height = std::max(1, size_.Height);
-        if (FAILED(pools->CreateFreeThreaded(device_.Get(), kFormat, kPictures, size_, &pool_)) || FAILED(pool_->CreateCaptureSession(item.Get(), &session_))) return stop(), false;
-        ComPtr<capture::IGraphicsCaptureSession2> pointer;
-        ComPtr<capture::IGraphicsCaptureSession3> border;
-        if (SUCCEEDED(session_.As(&pointer))) pointer->put_IsCursorCaptureEnabled(FALSE);
-        if (SUCCEEDED(session_.As(&border))) border->put_IsBorderRequired(FALSE);
-        return SUCCEEDED(session_->StartCapture()) || (stop(), false);
+        bool on = false;
+        // the item can't be used in the main thread, which is an STA
+        std::thread([&] { on = start(w); }).join();
+        return on;
     }
     HWND window() const { return window_; }
+    bool on() const { return session_ != nullptr; }
+    void stop() { close(session_), close(pool_); }  // Keeps the last frame.
 
     // Gets the latest frame, if there is a new one. `came` is called with the time of every frame
     // received.
@@ -346,7 +356,13 @@ public:
             ABI::Windows::Foundation::TimeSpan at{};
             f->get_ContentSize(&size), f->get_SystemRelativeTime(&at);
             if (size.Width < 1 || size.Height < 1) { close(f); continue; }
-            // This frame is cropped or padded, the next one will have the right size.
+            // start over, a new pool alone would still crop a window that lost its frame
+            if (const SizeInt32 now = size_of(window_); now.Width != placed_.Width || now.Height != placed_.Height) {
+                close(f);
+                from(window_);
+                break;
+            }
+            // the content of a window with a frame is always smaller than the window
             if (size.Width != size_.Width || size.Height != size_.Height) {
                 close(f);
                 size_ = size;
@@ -403,9 +419,41 @@ private:
     static constexpr auto kFormat = ABI::Windows::Graphics::DirectX::DirectXPixelFormat_B8G8R8A8UIntNormalized;
     static constexpr int kPictures = 3;
 
-    void stop() { close(session_), close(pool_); }
+    static SizeInt32 size_of(HWND w) {
+        RECT r{};
+        GetWindowRect(w, &r);
+        return {r.right - r.left, r.bottom - r.top};
+    }
+    bool start(HWND w) {
+        stop();
+        if (w != window_) window_ = w, item_.Reset();
+        ComPtr<capture::IDirect3D11CaptureFramePoolStatics2> pools;
+        if ((!item_ && !find_item()) || !factory(L"Windows.Graphics.Capture.Direct3D11CaptureFramePool", pools) || FAILED(item_->get_Size(&size_))) return false;
+        placed_ = size_of(w);
+        size_.Width = std::max(1, size_.Width), size_.Height = std::max(1, size_.Height);
+        if (FAILED(pools->CreateFreeThreaded(device_.Get(), kFormat, kPictures, size_, &pool_)) || FAILED(pool_->CreateCaptureSession(item_.Get(), &session_))) return stop(), false;
+        ComPtr<capture::IGraphicsCaptureSession2> pointer;
+        ComPtr<capture::IGraphicsCaptureSession3> border;
+        if (SUCCEEDED(session_.As(&pointer))) pointer->put_IsCursorCaptureEnabled(FALSE);
+        if (SUCCEEDED(session_.As(&border))) border->put_IsBorderRequired(FALSE);
+        return SUCCEEDED(session_->StartCapture()) || (stop(), false);
+    }
+    // Windows 10 refuses windows without a taskbar button, but the item still works once it is removed
+    bool find_item() {
+        ComPtr<IGraphicsCaptureItemInterop> items;
+        if (!factory(L"Windows.Graphics.Capture.GraphicsCaptureItem", items)) return false;
+        const auto create = [&] { return SUCCEEDED(items->CreateForWindow(window_, __uuidof(capture::IGraphicsCaptureItem), reinterpret_cast<void**>(item_.ReleaseAndGetAddressOf()))); };
+        if (create()) return true;
+        ComPtr<ITaskbarList> bar;
+        if (FAILED(CoCreateInstance(CLSID_TaskbarList, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&bar))) || FAILED(bar->HrInit())) return false;
+        bar->AddTab(window_);
+        const bool created = create();
+        bar->DeleteTab(window_);
+        return created;
+    }
 
     HWND window_ = nullptr;
+    ComPtr<capture::IGraphicsCaptureItem> item_;
     ComPtr<ID3D11Device> card_;
     ComPtr<ID3D11DeviceContext> context_;
     ComPtr<d3d::IDirect3DDevice> device_;
@@ -415,7 +463,7 @@ private:
     ComPtr<capture::IDirect3D11CaptureFrame> frame_;
     ComPtr<ID3D11Texture2D> texture_, memory_;
     D3D11_TEXTURE2D_DESC in_memory_{};
-    SizeInt32 size_{}, shown_{};
+    SizeInt32 placed_{}, size_{}, shown_{};
     double at_ = 0;
 };
 
@@ -466,7 +514,7 @@ public:
         const auto until = std::chrono::steady_clock::now() + std::chrono::duration<double>(launch.wait);
         while (!abandoned) {
             if (shared_->over) return error = tr("o jogo fechou antes de aparecer", "the game closed before it appeared"), false;
-            if (const HWND w = shared_->window; w && (w == capture_.window() || capture_.from(w)) && capture_.next([](double) {})) return ++serial_, true;
+            if (const HWND w = shared_->window; w && ((w == capture_.window() && capture_.on()) || capture_.from(w)) && capture_.next([](double) {})) return ++serial_, true;
             if (std::chrono::steady_clock::now() > until) return error = tr("o jogo não apareceu", "the game did not appear"), false;
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
         }
@@ -478,12 +526,16 @@ public:
 
     void step(const Players&, AudioSink&) override {
         shared_->playing = true;
-        if (const HWND w = shared_->window; w != capture_.window() && !capture_.from(w)) log("the window of the game gives no picture");
+        if (shared_->alone && !covering_) return keys();
+        if (const HWND w = shared_->window; w != capture_.window() || !capture_.on()) {
+            const bool first = w != capture_.window();
+            if (!capture_.from(w) && first) log("the window of the game gives no picture");
+        }
         const bool another = capture_.next([&](double at) {
             if (last_ > 0 && at > last_ && pictures_.size() < 4096) pictures_.push_back(float(at - last_));
             last_ = at;
         });
-        if (another) ++serial_;
+        if (another) ++serial_, fresh_ = true;
         if (!gpu_images.load() && (another || pixels_.empty())) read();
         keys();
     }
@@ -501,7 +553,32 @@ public:
         f.gpu = nullptr, f.pixels = pixels_.size() == size_t(f.width) * size_t(f.height) ? pixels_.data() : nullptr;
         return f;
     }
+    bool alone() const override { return shared_->alone; }
     bool goes_alone() const override { return true; }
+    bool show_alone(bool on) override {
+        const double now = double(SDL_GetTicksNS()) / 1e9;
+        const HWND game = shared_->window;
+        on = on && same_place(game);
+        if (!shared_->alone) {
+            if (!on || shared_->paused || !shared_->in_front) return wanted_ = 0, false;
+            if (wanted_ <= 0) wanted_ = now;
+            // Wait a little, so a series of short notices doesn't switch back and forth.
+            if (now - wanted_ < kSettle) return false;
+            shared_->alone = true, covering_ = drawn_ = false;
+            arrange(*shared_);
+            capture_.stop();
+            return true;
+        }
+        if (on && !covering_) return true;
+        // Capture again, draw the first frame while still below the game, and only then go above it.
+        // Otherwise the last picture we drew would flash.
+        if (!covering_) return covering_ = true, fresh_ = drawn_ = false, wanted_ = now, last_ = 0, true;
+        if (!fresh_ && now - wanted_ < kMostWait) return true;
+        if (!drawn_) return drawn_ = true, false;
+        shared_->alone = covering_ = false, wanted_ = 0;
+        arrange(*shared_);
+        return false;
+    }
     bool running() const override { return !shared_->over; }
     bool fills() const override { return true; }
     std::function<std::vector<int>()> processes() const override {
@@ -512,7 +589,7 @@ public:
     void pause(bool on) override {
         if (on == shared_->paused) return;
         if (!on) return resume();
-        shared_->paused = true;
+        shared_->paused = true, shared_->alone = covering_ = false, wanted_ = 0;
         ours_back(*shared_);  // Do this first, a suspended program doesn't give up focus.
         static const OnProcess stop = of_ntdll("NtSuspendProcess");
         for (const int pid : processes_in(shared_->job.get()))
@@ -520,11 +597,26 @@ public:
     }
 
 private:
+    static constexpr std::pair<int, SDL_Scancode> kOurs[] = {{VK_HOME, SDL_SCANCODE_HOME}, {VK_F8, SDL_SCANCODE_F8}, {VK_F11, SDL_SCANCODE_F11}};
+    static constexpr double kSettle = 0.4, kMostWait = 0.4;
+    // The game's window covers exactly what we would draw. Games that keep their own size are scaled
+    // by us.
+    static bool same_place(HWND game) {
+        const HWND ours = g_ours;
+        RECT a{}, b{};
+        POINT corner{};
+        if (!game || !ours || !IsWindowVisible(game) || IsIconic(game) || !GetClientRect(ours, &a) || !ClientToScreen(ours, &corner)) return false;
+        OffsetRect(&a, corner.x, corner.y);
+        if (!GetClientRect(game, &b) || !ClientToScreen(game, &(corner = {}))) return false;
+        OffsetRect(&b, corner.x, corner.y);
+        return EqualRect(&a, &b);
+    }
     void resume() {
         static const OnProcess go = of_ntdll("NtResumeProcess");
         for (const Handle& p : stopped_)
             if (go) go(p.get());
         stopped_.clear();
+        for (size_t i = 0; i < std::size(kOurs); ++i) down_[i] = GetAsyncKeyState(kOurs[i].first) & 0x8000;
         last_ = 0;  // Don't count the time while paused.
         shared_->paused = false;
     }
@@ -534,13 +626,14 @@ private:
     // The game has keyboard focus, so read CATui's hotkeys here and send them as SDL events. They
     // are handled in input.cpp.
     void keys() {
-        static constexpr std::pair<int, SDL_Scancode> kOurs[] = {{VK_HOME, SDL_SCANCODE_HOME}, {VK_F8, SDL_SCANCODE_F8}, {VK_F11, SDL_SCANCODE_F11}};
         const HWND front = GetForegroundWindow();
         const bool game = front && process_of(front) == process_of(shared_->window);
         for (size_t i = 0; i < std::size(kOurs); ++i) {
-            const bool down = game && (GetAsyncKeyState(kOurs[i].first) & 0x8000);
+            const bool down = GetAsyncKeyState(kOurs[i].first) & 0x8000;
             if (down == down_[i]) continue;
             down_[i] = down;
+            // Pressed in another window, like the key that just closed the dock.
+            if (down && !game) continue;
             SDL_Event e{};
             e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
             e.key.scancode = kOurs[i].second, e.key.down = down;
@@ -556,7 +649,8 @@ private:
     std::vector<float> pictures_;
     mutable GpuImage gpu_;
     std::array<bool, 3> down_{};
-    double last_ = 0;
+    double last_ = 0, wanted_ = 0;  // wanted_: when the current change of show_alone was asked for.
+    bool covering_ = false, fresh_ = false, drawn_ = false;
     uint64_t serial_ = 0;
 };
 
