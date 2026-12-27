@@ -28,7 +28,8 @@ struct Tune {
 
     std::string code() const;  // Empty if there are no notes.
     // Finds a code anywhere in the text. Returns an empty tune if there is none, or if it's damaged.
-    static Tune from(const std::string& text);
+    // rest: receives the text without the code.
+    static Tune from(const std::string& text, std::string* rest = nullptr);
 };
 
 }  // namespace catui

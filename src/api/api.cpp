@@ -136,7 +136,7 @@ const std::vector<Command>& commands() {
              h.app.input.plug(name == "playstation" ? PadKind::PlayStation : name == "nintendo" ? PadKind::Nintendo : PadKind::Xbox);
              return h.app.tick(1 / 60.0), done(h);
          }},
-        {"buttons", "Buttons held on the controllers plugged in by plug, by where they are on an Xbox pad: a b x y lb rb lt rt back start guide ls rs up down left right. Empty lets go.",
+        {"buttons", "Buttons held on the controllers plugged in by plug, by where they are on an Xbox pad: a b x y lb rb lt rt back start guide ls rs up down left right, and the right stick: rs-up rs-down. Empty lets go.",
          {{"buttons", "string", "apart by spaces or commas: \"a lt\""}},
          [](Host& h, const Json& a) {
              // In SDL_GamepadButton order.
@@ -148,6 +148,7 @@ const std::vector<Command>& commands() {
                      if (one.empty()) continue;
                      const auto at = std::find_if(std::begin(names), std::end(names), [&](const char* n) { return one == n; });
                      if (one == "lt" || one == "rt") held.push_back(one == "lt" ? kLeftTrigger : kRightTrigger);
+                     else if (one == "rs-up" || one == "rs-down") held.push_back(one == "rs-up" ? kRightStickUp : kRightStickDown);
                      else if (at == std::end(names)) return fail("not a button of a pad: " + one);
                      else held.push_back(int(at - std::begin(names)));
                      one.clear();

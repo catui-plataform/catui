@@ -940,7 +940,8 @@ void App::together() {
 void App::heard(const Friend& from, const std::string& text, bool mine, const std::string& with) {
     party.hear({from, text, with, mine, false, visible ? clock_text() : "19:16"});
     if (mine) return;
-    player_bubble.tell(*this, {from, text, "friend", 0, 0, true});
+    const Said& s = party.chat().back();
+    player_bubble.tell(*this, {from, !s.song.empty() && s.words.empty() ? tr("mandou uma música", "sent a song") : s.words, "friend", 0, 0, true});
 }
 
 // Applies the current members. coming: we just joined, so don't announce those already there.
@@ -1206,10 +1207,10 @@ void App::tick(double dt) {
     if (!next_) screen_->update(*this, dt);
     input.copies = screen_->takes_areas();
     mixer.music(screen_->music());
-    const Friend* host = on("play") ? nullptr : player_page.visited(*this);
-    const SharedPage* theirs = host ? friends.page_of(*host) : nullptr;
-    if (host) mixer.tune(theirs && !theirs->song.empty() ? &theirs->song : nullptr, host->address);
-    else mixer.tune(screen_->tune());
+    std::string of;
+    const Tune* tune = nullptr;
+    if (!player_page.sings(*this, tune, of)) tune = screen_->tune();
+    mixer.tune(tune, of);
 }
 
 // Updates the Discord activity: the current game with its image, or the menus. Nothing is sent

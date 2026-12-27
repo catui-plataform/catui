@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "core/profiles.hpp"
+#include "core/tune.hpp"
 
 namespace catui {
 
@@ -49,6 +50,10 @@ struct Said {
     std::string with;  // Key of the friend. Empty for the party chat.
     bool mine = false, news = false;
     std::string hour = "";
+    // Set by Party::hear. song: if the text has the code of one. words: the text without it.
+    Tune song = {};
+    std::string words = "";
+    unsigned id = 0;
 };
 
 class Party {
@@ -79,6 +84,7 @@ public:
 private:
     std::vector<Friend> friends_;
     std::vector<Said> chat_;
+    unsigned ids_ = 0;
     std::map<std::string, int> unread_;
 };
 

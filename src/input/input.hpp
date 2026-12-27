@@ -36,6 +36,8 @@ const char* name_of(Pad button);
 
 // Codes for the triggers, placed after the SDL buttons.
 inline constexpr int kLeftTrigger = 100, kRightTrigger = 101;
+// The right stick pushed up or down, only for hold_pretend.
+inline constexpr int kRightStickUp = 102, kRightStickDown = 103;
 // Gamepad button (or trigger) and key assigned to each game button, -1 for none. Shared by all
 // players. The keyboard is always player 1.
 struct Mapping {

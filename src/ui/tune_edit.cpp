@@ -26,6 +26,32 @@ void draw_tune_notes(App& app, Canvas& c, int x, int y) {
     }
 }
 
+void draw_tune_small(Canvas& c, const Rect& r, const Tune& tune, int now, Color ink) {
+    constexpr int kGap = 2, kLeast = 5;
+    int count = Tune::kPart;
+    while (count > 4 && r.w / count < kLeast) count /= 2;
+    const int first = std::max(0, now) / count * count, w = std::max(1, r.w / count), lane = (r.h - (Tune::kTracks - 1) * kGap) / Tune::kTracks, x = r.x + (r.w - w * count) / 2;
+    const int bw = std::clamp(w - 1, 1, 8), bh = std::clamp((lane + 1) / 2, 2, 6);
+    if (now >= 0) c.fill_round({x + (now - first) * w, r.y - 1, w, r.h + 2}, see_through(ink, 0.16f), 2);
+    for (int i = 0; i < Tune::kTracks; ++i) {
+        const int bottom = r.y + i * (lane + kGap) + lane;
+        for (int s = first; s < first + count; ++s) {
+            const int note = tune.notes[size_t(i)][size_t(s)], left = x + (s - first) * w + (w - bw) / 2;
+            if (!note) {
+                c.fill({left + bw / 2, bottom - lane / 2, 1, 1}, see_through(ink, 0.16f));
+                continue;
+            }
+            const bool sings = s == now;
+            const Rect body{left, bottom - bh - (lane - bh) * (note - 1) / (Tune::most(i) - 1) - sings, bw, bh};
+            c.fill_round(body, sings ? mix(kColors[i], rgb(0xffffff), 0.4f) : kColors[i], bw > 4 ? 2 : 1);
+            if (bw < 5 || bh < 5) continue;
+            const int eye = body.cx() - 2, y = body.y + 2;
+            c.fill({eye, y, 1, 1}, brand::ink), c.fill({eye + 3, y, 1, 1}, brand::ink);
+            if (sings) c.fill({eye + 1, y + 1, 2, 2}, brand::ink);
+        }
+    }
+}
+
 void TuneEdit::start(App&) {
     track_ = step_ = 0, last_ = {3, 1, 1}, before_ = {};
     playing_ = changed_ = pulling_ = false, at_ = cat_ = 0;

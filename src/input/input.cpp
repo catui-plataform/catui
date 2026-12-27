@@ -394,6 +394,8 @@ void Input::hold_pretend(const std::vector<int>& buttons) {
         for (const int t : {kLeftTrigger, kRightTrigger})
             SDL_SetJoystickVirtualAxis(stick, t == kLeftTrigger ? SDL_GAMEPAD_AXIS_LEFT_TRIGGER : SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,
                                        std::find(buttons.begin(), buttons.end(), t) != buttons.end() ? 32767 : -32768);
+        auto held = [&](int code) { return std::find(buttons.begin(), buttons.end(), code) != buttons.end(); };
+        SDL_SetJoystickVirtualAxis(stick, SDL_GAMEPAD_AXIS_RIGHTY, held(kRightStickUp) ? -32768 : held(kRightStickDown) ? 32767 : 0);
     }
     pump();
 }

@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/tune.hpp"
 #include "gfx/canvas.hpp"
 #include "input/input.hpp"
 #include "ui/banner.hpp"
@@ -18,6 +19,7 @@ namespace catui {
 class App;
 struct Friend;
 struct Notice;
+struct Said;
 struct Hint;
 class TextEntry;
 class GamePicker;
@@ -34,8 +36,9 @@ public:
     bool is_open() const { return open_; }
     bool is_seen() const { return open_ || out_ > 0; }
     bool typing() const;
-    // Friend whose profile page is open, or nullptr.
-    const Friend* visited(const App& app) const;
+    // True if the page decides which song plays: the one of a friend's profile, or one from a
+    // conversation. tune is nullptr for none, and of is whose it is.
+    bool sings(const App& app, const Tune*& tune, std::string& of) const;
     void act(App& app, Act a);
     void update(App& app, double dt);
     void draw(App& app, Canvas& c);
@@ -101,6 +104,13 @@ private:
     void to_chat(App& app);
     void leave_chat(App& app);
     void scroll_chat(App& app, bool up);
+    // Moves between the songs of the conversation, scrolling when the next one is far.
+    void move_chat(App& app, bool up);
+    void to_field(App& app);
+    void toggle_song(App& app, const Said& s);
+    void copy_song(App& app, const Said& s);
+    const Said* song_of(const App& app, unsigned id) const;
+    void draw_song(App& app, Canvas& c, const Rect& r, const Said& s);
     void write();
     void draw_quick(App& app, Canvas& c, const Rect& r);
     void say(App& app, const std::string& text);
@@ -153,6 +163,16 @@ private:
     float waited_t_ = 9;
     int quick_ = -1;  // -1 if the quick messages are closed.
     float quick_x_ = 0, quick_to_ = 0;
+    Tune mine_;  // Song of the player, sent as a quick message.
+    // Songs of the conversation, newest first. low and high: distance from its end, in pixels.
+    struct Song {
+        unsigned id;
+        int low, high;
+    };
+    std::vector<Song> songs_;
+    unsigned song_ = 0, plays_ = 0;  // Said::id of the focused song and of the one playing, or 0.
+    float played_ = 0;  // Steps, without an audio device.
+    int seen_ = 0;  // Height of the visible part of the conversation.
 struct Row {
         float y = 0, h = 0;
         float in = 0;

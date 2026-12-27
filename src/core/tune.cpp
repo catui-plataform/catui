@@ -73,7 +73,8 @@ std::string Tune::code() const {
     return out;
 }
 
-Tune Tune::from(const std::string& text) {
+Tune Tune::from(const std::string& text, std::string* rest) {
+    if (rest) *rest = text;
     const size_t mark = text.find(kMark);
     if (mark == std::string::npos) return {};
     Reader r;
@@ -90,6 +91,11 @@ Tune Tune::from(const std::string& text) {
             if (r.take(1)) t.notes[size_t(track)][size_t(s)] = uint8_t(r.take(bits_of(track)) + 1);
     const size_t end = r.at;
     if (r.take(8) != check_of(r.bits, end) || r.over) return {};
+    if (rest) {
+        const size_t last = std::min(text.size(), mark + kMark.size() + (r.at + 5) / 6);
+        const std::string before = text.substr(0, text.find_last_not_of(' ', mark ? mark - 1 : 0) + 1), after = text.substr(std::min(text.size(), text.find_first_not_of(' ', last)));
+        *rest = mark ? before + (before.empty() || after.empty() ? "" : " ") + after : after;
+    }
     return t;
 }
 

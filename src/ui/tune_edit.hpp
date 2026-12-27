@@ -14,6 +14,8 @@ namespace catui {
 
 // Notes floating up from a point, shown on the profile pages that have a song.
 void draw_tune_notes(App& app, Canvas& c, int x, int y);
+// A song in small, one part at a time. now: step that is playing, or -1.
+void draw_tune_small(Canvas& c, const Rect& r, const Tune& tune, int now, Color ink);
 
 class TuneEdit final : public OwnPage {
 public:

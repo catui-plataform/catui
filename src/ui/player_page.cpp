@@ -1,6 +1,7 @@
 #include "ui/player_page.hpp"
 
 #include <SDL3/SDL_clipboard.h>
+#include <SDL3/SDL_gamepad.h>
 
 #include <algorithm>
 #include <cmath>
@@ -10,6 +11,7 @@
 #include "ui/menu.hpp"
 #include "ui/notices.hpp"
 #include "ui/tiles.hpp"
+#include "ui/tune_edit.hpp"
 #include "ui/widgets.hpp"
 
 namespace catui {
@@ -18,7 +20,7 @@ static constexpr int kWidest = 720, kRail = 40, kList = 214, kNarrow = 480;
 static constexpr int kCover = 44, kFace = 45, kTop = 6 + kCover + 36;
 static constexpr int kRow = 31, kGap = 3, kPartyRow = 25, kMember = 21, kMemberOpen = 35, kTools = 24, kTitle = 15, kMargin = 8, kHead = 30, kField = 24;
 static constexpr float kGone = 0.32f;
-static constexpr int kWritten = 11;
+static constexpr int kWritten = 11, kSong = 54, kSongWide = 226, kSongRim = 4;
 static const char* const kOut[7] = {"####.....", "#.....#..", "#......#.", "#..######", "#......#.", "#.....#..", "####....."};
 
 static constexpr const char* kHost = "host";
@@ -223,7 +225,13 @@ void PlayerPage::say(App& app, const std::string& text) {
 
 void PlayerPage::write() { typing_ = Typing::Words, typing_t_ = 0, back_to_ = 0, entry_->start("", kPartySaid, true, true), entry_->both_cases(); }
 
-const Friend* PlayerPage::visited(const App& app) const { return open_ && place_ == Together && part_ == Part::Body && visits(app) ? chosen(app).who : nullptr; }
+bool PlayerPage::sings(const App& app, const Tune*& tune, std::string& of) const {
+    if (const Said* s = song_of(app, plays_)) return tune = &s->song, of = std::to_string(s->id), true;
+    if (!open_ || app.on("play") || place_ != Together || part_ != Part::Body || !visits(app)) return false;
+    const Friend& host = *chosen(app).who;
+    const SharedPage* page = app.friends.page_of(host);
+    return tune = page && !page->song.empty() ? &page->song : nullptr, of = host.address, true;
+}
 
 void PlayerPage::to_page(App& app) {
     paging_ = true, typing_ = Typing::No, quick_ = -1, part_ = Part::Body, page_->open();
@@ -251,7 +259,12 @@ void PlayerPage::to_list(App& app) {
 
 void PlayerPage::act_typing(App& app, Act a) {
     if (typing_ == Typing::Words && !entry_->on_screen(app)) {
-        if (a == Act::Up || a == Act::Down) return scroll_chat(app, a == Act::Up);
+        if (a == Act::Up || a == Act::Down) {
+            if (!entry_->text.empty()) return scroll_chat(app, a == Act::Up);
+            move_chat(app, a == Act::Up);
+            if (song_) typing_ = Typing::No;
+            return;
+        }
         if (a == Act::Left && entry_->text.empty()) return typing_ = Typing::No, part_ = Part::List, app.mixer.sfx("nav");
         if (a == Act::Menu) return close(app);
         if (a == Act::Back && app.input.escape()) return leave_chat(app);
@@ -342,6 +355,7 @@ void PlayerPage::press(App& app, Act a) {
     if (quick_ >= 0) return act_chat(app, a);
     if (a == Act::Menu) return close(app);
     if (part_ == Part::Body) {
+        if (a == Act::Back && song_) return to_field(app), app.mixer.sfx("back");
         if (a == Act::Back) return leave_chat(app);
         if (visits(app)) return act_page(app, a);
         return chosen(app).kind == Line::Setup ? act_setup(app, a) : act_chat(app, a);
@@ -474,19 +488,64 @@ void PlayerPage::scroll_chat(App& app, bool up) {
     if (to != back_to_) back_to_ = to, app.mixer.sfx("nav");
 }
 
+const Said* PlayerPage::song_of(const App& app, unsigned id) const {
+    const std::vector<Said>& all = app.party.chat();
+    const auto it = std::find_if(all.begin(), all.end(), [&](const Said& s) { return id && s.id == id; });
+    return it == all.end() ? nullptr : &*it;
+}
+
+void PlayerPage::toggle_song(App& app, const Said& s) {
+    plays_ = plays_ == s.id ? 0 : s.id, played_ = 0;
+    if (!plays_) app.mixer.sfx("back");
+}
+
+void PlayerPage::copy_song(App& app, const Said& s) { SDL_SetClipboardText(s.song.code().c_str()), app.alert(tr("código copiado", "code copied")), app.mixer.sfx("ok"); }
+
+void PlayerPage::to_field(App& app) {
+    song_ = 0, back_to_ = 0;
+    if (!app.input.using_gamepad()) write();
+}
+
+void PlayerPage::move_chat(App& app, bool up) {
+    constexpr float kStep = 40, kAround = 8;
+    const auto at = std::find_if(songs_.begin(), songs_.end(), [&](const Song& s) { return s.id == song_; });
+    const Song* next = nullptr;
+    if (up && at != songs_.end()) next = at + 1 != songs_.end() ? &*(at + 1) : nullptr;
+    else if (up) {
+        const auto first = std::find_if(songs_.begin(), songs_.end(), [&](const Song& s) { return float(s.high) > back_to_; });
+        next = first != songs_.end() ? &*first : nullptr;
+    } else if (at != songs_.end() && at != songs_.begin()) next = &*(at - 1);
+    if (next && (up ? float(next->low) < back_to_ + float(seen_) + kStep : float(next->high) > back_to_ - kStep)) {
+        const float least = float(next->high) + kAround - float(seen_), most = std::max(0.f, float(next->low) - kAround);
+        song_ = next->id, back_to_ = std::clamp(back_to_, std::max(0.f, std::min(least, most)), std::max(most, least));
+        return app.mixer.sfx("nav");
+    }
+    if (!up && song_ && back_to_ <= 0) return to_field(app), app.mixer.sfx("nav");
+    scroll_chat(app, up);
+}
+
 void PlayerPage::act_chat(App& app, Act a) {
-    const int n = int(quick_words().size());
+    const int own = !mine_.empty(), n = int(quick_words().size()) + own;  // The song of the player goes first.
     if (quick_ >= 0) {
         if (a == Act::Left || a == Act::Right) quick_ = (quick_ + (a == Act::Right ? 1 : n - 1)) % n, app.mixer.sfx("nav");
-        else if (a == Act::Ok) say(app, quick_words()[size_t(quick_)]), app.mixer.sfx(quick_ == n - 1 ? "meow" : "ok"), quick_ = -1;
+        else if (a == Act::Ok && quick_ < own) say(app, mine_.code()), app.mixer.sfx("ok"), quick_ = -1;
+        else if (a == Act::Ok) say(app, quick_words()[size_t(quick_ - own)]), app.mixer.sfx(quick_ == n - 1 ? "meow" : "ok"), quick_ = -1;
         else if (a == Act::Notices || a == Act::Back || a == Act::Menu) quick_ = -1, app.mixer.sfx("back");
         return;
     }
     if (a == Act::Left) return part_ = Part::List, app.mixer.sfx("nav");
+    if (a == Act::Up || a == Act::Down) return move_chat(app, a == Act::Up);
+    if (const Said* s = song_of(app, song_)) {
+        if (a == Act::Ok) return toggle_song(app, *s);
+        if (a == Act::Edit) return copy_song(app, *s);
+    }
     if (a == Act::Ok) return write(), app.mixer.sfx("open");
     if (a == Act::Edit) return open_menu(app);
-    if (a == Act::Notices) return quick_ = 0, quick_x_ = quick_to_ = 0, back_to_ = 0, app.mixer.sfx("open");
-    if (a == Act::Up || a == Act::Down) scroll_chat(app, a == Act::Up);
+    if (a == Act::Notices) {
+        PageLook look;
+        look.load(), mine_ = look.song;
+        return song_ = 0, quick_ = 0, quick_x_ = quick_to_ = 0, back_to_ = 0, app.mixer.sfx("open");
+    }
 }
 
 // Least important first, those are dropped when there isn't enough room.
@@ -506,6 +565,7 @@ std::vector<Hint> PlayerPage::hints(App& app) const {
     std::vector<Hint> out;
     const std::vector<Line> all = lines(app);
     if (quick_ >= 0) out = {{Act::Ok, tr("mandar", "send")}, {Act::Back, tr("voltar", "back")}};
+    else if (part_ == Part::Body && song_) out = {{Act::Edit, tr("copiar", "copy")}, {Act::Ok, plays_ == song_ ? tr("parar", "stop") : tr("tocar", "play")}, {Act::Back, tr("voltar", "back")}};
     else if (part_ == Part::Body) {
         if (!choices(app, chosen(app)).empty()) out.push_back({Act::Edit, tr("opções", "options")});
         out.insert(out.end(), {{Act::Notices, tr("rápidas", "quick")}, {Act::Ok, tr("escrever", "write")}, {Act::Back, tr("voltar", "back")}});
@@ -557,12 +617,25 @@ void PlayerPage::update(App& app, double dt) {
         if (now && !app.party.chat().back().mine && !app.party.chat().back().news) talks_[app.party.chat().back().who.key()] = 0;
     }
     for (auto& [who, since] : talks_) since += t;
+    const bool talking = open_ && part_ == Part::Body && chats(app) && !visits(app);
+    if (!talking) song_ = plays_ = 0;
+    if (const Said* s = song_of(app, plays_)) {
+        const float heard = app.mixer.tune_at();
+        played_ = std::fmod(heard >= 0 ? heard : played_ + t / float(s->song.step_time()), float(s->song.steps()));
+    }
+    if (talking) {  // The right stick scrolls the conversation.
+        constexpr float kDead = 0.2f, kFastest = 420;
+        const float y = float(app.input.axis(SDL_GAMEPAD_AXIS_RIGHTY)) / 32767;
+        if (std::fabs(y) > kDead) back_to_ = std::clamp(back_to_ - (y - std::copysign(kDead, y)) / (1 - kDead) * kFastest * t, 0.f, float(most_));
+        const auto at = std::find_if(songs_.begin(), songs_.end(), [&](const Song& s) { return s.id == song_; });
+        if (song_ && (at == songs_.end() || float(at->high) < back_to_ || float(at->low) > back_to_ + float(seen_))) song_ = 0;
+    }
     const std::vector<Line> all = lines(app);
     const int n = int(all.size());
     int& at = at_[place_];
     at = std::clamp(at, 0, std::max(0, n - 1));
     if (place_ == Together) {
-        if (const std::string now = with(app); now != with_) with_ = now, back_ = back_to_ = 0, shown_ = 0;
+        if (const std::string now = with(app); now != with_) with_ = now, back_ = back_to_ = 0, shown_ = 0, song_ = plays_ = 0;
         if (open_ && chats(app) && part_ == Part::Body && !visits(app)) app.party.seen(with_);
         if (const std::string code = app.party_code(); made_ && !code.empty()) made_ = false, SDL_SetClipboardText(code.c_str()), app.alert(tr("código copiado", "code copied"));
     }
@@ -1082,7 +1155,7 @@ void PlayerPage::draw_chat(App& app, Canvas& c, const Rect& r) {
         const int key = key_width(app, Act::Ok);
         draw_key(app, c, Act::Ok, field.right() - 6 - key, field.y + (kField - 13) / 2 + (high - kField));
     }
-    if (lit_[2] > 0.02f) draw_focus(app, c, field, round, lit_[2]);
+    if (lit_[2] > 0.02f && !song_) draw_focus(app, c, field, round, lit_[2]);
 }
 
 void PlayerPage::draw_quick(App& app, Canvas& c, const Rect& r) {
@@ -1090,8 +1163,9 @@ void PlayerPage::draw_quick(App& app, Canvas& c, const Rect& r) {
     const Rect was = c.clip();
     c.set_clip(intersect(was, r.grown(3)));
     int x = r.x - int(std::lround(quick_x_));
-    for (int i = 0; i < int(quick_words().size()); ++i) {
-        const std::string word = quick_words()[size_t(i)];
+    const int own = !mine_.empty();
+    for (int i = 0; i < int(quick_words().size()) + own; ++i) {
+        const std::string word = i < own ? tr("minha música", "my song") : quick_words()[size_t(i - own)];
         const Rect chip{x, r.y, Canvas::text_width(word, Font::Cased) + 18, r.h};
         app.spots.pick(c, chip, quick_, i);
         c.fill_round(chip, see_through(t.text, i == quick_ ? 0.16f : 0.08f), app.look.key());
@@ -1113,9 +1187,12 @@ void PlayerPage::draw_said(App& app, Canvas& c, const Rect& r) {
     std::vector<const Said*> all;
     for (const Said& s : app.party.chat())
         if (s.with == with_) all.push_back(&s);
+    songs_.clear();
     if (all.empty()) return most_ = 0, c.text_center(r.cx(), r.cy() - 2, with_.empty() && app.party.friends().empty() ? tr("esperando alguém entrar...", "waiting for somebody...") : tr("diga oi!", "say hi!"), t.dim);
     if (r.h < 12) return;
     constexpr int kCat = 32;
+    seen_ = r.h;
+    app.spots.roll(c, r, [this](float steps) { back_to_ = std::clamp(back_to_ + steps * 40, 0.f, float(most_)); });
     const int widest = std::max(40, (r.w - kCat) * 3 / 4);
     const Rect before = c.clip();
     chat_melt_.keep(c, r);
@@ -1125,8 +1202,10 @@ void PlayerPage::draw_said(App& app, Canvas& c, const Rect& r) {
     for (size_t i = all.size(); i-- > 0;) {
         const Said& s = *all[i];
         const bool first = i == 0 || all[i - 1]->news || all[i - 1]->mine != s.mine || all[i - 1]->who.id != s.who.id;
-        const std::vector<std::string> words = s.news ? std::vector<std::string>{} : wrap(s.text, widest - 14, Font::Cased);
-        const int box = s.news ? 5 : int(words.size()) * kWritten + 6, name = first && !s.mine && !s.news && with_.empty() ? 10 : 0, tall = box + name + (first || s.news ? 8 : 2);
+        const std::vector<std::string> words = s.news ? std::vector<std::string>{} : s.words.empty() && !s.song.empty() ? std::vector<std::string>{} : wrap(s.words, widest - 14, Font::Cased);
+        const bool sings = !s.news && !s.song.empty();
+        const int box = s.news ? 5 : sings ? (words.empty() ? kSongRim : int(words.size()) * kWritten + 10) + kSong + kSongRim : int(words.size()) * kWritten + 6, name = first && !s.mine && !s.news && with_.empty() ? 10 : 0, tall = box + name + (first || s.news ? 9 : sings || !all[i - 1]->song.empty() ? 5 : 3);
+        if (sings) songs_.push_back({s.id, high, high + box});
         high += tall;
         const int top = y - box;
         y -= tall;
@@ -1138,10 +1217,12 @@ void PlayerPage::draw_said(App& app, Canvas& c, const Rect& r) {
         }
         int w = 0;
         for (const std::string& line : words) w = std::max(w, Canvas::text_width(line, Font::Cased));
+        if (sings) w = std::max(w, std::min(kSongWide, r.w - kCat) - 14);
         const Color color = s.mine ? app.look.accent : player_color(s.who.seat);
         const Rect bubble{s.mine ? r.right() - w - 14 : r.x + kCat, top + rise, w + 14, box};
         c.fill_round(bubble, see_through(mix(t.panel, color, s.mine ? 0.34f : 0.24f), 0.94f), app.look.tile());
-        for (size_t k = 0; k < words.size(); ++k) c.text(bubble.x + 7, bubble.y + 5 + int(k) * kWritten, words[k], t.text, Font::Cased);
+        for (size_t k = 0; k < words.size(); ++k) c.text(bubble.x + (sings ? 9 : 7), bubble.y + (sings ? 7 : 5) + int(k) * kWritten, words[k], t.text, Font::Cased);
+        if (sings) draw_song(app, c, {bubble.x + kSongRim, bubble.bottom() - kSongRim - kSong, bubble.w - 2 * kSongRim, kSong}, s);
         if (first && !s.mine) draw_friend(app, c, r.x + 12, bubble.y + (name ? 3 : 7), 25, s.who, false);
         if (name) {
             c.text(bubble.x + 1, bubble.y - 9, s.who.name, mix(color, t.text, 0.35f));
@@ -1151,6 +1232,29 @@ void PlayerPage::draw_said(App& app, Canvas& c, const Rect& r) {
     most_ = std::max(0, high - r.h);
     c.set_clip(before);
     chat_melt_.draw(c, most_ - int(std::lround(back_)), int(std::lround(back_)));
+}
+
+// A song sent in a conversation: play, the song in small, and copy.
+void PlayerPage::draw_song(App& app, Canvas& c, const Rect& r, const Said& s) {
+    const Theme& t = app.theme();
+    const bool plays = plays_ == s.id;
+    const int round = std::max(0, app.look.tile() - kSongRim + 1);
+    c.fill_round(r, see_through(mix(t.panel, t.back, 0.5f), 0.8f), round);
+    const unsigned id = s.id;
+    const bool over = app.spots.add(c, r, nullptr, [this, id](App& app) {
+        if (const Said* one = song_of(app, id)) toggle_song(app, *one);
+    });
+    const int edge = r.w < 160 ? 5 : 9;
+    const Rect play{r.x + edge, r.cy() - 11, 22, 22}, copy{r.right() - 18 - edge / 2, r.cy() - 9, 18, 18};
+    c.fill_round(play, plays || over ? app.look.accent : mix(t.panel_light, t.text, 0.12f), app.look.round(11));
+    c.mask(plays ? mask::stop : mask::play, 7, play.x + 8 + (plays ? 0 : 1), play.y + 8, plays || over ? brand::ink : t.text);
+    draw_tune_small(c, {play.right() + edge, r.y + 8, copy.x - edge / 2 - play.right() - edge, r.h - 16}, s.song, plays ? int(played_) : -1, t.text);
+    const bool copies = app.spots.add(c, copy, nullptr, [this, id](App& app) {
+        if (const Said* one = song_of(app, id)) copy_song(app, *one);
+    });
+    if (copies) c.fill_round(copy, see_through(t.text, 0.14f), app.look.key());
+    c.mask(mask::copy, 7, copy.x + 5, copy.y + 6, copies ? t.text : t.dim);
+    if (song_ == s.id) draw_focus(app, c, r, round);
 }
 
 void PlayerPage::draw_letter(App& app, Canvas& c, const Rect& r) {

@@ -31,6 +31,7 @@ bool Party::leave(const std::string& id) {
 
 void Party::hear(Said s) {
     if (!s.mine && !s.news) ++unread_[s.with];
+    s.id = ++ids_, s.song = Tune::from(s.text, &s.words);
     chat_.push_back(std::move(s));
     if (chat_.size() > kKept) chat_.erase(chat_.begin());
 }

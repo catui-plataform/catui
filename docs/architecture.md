@@ -800,6 +800,13 @@ In a party, the page opens on its conversation. With a keyboard, the player can 
 
 When the page is closed, the bubble shows who wrote and what, unless the player is busy.
 
+The code of a song (`Tune`) in a message is shown as a card, with buttons to play and copy it (`PlayerPage::draw_song`). It's still sent as text, so it needs nothing from the server. `Party::hear` finds it once and keeps the rest of the text (`Said::words`).
+
+- Up and down go from one song to the next, and scroll when it's too far (`move_chat`). Down after the newest one goes back to the text field. If there is something written, they only scroll, so the text isn't lost.
+- Only one song plays at a time, in a loop, until it's stopped or the conversation is closed.
+- With a controller nothing can be pasted, so the player's own song is the first quick message.
+- The mouse wheel and the right stick scroll without changing the focus. A song that leaves the visible part loses it.
+
 ### Profile page of a friend
 
 It opens in the content part, like a conversation (`ui/friend_page`): the cover, the cat, the name, the phrase, the level, what they are playing and the tiles they arranged, over the colour of their page. It is only for display. Ok goes to the conversation. It also works while the friend is offline, because the page is on the server.
