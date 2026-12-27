@@ -263,14 +263,18 @@ void ProfileEdit::draw_rows(App& app, Canvas& c, const Rect& r) {
             on.fill_round(at, lit ? t.panel_light : mix(t.panel_light, t.panel, 0.6f), radius);
             on.mask(kIcons[i], 7, at.x + 9, at.y + (at.h - 7) / 2, lit ? app.look.accent : t.dim);
             const char* name = tr(kNames[i][0], kNames[i][1]);
+            if (i == Colour && at.w < 200) name = tr("cor", "colour");
             on.text(at.x + 25, text_y, name, lit ? t.text : t.dim);
             const int from = at.x + 25 + Canvas::text_width(name) + 10, right = at.right() - 9, room = right - from;
             if (i == Colour) {
-                const int n = int(tints().size()), s = std::clamp((room - (n - 1) * 5) / n, 6, 13), worn = int(&tint_of(show_->color) - tints().data());
+                constexpr int gap = 3, least = 6;
+                const int n = int(tints().size()), lines = room < n * (least + gap) - gap ? 2 : 1, across = (n + lines - 1) / lines;
+                const int s = std::clamp((room - (across - 1) * gap) / across, least, lines > 1 ? least : 13), worn = int(&tint_of(show_->color) - tints().data());
+                const int tall = lines * (s + gap) - gap, ring = lines > 1 ? 1 : 2;
                 for (int k = 0; k < n; ++k) {
-                    const Rect dot{right - (n - k) * (s + 5) + 5, at.y + (at.h - s) / 2, s, s};
-                    app.spots.add(on, {dot.x - 2, at.y, s + 5, at.h}, nullptr, [this, k](App& app) { wear_colour(app, k); });
-                    if (k == worn) on.fill_round(dot.grown(2), t.text, app.look.round(float(s) / 2) + 2);
+                    const Rect dot{right - (across - k % across) * (s + gap) + gap, at.y + (at.h - tall) / 2 + k / across * (s + gap), s, s};
+                    app.spots.add(on, {dot.x - 1, lines > 1 ? dot.y - 1 : at.y, s + gap, lines > 1 ? s + gap : at.h}, nullptr, [this, k](App& app) { wear_colour(app, k); });
+                    if (k == worn) on.fill_round(dot.grown(ring), t.text, app.look.round(float(s) / 2) + ring);
                     on.fill_round(dot, tints()[size_t(k)].hue ? tints()[size_t(k)].hue : t.back, app.look.round(float(s) / 2));
                 }
                 return;

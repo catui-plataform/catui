@@ -37,9 +37,11 @@ const std::vector<LanguageChoice>& languages() {
 
 const std::vector<Tint>& tints() {
     static const std::vector<Tint> all = {
-        {"graphite", "grafite", "graphite", 0},       {"blue", "azul", "blue", rgb(0x4a6cd4)},     {"purple", "roxo", "purple", rgb(0x9a5cd6)},
+        {"graphite", "grafite", "graphite", 0},       {"blue", "azul", "blue", rgb(0x4a6cd4)},     {"purple", "roxo", "purple", rgb(0x8a3ff0), 2.6f},
         {"green", "verde", "green", rgb(0x3fa86a)},   {"teal", "oceano", "ocean", rgb(0x2aa0b0)},  {"brown", "café", "coffee", rgb(0xa8743f)},
         {"orange", "abóbora", "pumpkin", rgb(0xe8862a)}, {"pink", "rosa", "rose", rgb(0xd0507e)},
+        {"violet", "violeta", "violet", rgb(0x6c34f7), 2.4f}, {"amethyst", "ametista", "amethyst", rgb(0xb832e0), 2}, {"lavender", "lavanda", "lavender", rgb(0x9a78fa), 2.1f},
+        {"cherry", "cereja", "cherry", rgb(0xd8323c), 1.8f},
     };
     return all;
 }
@@ -60,9 +62,10 @@ const Theme& theme_colors(bool dark, std::string_view tint) {
         if (!t.hue) it->second = b;
         else {
             auto lean = [&](Color c, float k) { return mix(c, t.hue, k) | 0xff000000u; };
-            it->second = dark ? Theme{lean(b.back, 0.1f), lean(b.pattern, 0.13f), lean(b.panel, 0.13f), lean(b.panel_light, 0.2f), lean(b.edge, 0.25f),
-                                      lean(b.text, 0.03f), lean(b.dim, 0.2f), lean(b.shadow, 0.08f)}
-                              : Theme{lean(b.back, 0.15f), lean(b.pattern, 0.19f), lean(b.panel, 0.05f), lean(b.panel_light, 0.22f), b.edge,
+            const float d = dark ? t.depth : 1 + (t.depth - 1) * 0.6f;
+            it->second = dark ? Theme{lean(b.back, 0.1f * d), lean(b.pattern, 0.13f * d), lean(b.panel, 0.13f * d), lean(b.panel_light, 0.2f * d), lean(b.edge, 0.25f * d),
+                                      lean(b.text, 0.03f), lean(b.dim, 0.2f / d), lean(b.shadow, 0.08f)}
+                              : Theme{lean(b.back, 0.15f * d), lean(b.pattern, 0.19f * d), lean(b.panel, 0.05f * d), lean(b.panel_light, 0.22f * d), b.edge,
                                       lean(b.text, 0.12f), lean(b.dim, 0.25f), lean(b.shadow, 0.3f)};
         }
     }
@@ -74,7 +77,7 @@ const std::vector<FocusColors>& focus_colors() {
         {"limão", "lime", rgb(0x4fd46a), rgb(0xffe352)},     {"oceano", "ocean", rgb(0x3fb8f0), rgb(0x7ff0d8)},
         {"chiclete", "bubblegum", rgb(0xf27ab0), rgb(0xb89cf0)}, {"pôr do sol", "sunset", rgb(0xff9a2e), rgb(0xffe352)},
         {"cereja", "cherry", rgb(0xe0504a), rgb(0xf27ab0)},  {"uva", "grape", rgb(0x9a6cf0), rgb(0x5fc2f0)},
-        {"neve", "snow", rgb(0xe8ecf5), rgb(0xa3aabb)},
+        {"neve", "snow", rgb(0xe8ecf5), rgb(0xa3aabb)},          {"neon", "neon", rgb(0x8b3dff), rgb(0xf062ff)},
     };
     return all;
 }

@@ -92,7 +92,7 @@ const std::vector<Command>& commands() {
              h.w = std::clamp(number(a, "width"), 64, 8192), h.h = std::clamp(number(a, "height"), 64, 8192);
              return done(h);
          }},
-        {"theme", "dark or light, or the colour of the panels: graphite, blue, purple, green, teal, brown, orange or pink.", {{"name", "string", "dark, light or a tint"}},
+        {"theme", "dark or light, or the colour of the panels: graphite, blue, purple, green, teal, brown, orange, pink, violet, amethyst, lavender or cherry.", {{"name", "string", "dark, light or a tint"}},
          [](Host& h, const Json& a) {
              const std::string name = a["name"].str_or("dark");
              // "light home": enter the profile first, so the home uses the theme.

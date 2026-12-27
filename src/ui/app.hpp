@@ -51,6 +51,7 @@ const Theme& light_theme();
 struct Tint {
     const char *id, *pt, *en;
     Color hue;
+    float depth = 1;  // how much of the hue goes into backgrounds and panels
 };
 const std::vector<Tint>& tints();
 const Tint& tint_of(std::string_view id);
