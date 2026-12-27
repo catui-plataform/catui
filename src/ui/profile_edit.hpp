@@ -27,8 +27,11 @@ class ProfileHead {
 public:
     // Change `change` whenever the profile is edited, to update the cached image.
     void draw(App& app, Canvas& c, const Rect& r, const PageLook& page, int change);
+    // apart from the rest, they are animated
+    void draw_tags(App& app, Canvas& c) const;
 
 private:
+    Rect tags_;
     BannerView cover_;
     Image own_, veil_;
     int of_ = -1;

@@ -19,6 +19,8 @@ void Account::load() {
         if (text.empty()) return;
         const Json j = Json::parse(text);
         token = j["token"].str_or(""), name = j["name"].str_or(""), discord = j["discord"].as_bool(), password = j["password"].as_bool(true), version = int(j["version"].as_int()), page = j["page"].str_or(""), rename_at = int64_t(j["rename_at"].as_int());
+        if (j["tags"].is_array())
+            for (const Json& tag : j["tags"].arr()) tags.push_back(tag.str_or(""));
     } catch (const std::exception& e) {
         log("account.json: %s", e.what());
     }
@@ -30,7 +32,7 @@ void Account::save() const {
     std::error_code ec;
     if (!in()) return void(fs::remove(file(), ec));
     Json j = Json::object();
-    j["token"] = token, j["name"] = name, j["discord"] = discord, j["password"] = password, j["version"] = version, j["page"] = page, j["rename_at"] = rename_at;
+    j["token"] = token, j["name"] = name, j["discord"] = discord, j["password"] = password, j["version"] = version, j["page"] = page, j["rename_at"] = rename_at, j["tags"] = Json(Json::Array(tags.begin(), tags.end()));
     const std::string text = j.dump(2);
     if (write_file(file(), text.data(), text.size())) fs::permissions(file(), fs::perms::owner_read | fs::perms::owner_write, ec);
 }

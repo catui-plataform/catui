@@ -11,6 +11,9 @@ namespace catui {
 static Friend made_up(int n, bool here) {
     Friend f = made_up_friend(n);
     f.handle = f.id, f.address = kMadeUp + f.id, f.id = f.address, f.here = here;
+    if (n == 0) f.tags = {"founder", "tester", "night"};
+    if (n == 1) f.tags = {"tester", "party"};
+    if (n == 2) f.tags = {"night", "party", "hours"};
     return f;
 }
 

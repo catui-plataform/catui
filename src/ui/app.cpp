@@ -726,6 +726,12 @@ bool App::fake_party(std::string_view what) {
         Friend& f = *party.find(in[at].id);
         f.playing = library.games().empty() ? "Super Catui World" : library.games()[(at * 5 + 2) % library.games().size()].name;
         player_bubble.tell(*this, {f, tr("abriu ", "opened ") + f.playing, "friend"});
+    } else if (what == "tags") {
+        std::vector<std::string>& mine = account.tags;
+        if (mine.empty()) mine = {"founder"};
+        else if (mine.size() > 1) mine.clear();
+        else if (mine[0] == "founder") mine = {"tester"};
+        else mine = {"founder", "tester", "night"};
     } else if (what == "people") pretend.turn(*this, !pretend.on());
     else if (what == "host") pretend.call(*this);
     else if (what == "ask") pretend.ask(*this);
@@ -803,8 +809,8 @@ void App::with_friends(const Friend& me) {
         if (card->newer) settings.refuses = card->refuses, wear_card(*card->newer, card->banner, "");
         const int64_t rename_at = card->rename ? int64_t(std::time(nullptr)) + card->rename : 0;
         // The time is only known to the second, so ignore small differences.
-        if (card->version != account.version || card->discord != account.discord || (!card->name.empty() && card->name != account.name) || std::abs(rename_at - account.rename_at) > 60) {
-            account.version = card->version, account.discord = card->discord, account.name = card->name.empty() ? account.name : card->name, account.rename_at = rename_at;
+        if (card->version != account.version || card->discord != account.discord || (!card->name.empty() && card->name != account.name) || std::abs(rename_at - account.rename_at) > 60 || card->tags != account.tags) {
+            account.version = card->version, account.discord = card->discord, account.name = card->name.empty() ? account.name : card->name, account.rename_at = rename_at, account.tags = card->tags;
             account.save();
         }
     }

@@ -24,6 +24,7 @@ struct Account {
     int version = 0;
     std::string page;  // Hash of the profile page we last sent. Empty if there is none.
     int64_t rename_at = 0;  // Unix time when the name can be changed again.
+    std::vector<std::string> tags;
     int rename_wait() const;  // In seconds, 0 if it can be changed now.
     bool in() const { return !token.empty(); }
     void load();

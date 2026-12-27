@@ -124,6 +124,7 @@ std::vector<Debug::Tab> Debug::tabs(App& app) {
                          a->settings.status = Status((int(a->settings.status) + 1) % int(Status::Count));
                          a->settings.save();
                      }, 0, true},
+                     fake(tr("minhas tags", "my tags"), "tags", brand::orange),
                      {tr("ganhar 50 xp", "gain 50 xp"), [xp] { xp(50); }, 0, true}};
     all.push_back(std::move(party));
     Tab people{tr("amigos", "friends"), {}};

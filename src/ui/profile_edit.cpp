@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "ui/badge.hpp"
+
 namespace catui {
 
 static constexpr int kW = 452, kH = 254, kSmallW = 320, kCard = 150, kRowGap = 4;
@@ -59,22 +61,29 @@ void ProfileHead::draw(App& app, Canvas& c, const Rect& r, const PageLook& page,
     const int after = x + Canvas::text_width(name, big ? Font::Big : Font::Small) + 7, handle_w = Canvas::text_width(handle, Font::Thin);
     const bool named = !handle.empty() && after + handle_w <= x + most;
     if (named) said = std::max(said, after + handle_w - x);
+    const int tags = badges_width(app.account.tags);
+    if (tags) said = std::max(said, std::min(most, tags));
     const bool wide = r.w > 330;
     cover_.draw(app, c, pic, me->banner, 1, &own_, true, radius);
     const int from = wide ? x + said + 6 : pic.right() - pic.w / 4, over = std::min(pic.w * 28 / 100, pic.right() - radius - from);
     c.fill_round({pic.x, pic.y, from - pic.x, pic.h}, ground, radius), c.fill({pic.x + radius, pic.y, from - pic.x - radius, pic.h}, ground);
     if (over > 0) draw_veil(c, veil_, {from, pic.y, over, pic.h}, ground);
     app.player_bubble.draw_me(app, c, pic.x + 14 + face / 2, r.cy(), face);
-    int y = r.cy() - 25;
+    int y = r.cy() - (tags ? 37 : 25);
     c.text(x, y + (big ? 0 : 4), name, t.text, big ? Font::Big : Font::Small);
     if (named) c.text(after, y + 4, handle, mix(t.dim, t.text, 0.4f), Font::Thin);
     c.text(x, y + 17, phrase, page.phrase.empty() ? mix(t.dim, ground, 0.4f) : t.dim);
-    y += 35;
+    tags_ = {x, y + 30, most, tags ? kBadge : 0};
+    y += tags ? 57 : 35;
     const int bar = std::min(most, 120);
     c.text(x, y, at, t.text);
     if (Canvas::text_width(at) + Canvas::text_width(xp, Font::Thin) + 8 <= bar) c.text(x + bar - Canvas::text_width(xp, Font::Thin), y, xp, t.dim, Font::Thin);
     c.fill_round({x, y + 10, bar, 5}, mix(t.panel_light, ground, 0.2f), 2);
     if (const int done = bar * level.into / std::max(1, level.need); done > 0) c.fill_round({x, y + 10, std::max(5, done), 5}, app.look.accent, 2);
+}
+
+void ProfileHead::draw_tags(App& app, Canvas& c) const {
+    if (tags_.h) draw_badges(app, c, tags_.x, tags_.y, tags_.w, app.account.tags);
 }
 
 void ProfileEdit::open(App& app, PageLook& page) {

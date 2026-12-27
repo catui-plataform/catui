@@ -602,7 +602,9 @@ The sounds of the setup, like the other interface sounds, are 8-bit effects made
 
 ### Profile page
 
-The profile page, on the dock, is a one-page home below the profile's header (`ProfileHead`), which has the same width as the tile panel: the cover fading from the panel colour, the cat inside its ring, the name, the phrase and the level.
+The profile page, on the dock, is a one-page home below the profile's header (`ProfileHead`), which has the same width as the tile panel: the cover fading from the panel colour, the cat inside its ring, the name, the phrase, the tags and the level.
+
+The tags (`ui/badge`) are the only part the player can't change: they come from the server (`FriendsLink::Card`, `Friend::tags`), which only takes them from its owner, by `npm run tags` in catui-server. An id this version doesn't know is not drawn, so new tags can be given before everyone updates. "My tags" in the F8 party tab shows them without a server.
 
 It is the home itself (`ProfilePage` derives from `Home`, in `ui/home`), with the same tiles and the same `HomeLayout`, saved in `page.json` with the phrase and the colour (`PageLook`). Tiles are added and arranged in the same way. The first version was a scrolling page with its own type of blocks, which meant a second system to learn and maintain.
 

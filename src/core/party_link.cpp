@@ -81,12 +81,19 @@ bool PartyProcess::read(std::vector<std::string>& lines) {
     return SDL_GetIOStatus(from) == SDL_IO_STATUS_NOT_READY;
 }
 
+static std::vector<std::string> tags_of(const Json& m) {
+    std::vector<std::string> out;
+    if (m["tags"].is_array())
+        for (const Json& tag : m["tags"].arr()) out.push_back(tag.str_or(""));
+    return out;
+}
+
 Friend friend_of(const Json& m) {
     const Json& a = m["avatar"];
     Friend f{m["id"].str_or(""), m["name"].str_or("?"), {}, int(m["xp"].as_int()), Status(std::clamp(int(m["status"].as_int()), 0, int(Status::Count) - 1)), m["playing"].str_or("")};
     f.avatar.face = int(a["face"].as_int()), f.avatar.fur = int(a["fur"].as_int()), f.avatar.marks = int(a["marks"].as_int()), f.avatar.color = int(a["color"].as_int()), f.avatar.back = int(a["back"].as_int());
     f.picture = a["picture"].str_or(""), f.address = m["address"].str_or(""), f.handle = m["handle"].str_or(""), f.here = m["here"].as_bool();
-    f.page = m["page"].str_or(""), f.banner = int(m["banner"].as_int());
+    f.page = m["page"].str_or(""), f.banner = int(m["banner"].as_int()), f.tags = tags_of(m);
     if (f.id.empty()) f.id = f.address;
     return f;
 }
@@ -201,7 +208,7 @@ std::vector<FriendsLink::News> FriendsLink::update() {
             const Friend from = friend_of(j["from"]);
             if (type == "you") {
                 known_ = true, name_ = j["name"].str_or(""), address_ = j["address"].str_or("");
-                card_ = Card{int(j["version"].as_int()), {}, int(j["card"]["banner"].as_int()), int(j["card"]["refuses"].as_int()), j["discord"].as_bool(), name_, int(j["rename"].as_int())};
+                card_ = Card{int(j["version"].as_int()), {}, int(j["card"]["banner"].as_int()), int(j["card"]["refuses"].as_int()), j["discord"].as_bool(), name_, int(j["rename"].as_int()), tags_of(j)};
                 if (j["card"].is_object()) card_->newer = friend_of(j["card"]);
             } else if (type == "lost") lost();
             else if (type == "end") over_ = j["why"].str_or("") == "over";

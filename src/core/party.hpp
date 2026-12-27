@@ -31,6 +31,7 @@ struct Friend {
     std::string picture;  // Hash of a custom picture. Empty if they use a cat.
     bool here = false;  // Friends only: online right now.
     std::string page = "";  // Friends only: hash of their profile page. Empty if there is none.
+    std::vector<std::string> tags = {};  // given by the server, like "founder"
     int banner = 0;  // One of profile_banners(). A custom cover comes with the page.
     const std::string& key() const { return address.empty() ? id : address; }
 };

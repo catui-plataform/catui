@@ -103,6 +103,7 @@ public:
         bool discord = false;
         std::string name;  // Account name.
         int rename = 0;  // Seconds until it can be changed.
+        std::vector<std::string> tags;
     };
     std::optional<Card> take_card() { return std::exchange(card_, {}); }
     bool took_over() { return std::exchange(over_, false); }

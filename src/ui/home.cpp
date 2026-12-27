@@ -9,6 +9,7 @@
 #include "ui/media_edit.hpp"
 #include "ui/shelf.hpp"
 #include "ui/casino.hpp"
+#include "ui/badge.hpp"
 #include "ui/bubble.hpp"
 #include "ui/game_edit.hpp"
 #include "ui/tiles.hpp"
@@ -744,7 +745,7 @@ private:
     }
     Still::Key room_key(App& app, const Canvas& c, int) override {
         Still::Key key = rest_key(app, c);
-        for (const int v : {me_.changes(), int(app.settings.status), int(app.player_bubble.shown_xp() * 4), arranging_ ? 1 : 0}) key.push_back(v);
+        for (const int v : {me_.changes(), int(app.settings.status), int(app.player_bubble.shown_xp() * 4), badges_width(app.account.tags), arranging_ ? 1 : 0}) key.push_back(v);
         return key;
     }
     void light_backdrop(App&, const Canvas&) override {}
@@ -755,6 +756,7 @@ private:
         entrance_.piece(c, panel_.grown(14), turn::panel, [&](Canvas& on) { draw_panel(app, on, panel_); });
     }
     void draw_around(App& app, Canvas& c) override {
+        entrance_.piece(c, head_.grown(14), turn::player, [&](Canvas& on) { who_.draw_tags(app, on); });
         entrance_.piece(c, {0, c.h() - foot(app), c.w(), foot(app)}, turn::actions, [&](Canvas& on) {
             const int top = on.h() - foot(app);
             on.fill({panel_.x, top, panel_.w, 1}, tinted(own_.color, app.theme().panel_light, 0.2f));

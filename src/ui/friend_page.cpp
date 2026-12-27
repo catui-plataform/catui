@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "gfx/blocks.hpp"
+#include "ui/badge.hpp"
 #include "ui/player_bubble.hpp"
 #include "ui/words.hpp"
 
@@ -69,6 +70,7 @@ void FriendPage::draw_head(App& app, Canvas& c, const Rect& cover, const Friend&
     const Rect face{cover.x + 8, cover.bottom() + kHeadRoom - 8 - size, size, size};
     c.fill_round(face.grown(3), page && !page->color.empty() && color_.made ? color_.made : t.panel, radius + 3);
     draw_friend(app, c, face.cx(), face.cy(), size, f, f.here);
+    draw_badges(app, c, x, cover.bottom() - kBadge - 3, right - x, f.tags);
     const Level level = level_of(f.xp);
     const std::string at = tr("nível ", "level ") + std::to_string(level.level);
     constexpr int kBar = 70;

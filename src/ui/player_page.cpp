@@ -1019,7 +1019,7 @@ void PlayerPage::draw_page(App& app, Canvas& c, const Rect& r) {
     const Rect cover = page_->draw(app, c, r, f);
     if (f.playing.empty()) return;
     const int text = std::min(Canvas::text_width(f.playing, Font::Thin), cover.w / 2 - 30);
-    const Rect chip{cover.right() - 4 - text - 32, cover.bottom() - 4 - 21, text + 32, 21};
+    const Rect chip{cover.right() - 4 - text - 32, f.tags.empty() ? cover.bottom() - 4 - 21 : cover.y + 4, text + 32, 21};
     draw_panel(app, c, chip, true, std::min(app.look.tile(), 6));
     draw_game(app, c, f.playing, chip.x + 18, chip.cy(), 15);
     c.text(chip.x + 24, chip.cy() - 2, ellipsis(f.playing, text, Font::Thin), app.theme().text, Font::Thin);
