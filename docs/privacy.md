@@ -13,7 +13,7 @@ Some features need the internet. This page explains what each one sends, who rec
 | **When** | Only while you are in a party |
 | **What is sent** | Your profile name, cat or picture, experience and status; what you are playing; your messages; and, in a shared game, button presses and the state of the game |
 | **Who receives it** | The CATui server, which passes it to the other members of the party |
-| **What is kept** | Only that the party is open and what it is playing, until ten minutes after the last member leaves |
+| **What is kept** | Only that the party is open and what it is playing, until ten minutes after the last member leaves. While someone without an account is in it, its code is also on the list used to [count who is online](#how-many-people-are-online) |
 
 ### Shared games
 
@@ -30,7 +30,20 @@ Some features need the internet. This page explains what each one sends, who rec
 | **When** | Only if you use an account |
 | **What is sent** | Your account name, a proof derived from your password (never the password itself), your card (name, cat or picture, and experience), your profile page (its cover, phrase, colour and tiles, with the names and pictures of what you put on it), your friends, your messages and what you are playing |
 | **Who receives it** | The CATui server. Your friends receive your card and, when they open it, your profile page |
-| **What is kept** | Everything except your messages and what you are playing, for as long as the account exists |
+| **What is kept** | Everything except your messages and what you are playing, for as long as the account exists. While you are connected, the internal number of your account is also on the list used to [count who is online](#how-many-people-are-online) |
+
+### How many people are online
+
+The developer of CATui can see **how many people are online in total**. The count is only a number: it does not show who is online or what they are playing.
+
+| | |
+|---|---|
+| **Who is counted** | Whoever is connected to the CATui server: with an account, while CATui is open, even if your status is hidden; without an account, only while in a party |
+| **What is sent** | Nothing more than what is described above. CATui sends nothing just for this count |
+| **Who sees it** | Only the developer of CATui, as two totals: people with an account and guests in a party |
+| **What is kept** | A list of the accounts and parties connected at the moment, on the CATui server. You leave it when you disconnect. If the connection drops without warning, you may stay on it until a later count. There is no history of when you were online |
+
+If you use CATui without an account and outside of a party, you are not counted.
 
 ### The store
 
