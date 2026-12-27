@@ -73,6 +73,13 @@ extern const char* const speaker[7];
 extern const char* const mute[7];
 extern const char* const play[7];  // 7 x 7
 extern const char* const palette[7];
+extern const char* const note[7];
+extern const char* const drum[7];
+extern const char* const wave[7];
+extern const char* const fast[7];
+extern const char* const undo[7];
+extern const char* const copy[7];
+extern const char* const stop[7];  // 7 x 7
 extern const char* const arrow_down[5];  // 5 x 5
 }  // namespace mask
 inline constexpr Color kDiscord = rgb(0x5865f2);

@@ -10,10 +10,14 @@ namespace catui {
 static constexpr int kW = 452, kH = 254, kSmallW = 320, kCard = 150, kRowGap = 4;
 static constexpr Turn row_in(int i) { return {0.02f + 0.03f * float(i), 0.24f, 0.95f, 3}; }
 
-static Rect popup_of(App& app, int cw, int ch, float small) {
+static Rect popup_of(App& app, int cw, int ch, float small, float large) {
     auto between = [&](int from, int to) { return from + int(std::lround(float(to - from) * small)); };
     const int whole = std::min(kW, cw - 20), w = between(whole, std::min(kSmallW, whole));
     const int h = std::min(between(whole < 300 ? kH + 60 : kH, app.account.password ? 160 : 134) + popup_foot(app), ch - 24);
+    if (large > 0) {
+        const int lw = w + int(std::lround(float(std::min(TuneEdit::kW, cw - 12) - w) * large)), lh = h + int(std::lround(float(std::min(TuneEdit::kH + popup_foot(app), ch - 12) - h) * large));
+        return {(cw - lw) / 2, (ch - lh) / 2, lw, lh};
+    }
     return {(cw - w) / 2, (ch - h) / 2, w, h};
 }
 
@@ -69,6 +73,7 @@ void ProfileHead::draw(App& app, Canvas& c, const Rect& r, const PageLook& page,
     c.fill_round({pic.x, pic.y, from - pic.x, pic.h}, ground, radius), c.fill({pic.x + radius, pic.y, from - pic.x - radius, pic.h}, ground);
     if (over > 0) draw_veil(c, veil_, {from, pic.y, over, pic.h}, ground);
     app.player_bubble.draw_me(app, c, pic.x + 14 + face / 2, r.cy(), face);
+    face_ = {pic.x + 14, r.cy() - face / 2, face, face};
     int y = r.cy() - (tags ? 37 : 25);
     c.text(x, y + (big ? 0 : 4), name, t.text, big ? Font::Big : Font::Small);
     if (named) c.text(after, y + 4, handle, mix(t.dim, t.text, 0.4f), Font::Thin);
@@ -82,12 +87,13 @@ void ProfileHead::draw(App& app, Canvas& c, const Rect& r, const PageLook& page,
     if (const int done = bar * level.into / std::max(1, level.need); done > 0) c.fill_round({x, y + 10, std::max(5, done), 5}, app.look.accent, 2);
 }
 
-void ProfileHead::draw_tags(App& app, Canvas& c) const {
+void ProfileHead::draw_over(App& app, Canvas& c, const PageLook& page) const {
     if (tags_.h) draw_badges(app, c, tags_.x, tags_.y, tags_.w, app.account.tags);
+    if (!page.song.empty()) draw_tune_notes(app, c, face_.right() - 6, face_.y + 14);
 }
 
 void ProfileEdit::open(App& app, PageLook& page) {
-    show_ = &page, open_ = true, page_ = kRows, row_ = 0, small_ = 0, focus_ = 0, since_ = 9, rows_in_ = {};
+    show_ = &page, open_ = true, page_ = kRows, row_ = 0, small_ = large_ = 0, focus_ = 0, since_ = 9, rows_in_ = {};
     const Profile* me = app.profiles.active();
     own_ = me && me->banner == kOwnBanner ? load_image((profile_folder(*me) / "banner.png").string()) : Image();
     card_cover_.forget();
@@ -105,6 +111,7 @@ void ProfileEdit::open_page(App& app, Row row) {
     if (row == Name) entry_.start(app.settings.player, 14);
     if (row == Handle) handle_.start(app);
     if (row == Phrase) entry_.start(show_->phrase, PageLook::kPhrase);
+    if (row == Song) song_.tune = show_->song, song_.start(app);
     app.mixer.sfx("open");
 }
 
@@ -150,6 +157,10 @@ void ProfileEdit::act(App& app, Act a) {
         if (handle_.act(app, a) == OwnPage::Went::Back) page_ = kRows, rows_in_ = {};
         return;
     }
+    if (page_ == Song) {
+        if (song_.act(app, a) == OwnPage::Went::Back) page_ = kRows, rows_in_ = {}, ++changes_;
+        return;
+    }
     if (page_ == Name || page_ == Phrase) {
         const TextEntry::Went went = entry_.act(app, a);
         if (went == TextEntry::Went::Back) page_ = kRows, rows_in_ = {}, app.mixer.sfx("back");
@@ -172,7 +183,10 @@ void ProfileEdit::update(App& app, double dt) {
     rows_in_.update(app.look, dt), since_ += float(dt);
     focus_ = follow(focus_, float(row_), dt, 22);
     small_ = still() ? float(wants_small()) : std::clamp(small_ + float(dt) / (wants_small() ? 0.18f : -0.18f), 0.f, 1.f);
+    large_ = still() ? float(composing()) : std::clamp(large_ + float(dt) / (composing() ? 0.18f : -0.18f), 0.f, 1.f);
+    if (song_.take_change()) show_->song = song_.tune, show_->save();
     if (!open_) return;
+    if (page_ == Song) song_.update(app, dt);
     if (page_ == Photo) photo_.update(app, dt);
     else if (page_ == Cover) cover_.update(app, dt);
     else if (page_ == Handle) {
@@ -187,14 +201,16 @@ void ProfileEdit::draw(App& app, Canvas& c) {
     if (page_ == Photo) hints = photo_.hints(tr("pronto", "done"));
     else if (page_ == Cover) hints = cover_.hints();
     else if (page_ == Handle) hints = handle_.hints(app);
+    else if (page_ == Song) hints = song_.hints(app);
     else if (page_ < kRows) hints = entry_.hints(app, tr("voltar", "back"));
     else if (row_ == Colour) hints = {{Act::Left, tr("trocar", "change")}, {Act::Back, tr("fechar", "close")}};
     else hints = {{Act::Ok, tr("editar", "edit")}, {Act::Back, tr("fechar", "close")}};
-    draw_popup(app, c, layer_, popup_of(app, c.w(), c.h(), ease_out(small_)), out_, open_, std::move(hints), [&](Canvas& on, const Rect& body) {
+    draw_popup(app, c, layer_, popup_of(app, c.w(), c.h(), ease_out(small_), ease_out(large_)), out_, open_, std::move(hints), [&](Canvas& on, const Rect& body) {
         const Rect in = body.grown(-12);
         if (page_ == Photo) return photo_.draw(app, on, in, app.settings.player);
         if (page_ == Name) return entry_.draw(app, on, in, tr("nome de exibição", "display name"), tr("como você quer ser chamado?", "what should we call you?"), since_);
         if (page_ == Handle) return handle_.draw(app, on, in);
+        if (page_ == Song) return song_.draw(app, on, in);
         if (page_ == Phrase) return entry_.draw(app, on, in, tr("a sua frase", "your phrase"), tr("algo sobre você", "something about you"), since_);
         if (page_ == Cover) {
             const Rect top{in.x, in.y, in.w, std::min(in.h * 40 / 100, in.w * 224 / 1128)};
@@ -205,7 +221,7 @@ void ProfileEdit::draw(App& app, Canvas& c) {
         const Rect card = narrow ? Rect{in.x, in.y, in.w, 92} : Rect{in.x, in.y, kCard, in.h};
         draw_card(app, on, card);
         draw_rows(app, on, narrow ? Rect{in.x, card.bottom() + 10, in.w, in.bottom() - card.bottom() - 10} : Rect{card.right() + 14, in.y, in.right() - card.right() - 14, in.h});
-    }, changes_, std::min(kW, c.w() - 20));
+    }, changes_, large_ > 0 ? std::min(TuneEdit::kW, c.w() - 12) : std::min(kW, c.w() - 20), 0.6f * large_);
 }
 
 void ProfileEdit::draw_card(App& app, Canvas& c, const Rect& r) {
@@ -232,8 +248,8 @@ void ProfileEdit::draw_card(App& app, Canvas& c, const Rect& r) {
 
 void ProfileEdit::draw_rows(App& app, Canvas& c, const Rect& r) {
     const Theme& t = app.theme();
-    static const char* const kNames[][2] = {{"foto", "picture"}, {"nome", "name"}, {"seu @", "your @"}, {"frase", "phrase"}, {"capa", "cover"}, {"cor da página", "page colour"}};
-    static const char* const* const kIcons[] = {mask::people, mask::pencil, mask::at, mask::info, mask::picture, mask::palette};
+    static const char* const kNames[][2] = {{"foto", "picture"}, {"nome", "name"}, {"seu @", "your @"}, {"frase", "phrase"}, {"capa", "cover"}, {"cor da página", "page colour"}, {"música", "song"}};
+    static const char* const* const kIcons[] = {mask::people, mask::pencil, mask::at, mask::info, mask::picture, mask::palette, mask::note};
     const int title = 20, pitch = std::min(40, (r.h - title + kRowGap) / kRows), radius = app.look.key();
     c.text(r.x + 2, r.y, ellipsis(tr("editar perfil", "edit profile"), r.w, Font::Big), t.text, Font::Big);
     const Profile* me = app.profiles.active();
@@ -261,6 +277,7 @@ void ProfileEdit::draw_rows(App& app, Canvas& c, const Rect& r) {
             }
             std::string value = i == Name ? app.settings.player : i == Handle ? handle_text(app.account.name) : i == Phrase ? show_->phrase : "";
             if (i == Phrase && value.empty()) value = tr("escrever...", "write...");
+            if (i == Song) value = show_->song.empty() ? tr("compor...", "compose...") : tr("toca na sua página", "plays on your page");
             if (i == Cover) value = me->banner == kOwnBanner ? tr("a sua imagem", "your picture") : tr(profile_banners()[size_t(me->banner)].pt, profile_banners()[size_t(me->banner)].en);
             if (i == Photo) {
                 const Rect face{right - at.h + 8, at.y + 4, at.h - 8, at.h - 8};

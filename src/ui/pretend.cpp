@@ -39,22 +39,26 @@ void Pretend::dress(App& app, Friend& f, int n) {
         const char *pt, *en, *color;
         int banner;
         std::vector<Block> blocks;
+        const char* song = "";
     };
     using enum Tile::Kind;
     static const Design designs[] = {
         {"só mais uma fase e eu durmo", "one more level and i sleep", "pink", 5,
          {{Game, {0, 0, 2, 3}, Detail::Detailed}, {Words, {2, 0, 3, 1}, {}, "meus favoritos de sempre", "my all time favorites"}, {Game, {2, 1, 2, 2}}, {Game, {4, 1, 1, 1}}, {Game, {4, 2, 1, 1}},
-          {Media, {5, 0, 3, 2}}, {Game, {8, 0, 1, 1}}, {Game, {8, 1, 1, 1}}, {Game, {5, 2, 2, 1}, Detail::Detailed}, {Game, {7, 2, 2, 1}}}},
+          {Media, {5, 0, 3, 2}}, {Game, {8, 0, 1, 1}}, {Game, {8, 1, 1, 1}}, {Game, {5, 2, 2, 1}, Detail::Detailed}, {Game, {7, 2, 2, 1}}},
+         "catui-Nxm5SJSoYzcpEqQIQxiUsYhDGMYhCe+e+e+e+e+e+e+XZE"},
         {"zerando tudo que tem gato", "finishing every game with a cat", "blue", 2,
-         {{Media, {0, 0, 3, 3}}, {Divider, {3, 0, 6, 1}}, {Game, {3, 1, 2, 2}, Detail::Detailed}, {Game, {5, 1, 2, 2}, Detail::Detailed}, {Game, {7, 1, 2, 2}, Detail::Detailed}}},
+         {{Media, {0, 0, 3, 3}}, {Divider, {3, 0, 6, 1}}, {Game, {3, 1, 2, 2}, Detail::Detailed}, {Game, {5, 1, 2, 2}, Detail::Detailed}, {Game, {7, 1, 2, 2}, Detail::Detailed}},
+         "catui-Jpj2La9qmvaxaUIECxY0aMGCOro6ujq6OrgI"},
         {"", "", "", 4, {{Game, {0, 0, 1, 1}}, {Game, {1, 0, 1, 1}}, {Game, {2, 0, 1, 1}}, {Game, {0, 1, 3, 2}, Detail::Detailed}, {Words, {4, 1, 4, 1}, {}, "aceito desafio no bomberman", "challenge me at bomberman"}}},
         {"jogo de noite, me chama", "i play at night, call me", "purple", 0,
-         {{Game, {0, 0, 2, 2}}, {Game, {2, 0, 2, 2}}, {Game, {4, 0, 2, 2}}, {Media, {6, 0, 3, 2}}, {Words, {0, 2, 6, 1}, {}, "procurando gente pra party todo sábado", "looking for a party every saturday"}, {Game, {6, 2, 1, 1}}, {Game, {7, 2, 2, 1}}}},
+         {{Game, {0, 0, 2, 2}}, {Game, {2, 0, 2, 2}}, {Game, {4, 0, 2, 2}}, {Media, {6, 0, 3, 2}}, {Words, {0, 2, 6, 1}, {}, "procurando gente pra party todo sábado", "looking for a party every saturday"}, {Game, {6, 2, 1, 1}}, {Game, {7, 2, 2, 1}}},
+         "catui-L9n81isoWvbYxveIFDBAsWMGMQ8PRxDw9ZhVA"},
     };
     if (n >= int(std::size(designs))) return void(f.banner = 6);
     const Design& design = designs[n];
     SharedPage page;
-    page.phrase = tr(design.pt, design.en), page.color = design.color, f.banner = design.banner;
+    page.phrase = tr(design.pt, design.en), page.color = design.color, page.song = Tune::from(design.song), f.banner = design.banner;
     std::vector<int> games;
     for (int i = 0; i < int(app.library.games().size()); ++i)
         if (!app.library.games()[size_t(i)].art.empty()) games.push_back(i);

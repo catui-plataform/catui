@@ -202,7 +202,7 @@ void Input::event(const SDL_Event& e) {
             if (typing && ((e.key.scancode >= SDL_SCANCODE_A && e.key.scancode <= SDL_SCANCODE_0) || e.key.scancode == SDL_SCANCODE_SPACE ||
                            (e.key.scancode >= SDL_SCANCODE_MINUS && e.key.scancode <= SDL_SCANCODE_SLASH)))
                 break;
-            Act a = key_act(e.key.scancode);
+            Act a = copies && e.key.scancode == SDL_SCANCODE_C ? Act::PrevArea : copies && e.key.scancode == SDL_SCANCODE_V ? Act::NextArea : key_act(e.key.scancode);
             if (a == Act::None) break;
             gamepad_last_ = false, keyboard_used_ = true;
             if (is_direction(a)) direction(a, e.key.down);

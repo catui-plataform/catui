@@ -6,6 +6,7 @@
 #include "gfx/blocks.hpp"
 #include "ui/badge.hpp"
 #include "ui/player_bubble.hpp"
+#include "ui/tune_edit.hpp"
 #include "ui/words.hpp"
 
 namespace catui {
@@ -71,6 +72,7 @@ void FriendPage::draw_head(App& app, Canvas& c, const Rect& cover, const Friend&
     c.fill_round(face.grown(3), page && !page->color.empty() && color_.made ? color_.made : t.panel, radius + 3);
     draw_friend(app, c, face.cx(), face.cy(), size, f, f.here);
     draw_badges(app, c, x, cover.bottom() - kBadge - 3, right - x, f.tags);
+    if (page && !page->song.empty()) draw_tune_notes(app, c, face.right() - 6, face.y + 12);
     const Level level = level_of(f.xp);
     const std::string at = tr("nível ", "level ") + std::to_string(level.level);
     constexpr int kBar = 70;

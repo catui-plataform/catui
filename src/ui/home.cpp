@@ -729,6 +729,13 @@ public:
     }
     void update(App& app, double dt) override { Home::update(app, dt), me_.update(app, dt); }
     void draw(App& app, Canvas& c) override { Home::draw(app, c), me_.draw(app, c); }
+    bool views() const override { return Home::views() || me_.composing(); }
+    bool takes_areas() const override { return me_.composing(); }
+    const char* music() const override { return me_.composing() ? "" : Home::music(); }
+    const Tune* tune() const override {
+        const Tune* song = me_.is_open() ? me_.tune() : &own_.song;
+        return song && !song->empty() ? song : nullptr;
+    }
 
 private:
     static constexpr int kTop = 12, kApart = 8, kHead = 100;
@@ -756,7 +763,7 @@ private:
         entrance_.piece(c, panel_.grown(14), turn::panel, [&](Canvas& on) { draw_panel(app, on, panel_); });
     }
     void draw_around(App& app, Canvas& c) override {
-        entrance_.piece(c, head_.grown(14), turn::player, [&](Canvas& on) { who_.draw_tags(app, on); });
+        entrance_.piece(c, head_.grown(14), turn::player, [&](Canvas& on) { who_.draw_over(app, on, own_); });
         entrance_.piece(c, {0, c.h() - foot(app), c.w(), foot(app)}, turn::actions, [&](Canvas& on) {
             const int top = on.h() - foot(app);
             on.fill({panel_.x, top, panel_.w, 1}, tinted(own_.color, app.theme().panel_light, 0.2f));

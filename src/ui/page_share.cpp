@@ -80,7 +80,7 @@ void PageShare::begin(App& app) {
     layout_.load(app.library);
     PageLook look;
     look.load();
-    page_ = {}, page_.phrase = look.phrase, page_.color = look.color;
+    page_ = {}, page_.phrase = look.phrase, page_.color = look.color, page_.song = look.song;
     const fs::path cover = me->banner == kOwnBanner ? profile_folder(*me) / "banner.png" : fs::path{};
     std::string from = "1|" + stamp_of(cover);
     bool missing = false;

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "core/platform.hpp"
+#include "core/tune.hpp"
 #include "core/worker.hpp"
 #include "session/session.hpp"
 
@@ -38,6 +39,13 @@ public:
     // Plays a game sound clip once, with the music lowered. Replaces the current one. Pass an empty
     // string to fade it out.
     void bite(const std::string& file);
+    // Loops a tune with the music lowered, or fades it out with nullptr. Can be called every frame:
+    // changes are heard without starting over, unless `of` (whose tune it is) changes.
+    void tune(const Tune* tune, const std::string& of = "");
+    // Current step of the tune with a fraction, or -1 without an audio device.
+    float tune_at() const { return tune_stream_ ? tune_at_.load() : -1; }
+    // Plays a single note or drum, see Chip::strike.
+    void note(int track, int note);
 
     void game_start(double sample_rate);
     void game_stop();
@@ -87,6 +95,16 @@ private:
     std::atomic<bool> biting_ = false;
     std::atomic<unsigned> bites_ = 0;
     Worker loader_;
+
+    // Tune of a profile page, synthesized in feed_tune on the audio thread.
+    struct Band;
+    static void feed_tune(void* me, SDL_AudioStream* stream, int wanted, int total);
+    SDL_AudioStream* tune_stream_ = nullptr;
+    std::unique_ptr<Band> band_;
+    Tune tune_;  // Main thread only, like tune_of_.
+    std::string tune_of_;
+    std::atomic<bool> tuning_ = false;
+    std::atomic<float> tune_at_ = 0;
 };
 
 }  // namespace catui

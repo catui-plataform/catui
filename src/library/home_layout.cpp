@@ -127,11 +127,11 @@ void HomeLayout::save() const {
 
 void PageLook::load() {
     const Json j = read(file(true));
-    phrase = j["phrase"].str_or(""), color = j["color"].str_or("");
+    phrase = j["phrase"].str_or(""), color = j["color"].str_or(""), song = Tune::from(j["song"].str_or(""));
 }
 void PageLook::save() const {
     Json j = read(file(true));
-    j["phrase"] = phrase, j["color"] = color;
+    j["phrase"] = phrase, j["color"] = color, j["song"] = song.code();
     write(file(true), j);
 }
 

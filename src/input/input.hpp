@@ -99,6 +99,9 @@ public:
     // Whether the cursor is visible. Hidden by the gamepad, shown again by the mouse.
     bool pointer = true;
     bool typing = false;  // The screen wants text input, so letters are not treated as buttons.
+    // The screen copies and pastes with Act::PrevArea and Act::NextArea, so C and V also do it, with
+    // or without Ctrl.
+    bool copies = false;
     std::string typed;  // Text typed or pasted since it was last consumed.
     std::string dropped;
     uint16_t held_outside = 0;

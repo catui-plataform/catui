@@ -632,6 +632,20 @@ The profile itself is edited in a popup (`ProfileEdit`), which uses `AvatarPicke
 
 Text (`ui/words`) and dividers (`draw_divider`) are regular tiles, also available on the home. A divider is a horizontal or vertical line without a box, of any length. It is changed in its options and has nothing to open.
 
+### Song of the profile page
+
+The player composes a song for their page in the profile editor (`TuneEdit`, `ui/tune_edit`), and it plays when they or a friend open that page. Only its code is stored and sent, never audio: every computer has the same synthesizer.
+
+- It has to be fun for someone who never made music, so there is nearly nothing to configure. The first version had sharps, note lengths, bars, tempo and a sound for each voice, and looked like a program for musicians.
+- `Tune` (`core/tune`) has three tracks of 16 large steps, each with the sound of a channel of the 8-bit consoles: a square wave for the melody, a triangle wave for the bass and noise for the beat. The first two have the 8 notes of the major scale, so it's hard to sound wrong. A second page of 16 steps only plays if it has notes, instead of the player choosing a length.
+- A note followed by an empty step lasts for both (`Chip::step_on`).
+- `Tune::code` packs it into a text that starts with `catui-`, usually about 40 characters and never more than 100. The code has a version and a checksum, so a damaged one is no song instead of a wrong one. It can be found inside any text, and has no characters that chat apps use for formatting.
+- The editor is a small popup where the focus never leaves the notes: play, speed, copy, paste and clear each have a button (`TuneEdit::button_of`), instead of a toolbar to go through. Copy and paste use the triggers (`Screen::takes_areas`), or C and V on a keyboard (`Input::copies`).
+- `Chip` (`audio/chip`) plays it, on the audio thread. The synthesizer is part of the format: changing a sound changes the songs that already exist.
+- `Mixer::tune` lowers the music the same way as a game sound, and follows the music volume. It receives the whole tune every frame, so changes are heard while it plays, without starting over.
+- It doesn't play over a game on the screen.
+- The editor saves every change. Clearing the song or using another code can be undone until another note is placed (the clear button becomes undo), so neither asks for confirmation.
+
 ### Level and experience
 
 `Badge` (`ui/badge`) shows the cat inside a ring that fills clockwise from the top with the experience of the current level, and the level number in the bottom right corner. It is a separate component so that games can also show it. For now it is hidden there, and will appear when experience is gained.
@@ -887,7 +901,7 @@ Custom profile pictures are sent as pixels (32 x 32), never as a file, so nothin
 
 ### Profile pages over the network
 
-`PageShare` (`ui/page_share`) sends the profile page when the player leaves it, or when they connect after changing it. The page (`core/shared_page`) has everything needed to draw it, because a friend may not have the same games: the text, the position of each tile, and an image of each one as it was cropped.
+`PageShare` (`ui/page_share`) sends the profile page when the player leaves it, or when they connect after changing it. The page (`core/shared_page`) has everything needed to draw it, because a friend may not have the same games: the text, the code of the song, the position of each tile, and an image of each one as it was cropped.
 
 - The images are BC1 blocks (`gfx/blocks`), with 4 bits of alpha when they are transparent. As with the profile pictures, an image file from another computer is never decoded. The size of the data is fixed by the size of the image, so there is nothing to parse.
 - An animation or a slideshow is sent as its first image.

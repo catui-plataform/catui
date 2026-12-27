@@ -1,5 +1,5 @@
 // Header of the profile page (ProfileHead) and its editor popup, which changes the picture, name,
-// account name, status text, cover and color. Changes are saved immediately.
+// account name, status text, cover, color and song. Changes are saved immediately.
 #pragma once
 #include <string>
 #include <vector>
@@ -9,6 +9,7 @@
 #include "ui/avatar_picker.hpp"
 #include "ui/cover_picker.hpp"
 #include "ui/entrance.hpp"
+#include "ui/tune_edit.hpp"
 #include "ui/widgets.hpp"
 
 namespace catui {
@@ -27,11 +28,11 @@ class ProfileHead {
 public:
     // Change `change` whenever the profile is edited, to update the cached image.
     void draw(App& app, Canvas& c, const Rect& r, const PageLook& page, int change);
-    // apart from the rest, they are animated
-    void draw_tags(App& app, Canvas& c) const;
+    // Tags and song, apart from the rest because they are animated.
+    void draw_over(App& app, Canvas& c, const PageLook& page) const;
 
 private:
-    Rect tags_;
+    Rect tags_, face_;
     BannerView cover_;
     Image own_, veil_;
     int of_ = -1;
@@ -44,12 +45,15 @@ public:
     bool is_seen() const { return open_ || out_ > 0; }
     bool typing() const { return open_ && (page_ == Name || page_ == Phrase || (page_ == Handle && handle_.typing())); }
     int changes() const { return changes_; }
+    bool composing() const { return open_ && page_ == Song; }
+    // Song to play now: the one of the page, or the one being composed once it's started.
+    const Tune* tune() const { return !composing() ? &show_->song : song_.playing() ? &song_.tune : nullptr; }
     void act(App& app, Act a);
     void update(App& app, double dt);
     void draw(App& app, Canvas& c);
 
 private:
-    enum Row { Photo, Name, Handle, Phrase, Cover, Colour, kRows };
+    enum Row { Photo, Name, Handle, Phrase, Cover, Colour, Song, kRows };
     void wear_colour(App& app, int tint);
     void open_page(App& app, Row row);
     void leave_page(App& app, const char* sound);
@@ -68,6 +72,8 @@ private:
     AccountPage handle_{AccountPage::Of::Rename};
     float small_ = 0;  // 1 when the popup only has the account name form.
     bool wants_small() const { return page_ == Handle && !handle_.on_keyboard(); }
+    TuneEdit song_;
+    float large_ = 0;  // 1 when the popup has the size of the song editor.
     PageColor color_;
     Entrance rows_in_;
     Canvas layer_;

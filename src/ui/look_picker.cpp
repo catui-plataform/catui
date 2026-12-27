@@ -42,13 +42,13 @@ int corners_on(const App& app) {
 constexpr const char* kGlassNames[3][2] = {{"sólido", "solid"}, {"fosco", "frosted"}, {"líquido", "liquid"}};
 int glass_on(const App& app) { return std::clamp(int(std::lround(app.look.material)), 0, 2); }
 // The last two sliders are only for liquid glass, so they can be hidden.
-struct Tune {
+struct GlassRow {
     const char *pt, *en;
     float Look::*value;
     float least, most, step;
     bool liquid;
 };
-constexpr Tune kTunes[] = {{"opacidade", "opacity", &Look::clear_glass, 0.1f, 1, 0.05f, false},
+constexpr GlassRow kTunes[] = {{"opacidade", "opacity", &Look::clear_glass, 0.1f, 1, 0.05f, false},
                            {"desfoque", "blur", &Look::glass_blur, 0, 16, 1, false},
                            {"refração", "refraction", &Look::refraction, 0, 3, 0.25f, true},
                            {"brilho", "shine", &Look::sheen, 0, 3, 0.25f, true}};
@@ -297,7 +297,7 @@ LookPicker::Went LookPicker::act(App& app, Act a) {
             return tune_ = to, app.mixer.sfx("nav"), Went::Stay;
         }
         if (!tune_usable(app, tune_)) tune_ = 0;
-        const Tune& k = kTunes[tune_];
+        const GlassRow& k = kTunes[tune_];
         float& v = app.settings.look.*k.value;
         const float to = std::clamp(std::round((v + (a == Act::Right ? k.step : -k.step)) / k.step) * k.step, k.least, k.most);
         if (to == v) return app.mixer.sfx("back"), Went::Stay;

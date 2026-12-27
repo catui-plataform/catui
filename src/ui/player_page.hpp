@@ -34,6 +34,8 @@ public:
     bool is_open() const { return open_; }
     bool is_seen() const { return open_ || out_ > 0; }
     bool typing() const;
+    // Friend whose profile page is open, or nullptr.
+    const Friend* visited(const App& app) const;
     void act(App& app, Act a);
     void update(App& app, double dt);
     void draw(App& app, Canvas& c);

@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "core/profiles.hpp"
+#include "core/tune.hpp"
 #include "library/animated.hpp"
 #include "library/library.hpp"
 
@@ -120,11 +121,12 @@ private:
     bool page_;
 };
 
-// Extra data of the profile page: status text and its color, an id from tints() or empty for the
-// theme color.
+// Extra data of the profile page: song, status text and its color, an id from tints() or empty for
+// the theme color.
 struct PageLook {
     static constexpr int kPhrase = 60;
     std::string phrase, color;
+    Tune song;
     void load();
     void save() const;
 };

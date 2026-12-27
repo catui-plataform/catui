@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "core/json.hpp"
+#include "core/tune.hpp"
 
 namespace catui {
 
@@ -32,9 +33,10 @@ struct SharedPage {
     std::string phrase, color;
     std::string cover;  // Hash of a custom cover. Empty for one of the included ones.
     std::vector<SharedTile> tiles;
+    Tune song;  // Sent as its code.
     // By hash. Those of a friend arrive one by one after the page.
     std::map<std::string, SharedPiece> pieces;
-    bool empty() const { return phrase.empty() && color.empty() && cover.empty() && tiles.empty(); }
+    bool empty() const { return phrase.empty() && color.empty() && cover.empty() && tiles.empty() && song.empty(); }
 };
 
 Json page_json(const SharedPage& page);  // Without its pieces.

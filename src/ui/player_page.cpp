@@ -223,6 +223,8 @@ void PlayerPage::say(App& app, const std::string& text) {
 
 void PlayerPage::write() { typing_ = Typing::Words, typing_t_ = 0, back_to_ = 0, entry_->start("", kPartySaid, true, true), entry_->both_cases(); }
 
+const Friend* PlayerPage::visited(const App& app) const { return open_ && place_ == Together && part_ == Part::Body && visits(app) ? chosen(app).who : nullptr; }
+
 void PlayerPage::to_page(App& app) {
     paging_ = true, typing_ = Typing::No, quick_ = -1, part_ = Part::Body, page_->open();
     app.mixer.sfx("open");

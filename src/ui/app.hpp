@@ -252,12 +252,16 @@ public:
     virtual int lines() const { return 360; }  // Approximate canvas height.
     virtual bool player() const { return false; }
     virtual bool views() const { return false; }
+    // Uses Act::PrevArea and Act::NextArea itself, instead of changing the screen.
+    virtual bool takes_areas() const { return false; }
     // No profile is active yet, so use the default look.
     virtual bool outside() const { return false; }
     virtual bool typing() const { return false; }
     // A menu or popup is open, so the player page can't be opened.
     virtual bool busy() const { return false; }
     virtual const char* music() const { return ""; }
+    // Song of a profile page to play over the music, or nullptr.
+    virtual const Tune* tune() const { return nullptr; }
     virtual void act(App&, Act) {}
     virtual void update(App&, double) {}
     virtual void draw(App&, Canvas&) = 0;

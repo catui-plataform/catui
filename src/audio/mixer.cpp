@@ -4,9 +4,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <optional>
 #include <utility>
 
+#include "audio/chip.hpp"
 #include "core/platform.hpp"
 
 #define STB_VORBIS_HEADER_ONLY
@@ -28,6 +30,8 @@ constexpr int kLongestClip = 12;
 constexpr float kDuckOut = 0.5f, kDuckIn = 2.2f, kBreath = 0.9f;
 // The fade out only applies when a clip is stopped early.
 constexpr float kBiteLevel = 0.9f, kBiteOut = 0.08f;
+constexpr float kTuneOut = 0.25f;
+constexpr float kTuneLevel = 0.45f;  // about as loud as the built-in music
 
 // Decodes a WAV, MP3 or Ogg Vorbis file in small chunks.
 struct Mixer::Sound {
@@ -103,6 +107,14 @@ struct Mixer::Bite {
     bool stopping = false;
 };
 
+struct Mixer::Band {
+    Chip song, solo;  // solo plays the notes of Mixer::note, even while the song is stopped.
+    Tune next;
+    bool on = false, again = false;  // again: start `next` once the current one has faded out.
+    float gain = 0;
+    int solo_left = 0;
+};
+
 void Mixer::Close::operator()(stb_vorbis* v) const { stb_vorbis_close(v); }
 
 Mixer::Mixer() = default;
@@ -110,6 +122,7 @@ Mixer::Mixer() = default;
 Mixer::~Mixer() {
     loader_.stop();
     // Destroy it first, so its callback stops running.
+    if (tune_stream_) SDL_DestroyAudioStream(tune_stream_);
     if (bite_stream_) SDL_DestroyAudioStream(bite_stream_);
     if (music_) SDL_DestroyAudioStream(music_);
     for (SDL_AudioStream* v : voices_) SDL_DestroyAudioStream(v);
@@ -134,6 +147,12 @@ bool Mixer::open() {
         SDL_SetAudioStreamGain(bite_stream_, kBiteLevel);
         SDL_SetAudioStreamGetCallback(bite_stream_, feed_bite, this);
         SDL_BindAudioStream(device_, bite_stream_);
+    }
+    band_ = std::make_unique<Band>();
+    if ((tune_stream_ = SDL_CreateAudioStream(&kClip, nullptr))) {
+        SDL_SetAudioStreamGain(tune_stream_, kMusicLevel);
+        SDL_SetAudioStreamGetCallback(tune_stream_, feed_tune, this);
+        SDL_BindAudioStream(device_, tune_stream_);
     }
     return true;
 }
@@ -187,9 +206,10 @@ void Mixer::feed(void* me, SDL_AudioStream* stream, int wanted, int) {
             SDL_SetAudioStreamFormat(stream, &spec, nullptr);
         }
         const float each = 1 / float(m.song_rate_);
+        const bool under = m.biting_ || m.tuning_;
         const int n = std::min(left, int(std::size(out) / 2));
         int got = 0;  // Songs loop seamlessly, so start over when the end is reached.
-        const bool away = m.duck_ <= 0 && (m.biting_ || m.breath_ > 0);
+        const bool away = m.duck_ <= 0 && (under || m.breath_ > 0);
         for (bool again = true; !away && got < n && m.song_ && m.gain_ + (m.switching_ ? 0.f : 1.f) > 0;) {
             const int k = m.song_->stereo(out + 2 * got, n - got);
             if (k > 0) got += k, again = true;
@@ -202,7 +222,7 @@ void Mixer::feed(void* me, SDL_AudioStream* stream, int wanted, int) {
                 m.gain_ = std::max(0.f, m.gain_ - each / kFadeOut);
                 if (m.gain_ == 0) m.song_ = std::move(m.next_song_), m.switching_ = false;
             } else if (m.song_) m.gain_ = std::min(1.f, m.gain_ + each / kFadeIn);
-            if (m.biting_) m.duck_ = std::max(0.f, m.duck_ - each / kDuckOut), m.breath_ = int(kBreath * float(m.song_rate_));
+            if (under) m.duck_ = std::max(0.f, m.duck_ - each / kDuckOut), m.breath_ = int(kBreath * float(m.song_rate_));
             else if (m.breath_ > 0) --m.breath_;
             else m.duck_ = std::min(1.f, m.duck_ + each / kDuckIn);
             const float d = m.duck_ * m.duck_ * (3 - 2 * m.duck_);
@@ -218,6 +238,7 @@ void Mixer::set_levels(float music, float interface, float games) {
     // Perceived loudness is closer to the square of the gain.
     auto square = [](float v) { v = std::clamp(v, 0.f, 1.f); return v * v; };
     if (music_) SDL_SetAudioStreamGain(music_, kMusicLevel * square(music));
+    if (tune_stream_) SDL_SetAudioStreamGain(tune_stream_, kMusicLevel * square(music));
     if (bite_stream_) SDL_SetAudioStreamGain(bite_stream_, kBiteLevel * square(games));
     interface_ = square(interface);
     for (SDL_AudioStream* v : voices_) SDL_SetAudioStreamGain(v, interface_);
@@ -267,6 +288,49 @@ void Mixer::feed_bite(void* me, SDL_AudioStream* stream, int wanted, int) {
         left -= got, ended = b->fade <= 0;
     }
     if (ended) m.bite_.reset(), m.biting_ = false;
+}
+
+void Mixer::tune(const Tune* tune, const std::string& of) {
+    if (!tune_stream_ || (tune ? tuning_ && of == tune_of_ && *tune == tune_ : !tuning_)) return;
+    const bool again = !tuning_ || of != tune_of_;
+    SDL_LockAudioStream(tune_stream_);
+    if (tune) band_->next = *tune, band_->again |= again;
+    if (tune && !band_->again) band_->song.load(*tune);
+    band_->on = tune;
+    SDL_UnlockAudioStream(tune_stream_);
+    if (tune) tune_ = *tune, tune_of_ = of;
+    if (tune && again) tune_at_ = 0;
+    tuning_ = tune != nullptr;
+}
+
+void Mixer::note(int track, int note) {
+    if (!tune_stream_) return;
+    SDL_LockAudioStream(tune_stream_);
+    band_->solo.strike(track, note, 0.22), band_->solo_left = Chip::kRate * 2;
+    SDL_UnlockAudioStream(tune_stream_);
+}
+
+void Mixer::feed_tune(void* me, SDL_AudioStream* stream, int wanted, int) {
+    Mixer& m = *static_cast<Mixer*>(me);
+    Band& b = *m.band_;
+    constexpr int kFrames = 512;
+    for (int left = wanted / 4; left > 0 && (b.on || b.gain > 0 || b.solo_left > 0);) {
+        const int n = std::min(left, kFrames);
+        if (b.on && b.again && b.gain <= 0) b.song.load(b.next), b.song.restart(), b.again = false, b.gain = 1;
+        float song[2 * kFrames] = {}, solo[2 * kFrames] = {};
+        if (b.gain > 0) b.song.read(song, n, true);
+        if (b.solo_left > 0) b.solo.read(solo, n, false), b.solo_left -= n;
+        const bool out = !b.on || b.again;
+        int16_t to[2 * kFrames];
+        for (int i = 0; i < n; ++i) {
+            b.gain = std::clamp(b.gain + (out ? -1.f : 1.f) / (kTuneOut * float(kClip.freq)), 0.f, b.gain > 0 ? 1.f : 0.f);
+            // Limit it smoothly, all tracks together can go over the maximum.
+            for (int k = 2 * i; k < 2 * i + 2; ++k) to[k] = int16_t(32000 * std::tanh(kTuneLevel * (song[k] * b.gain + solo[k])));
+        }
+        if (!out) m.tune_at_ = float(b.song.step());
+        SDL_PutAudioStreamData(stream, to, n * 4);
+        left -= n;
+    }
 }
 
 void Mixer::set_volume(float v) {

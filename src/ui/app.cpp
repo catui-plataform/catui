@@ -1127,7 +1127,7 @@ void App::tick(double dt) {
         else if (dock.is_open()) dock.act(*this, a);
         else if (a == Act::PrevArea || a == Act::NextArea) {
             // Triggers switch between dock screens. During a game they belong to it.
-            if (screen_->typing()) screen_->act(*this, a);
+            if (screen_->typing() || screen_->takes_areas()) screen_->act(*this, a);
             else if (!on("play") && !screen_->busy()) dock.step(*this, a == Act::NextArea ? 1 : -1);
         } else screen_->act(*this, a);
     }
@@ -1204,7 +1204,12 @@ void App::tick(double dt) {
     debug_.update(*this);
     input.mouse.wheel = 0, input.clicked = 0;
     if (!next_) screen_->update(*this, dt);
+    input.copies = screen_->takes_areas();
     mixer.music(screen_->music());
+    const Friend* host = on("play") ? nullptr : player_page.visited(*this);
+    const SharedPage* theirs = host ? friends.page_of(*host) : nullptr;
+    if (host) mixer.tune(theirs && !theirs->song.empty() ? &theirs->song : nullptr, host->address);
+    else mixer.tune(screen_->tune());
 }
 
 // Updates the Discord activity: the current game with its image, or the menus. Nothing is sent
