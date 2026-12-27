@@ -95,7 +95,7 @@ if(MSVC)
 else()
   target_compile_options(catui PRIVATE -Wall -Wextra -Wno-missing-field-initializers -ffunction-sections -fdata-sections)
   # Optimize for size, these are simple screens where the drawing is done by the canvas.
-  foreach(screen welcome profile_edit avatar_picker cover_picker words tune_edit friends_playing)
+  foreach(screen welcome profile_edit avatar_picker cover_picker words tune_edit friends_playing friend_picker)
     set_source_files_properties(${CMAKE_SOURCE_DIR}/src/ui/${screen}.cpp PROPERTIES COMPILE_OPTIONS -Os)
   endforeach()
   # Drop unused functions and symbol names, which are 10% of the binary.

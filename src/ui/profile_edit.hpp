@@ -43,9 +43,10 @@ public:
     void open(App& app, PageLook& page);
     bool is_open() const { return open_; }
     bool is_seen() const { return open_ || out_ > 0; }
-    bool typing() const { return open_ && (page_ == Name || page_ == Phrase || (page_ == Handle && handle_.typing())); }
+    bool typing() const { return open_ && (page_ == Name || page_ == Phrase || (page_ == Handle && handle_.typing()) || (page_ == Song && song_.typing())); }
     int changes() const { return changes_; }
     bool composing() const { return open_ && page_ == Song; }
+    bool edits_song() const { return composing() && song_.edits(); }
     // Song to play now: the one of the page, or the one being composed once it's started.
     const Tune* tune() const { return !composing() ? &show_->song : song_.playing() ? &song_.tune : nullptr; }
     void act(App& app, Act a);

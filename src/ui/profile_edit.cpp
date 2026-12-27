@@ -187,7 +187,7 @@ void ProfileEdit::update(App& app, double dt) {
     if (song_.take_change()) show_->song = song_.tune, show_->save();
     if (!open_) return;
     if (page_ == Song) song_.update(app, dt);
-    if (page_ == Photo) photo_.update(app, dt);
+    else if (page_ == Photo) photo_.update(app, dt);
     else if (page_ == Cover) cover_.update(app, dt);
     else if (page_ == Handle) {
         handle_.update(app, dt);

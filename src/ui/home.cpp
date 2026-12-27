@@ -750,8 +750,8 @@ public:
     }
     void update(App& app, double dt) override { Home::update(app, dt), me_.update(app, dt); }
     void draw(App& app, Canvas& c) override { Home::draw(app, c), me_.draw(app, c); }
-    bool views() const override { return Home::views() || me_.composing(); }
-    bool takes_areas() const override { return me_.composing(); }
+    bool views() const override { return Home::views() || me_.edits_song(); }
+    bool takes_areas() const override { return me_.edits_song(); }
     const char* music() const override { return me_.composing() ? "" : Home::music(); }
     const Tune* tune() const override {
         const Tune* song = me_.is_open() ? me_.tune() : &own_.song;

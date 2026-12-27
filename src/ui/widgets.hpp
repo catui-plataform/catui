@@ -79,6 +79,7 @@ extern const char* const wave[7];
 extern const char* const fast[7];
 extern const char* const undo[7];
 extern const char* const copy[7];
+extern const char* const send[7];
 extern const char* const stop[7];  // 7 x 7
 extern const char* const arrow_down[5];  // 5 x 5
 }  // namespace mask

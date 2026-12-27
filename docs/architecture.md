@@ -649,7 +649,7 @@ The player composes a song for their page in the profile editor (`TuneEdit`, `ui
 - `Tune` (`core/tune`) has three tracks of 16 large steps, each with the sound of a channel of the 8-bit consoles: a square wave for the melody, a triangle wave for the bass and noise for the beat. The first two have the 8 notes of the major scale, so it's hard to sound wrong. A second page of 16 steps only plays if it has notes, instead of the player choosing a length.
 - A note followed by an empty step lasts for both (`Chip::step_on`).
 - `Tune::code` packs it into a text that starts with `catui-`, usually about 40 characters and never more than 100. The code has a version and a checksum, so a damaged one is no song instead of a wrong one. It can be found inside any text, and has no characters that chat apps use for formatting.
-- The editor is a small popup where the focus never leaves the notes: play, speed, copy, paste and clear each have a button (`TuneEdit::button_of`), instead of a toolbar to go through. Copy and paste use the triggers (`Screen::takes_areas`), or C and V on a keyboard (`Input::copies`).
+- The editor is a small popup where the focus never leaves the notes: play, speed, send, paste and clear each have a button (`TuneEdit::button_of`), instead of a toolbar to go through. Send and paste use the triggers (`Screen::takes_areas`), or C and V on a keyboard (`Input::copies`). Send opens `FriendPicker`, where copying the code is the first row.
 - `Chip` (`audio/chip`) plays it, on the audio thread. The synthesizer is part of the format: changing a sound changes the songs that already exist.
 - `Mixer::tune` lowers the music the same way as a game sound, and follows the music volume. It receives the whole tune every frame, so changes are heard while it plays, without starting over.
 - It doesn't play over a game on the screen.
@@ -806,6 +806,14 @@ The code of a song (`Tune`) in a message is shown as a card, with buttons to pla
 - Only one song plays at a time, in a loop, until it's stopped or the conversation is closed.
 - With a controller nothing can be pasted, so the player's own song is the first quick message.
 - The mouse wheel and the right stick scroll without changing the focus. A song that leaves the visible part loses it.
+
+### Choosing a friend
+
+`FriendPicker` (`ui/friend_picker`) is the list used whenever something is sent to a friend, starting with a song from its editor. It's one component, like `GamePicker` for games, so every screen that shares something works the same.
+
+- Friends who are here go first. The others are shown faded and can't be chosen, because the server doesn't keep messages for them.
+- A row on top can do something else, like copying the code, and another one is the whole party.
+- The list stays open after sending, with a tag on who already received it, so it can be sent to several friends.
 
 ### Profile page of a friend
 

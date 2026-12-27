@@ -54,7 +54,7 @@ void draw_tune_small(Canvas& c, const Rect& r, const Tune& tune, int now, Color 
 
 void TuneEdit::start(App&) {
     track_ = step_ = 0, last_ = {3, 1, 1}, before_ = {};
-    playing_ = changed_ = pulling_ = false, at_ = cat_ = 0;
+    playing_ = changed_ = pulling_ = sharing_ = false, at_ = cat_ = 0;
 }
 
 void TuneEdit::set(App& app, int to) {
@@ -72,11 +72,10 @@ void TuneEdit::use(App& app, Tool tool) {
     switch (tool) {
         case Play: return toggle_play(app);
         case Speed: return tune.speed = uint8_t((tune.speed + 1) % Tune::kSpeeds), changed_ = true, app.mixer.sfx("nav");
-        case Copy: {
-            const std::string code = tune.code();
-            if (code.empty()) return app.mixer.sfx("back"), app.alert(tr("coloque uma nota primeiro", "place a note first"));
-            return SDL_SetClipboardText(code.c_str()), app.alert(tr("código copiado", "code copied")), app.mixer.sfx("ok");
-        }
+        case Share:
+            if (tune.empty()) return app.mixer.sfx("back"), app.alert(tr("coloque uma nota primeiro", "place a note first"));
+            sharing_ = true, friends_.open(app, {.extras = {{mask::copy, tr("copiar código", "copy code")}}, .party = true});
+            return app.mixer.sfx("open");
         case Paste: {
             Tune got;
             if (char* text = SDL_GetClipboardText()) got = Tune::from(text), SDL_free(text);
@@ -92,7 +91,25 @@ void TuneEdit::use(App& app, Tool tool) {
     }
 }
 
+void TuneEdit::act_share(App& app, Act a) {
+    const FriendPicker::Went went = friends_.act(app, a);
+    if (went == FriendPicker::Went::Back) sharing_ = false;
+    if (went != FriendPicker::Went::Chosen) return;
+    if (friends_.extra() == 0) {
+        SDL_SetClipboardText(tune.code().c_str()), app.alert(tr("código copiado", "code copied")), app.mixer.sfx("ok");
+        return void(sharing_ = false);
+    }
+    if (friends_.marked()) return app.mixer.sfx("back"), app.alert(tr("já foi enviada", "already sent"));
+    if (friends_.party()) app.say(tune.code());
+    else if (const Friend* f = friends_.chosen(app)) {
+        const Friend to = *f;  // Copy it, the lists may change.
+        app.say(tune.code(), &to);
+    }
+    friends_.mark(tr("enviada", "sent")), app.mixer.sfx("friend");
+}
+
 OwnPage::Went TuneEdit::act(App& app, Act a) {
+    if (sharing_) return act_share(app, a), Went::Stay;
     if (a == Act::Back || a == Act::Menu) return playing_ = false, app.mixer.sfx("back"), Went::Back;
     for (int i = 0; i < kTools; ++i)
         if (a == button_of(i)) return use(app, Tool(i)), Went::Stay;
@@ -123,6 +140,7 @@ void TuneEdit::pull(App& app, float y, const Grid& g) {
 }
 
 void TuneEdit::update(App& app, double dt) {
+    if (sharing_) friends_.update(app, dt);
     if (pulling_ && !app.input.mouse.down) {
         if (removes_) set(app, 0);
         pulling_ = removes_ = false;
@@ -136,7 +154,8 @@ void TuneEdit::update(App& app, double dt) {
     cat_ = std::fabs(cat_ - to) > 3 ? to : follow(cat_, to, dt, 26);
 }
 
-std::vector<Hint> TuneEdit::hints(App&) const {
+std::vector<Hint> TuneEdit::hints(App& app) const {
+    if (sharing_) return friends_.hints(app, friends_.extra() == 0 ? tr("copiar", "copy") : tr("enviar", "send"));
     return {{Act::PrevPage, tr("grave", "lower")}, {Act::NextPage, tr("agudo", "higher")}, {Act::Ok, note() ? tr("tirar", "remove") : tr("nota", "note")}, {Act::Back, tr("voltar", "back")}};
 }
 
@@ -150,13 +169,14 @@ std::string TuneEdit::text_of(int tool) const {
     switch (tool) {
         case Play: return playing_ ? tr("parar", "stop") : tr("tocar", "play");
         case Speed: return tr(kSpeedNames[tune.speed].pt, kSpeedNames[tune.speed].en);
-        case Copy: return tr("copiar", "copy");
+        case Share: return tr("enviar", "send");
         case Paste: return tr("colar", "paste");
         default: return can_undo() ? tr("desfazer", "undo") : tr("limpar", "clear");
     }
 }
 
 void TuneEdit::draw(App& app, Canvas& c, const Rect& r) {
+    if (sharing_) return friends_.draw(app, c, r, tr("enviar música", "send song"), 12);
     const Theme& t = app.theme();
     draw_tools(app, c, {r.x, r.y, r.w, kToolHeight});
     const int top = r.y + kToolHeight + kStage, room = r.bottom() - top - kFoot;
@@ -203,10 +223,10 @@ void TuneEdit::draw(App& app, Canvas& c, const Rect& r) {
 void TuneEdit::draw_tools(App& app, Canvas& c, const Rect& r) {
     const Theme& t = app.theme();
     constexpr int kGap = 4, kIcon = 9, kBetween = 4;
-    const char* const* const icons[kTools] = {playing_ ? mask::stop : mask::play, mask::fast, mask::copy, mask::import, can_undo() ? mask::undo : mask::trash};
+    const char* const* const icons[kTools] = {playing_ ? mask::stop : mask::play, mask::fast, mask::send, mask::import, can_undo() ? mask::undo : mask::trash};
     // C and V on a keyboard (Input::copies).
     std::string keys[kTools];
-    for (int i = 0; i < kTools; ++i) keys[i] = app.input.using_gamepad() || (i != Copy && i != Paste) ? app.input.prompt(button_of(i)) : i == Copy ? "key:c" : "key:v";
+    for (int i = 0; i < kTools; ++i) keys[i] = app.input.using_gamepad() || (i != Share && i != Paste) ? app.input.prompt(button_of(i)) : i == Share ? "key:c" : "key:v";
     Canvas nowhere;
     int inside[kTools], all = 0;
     bool named = true, keyed = true;

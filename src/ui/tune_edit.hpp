@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "core/tune.hpp"
+#include "ui/friend_picker.hpp"
 #include "ui/own_page.hpp"
 #include "ui/widgets.hpp"
 
@@ -27,10 +28,13 @@ public:
     void draw(App& app, Canvas& c, const Rect& r) override;
     std::vector<Hint> hints(App& app) const override;
     bool playing() const { return playing_; }
+    bool typing() const { return sharing_ && friends_.typing(); }
+    // The buttons of the editor work, instead of those of the list of friends.
+    bool edits() const { return !sharing_; }
     bool take_change() { return std::exchange(changed_, false); }  // True once after each change.
 
 private:
-    enum Tool { Play, Speed, Copy, Paste, Clear, kTools };
+    enum Tool { Play, Speed, Share, Paste, Clear, kTools };
     struct Grid {
         Rect r;  // Without the names of the tracks.
         int w = 1, h = 1, gap = 0;  // Size of a step, and space between the tracks.
@@ -44,6 +48,7 @@ private:
     std::string text_of(int tool) const;
     void use(App& app, Tool tool);
     void toggle_play(App& app);
+    void act_share(App& app, Act a);  // Sends the song to a friend or the party, or copies its code.
     void set(App& app, int to);  // Changes the focused note, and plays it.
     void pull(App& app, float y, const Grid& g);
     void draw_tools(App& app, Canvas& c, const Rect& r);
@@ -54,6 +59,8 @@ private:
     bool playing_ = false, changed_ = false;
     float at_ = 0, cat_ = 0;
     bool pulling_ = false, removes_ = false;  // removes_: letting go without moving removes the note.
+    bool sharing_ = false;
+    FriendPicker friends_;
     Tune before_;  // Song that was cleared or replaced by a code, until another note is placed.
 };
 
