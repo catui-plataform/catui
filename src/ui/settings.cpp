@@ -510,6 +510,8 @@ Option core_option(const std::string& id, const GameOption& o);
 const GameOptions* options_of_core(App& app, const std::string& id);
 std::vector<Option> core_all_options(App& app, const std::string& id);
 
+void switch_files(std::vector<Option>& page, const std::string& id);
+
 std::vector<Option> core_page(App& app, const std::string& id) {
     const auto& cores = app.library.cores();
     const auto core = std::find_if(cores.begin(), cores.end(), [&](const Core& c) { return c.id == id; });
@@ -540,6 +542,7 @@ std::vector<Option> core_page(App& app, const std::string& id) {
                             if (!way) set_core_games(app, id, {});
                         },
                         nullptr, nullptr, kFolder});
+    if (const Emulator* e = core_files(id)) switch_files(page, e->id);
     page.push_back(header("opções", "options"));
     if (const GameOptions* options = options_of_core(app, id); options && !options->all.empty()) {
         for (const GameOption& o : options->all)
@@ -727,6 +730,21 @@ Option console_file(const std::string& id, Placing::Kind kind, const char* pt, c
     return o;
 }
 
+void switch_files(std::vector<Option>& page, const std::string& id) {
+    page.push_back(header("arquivos do switch", "files of the switch"));
+    page.push_back(console_file(id, Placing::Keys, "chaves", "keys", "um zip com o prod.keys, ou o próprio prod.keys",
+                                "a zip with prod.keys, or prod.keys itself", "zip;keys",
+                                [](App&, const Emulator& e) { return std::string(has_keys(e) ? tr("instaladas", "installed") : tr("faltam", "missing")); },
+                                kKey));
+    page.push_back(console_file(id, Placing::Firmware, "firmware", "firmware", "o zip do firmware, ou um .nca da pasta dele",
+                                "the zip of the firmware, or a .nca of its folder", "zip;nca",
+                                [](App&, const Emulator& e) {
+                                    const int n = firmware_count(e);
+                                    return n ? std::to_string(n) + tr(" arquivos", " files") : std::string(tr("falta", "missing"));
+                                },
+                                kLayers));
+}
+
 std::vector<Option> emulator_page(App& app, const std::string& id) {
     const Emulator* e = emulator(id);
     if (!e) return {};
@@ -774,20 +792,7 @@ std::vector<Option> emulator_page(App& app, const std::string& id) {
             page.push_back(which);
         }
     }
-    if (e->needs & (Emulator::Keys | Emulator::Firmware)) {
-        page.push_back(header("arquivos do switch", "files of the switch"));
-        page.push_back(console_file(id, Placing::Keys, "chaves", "keys", "um zip com o prod.keys, ou o próprio prod.keys",
-                                    "a zip with prod.keys, or prod.keys itself", "zip;keys",
-                                    [](App&, const Emulator& e) { return std::string(has_keys(e) ? tr("instaladas", "installed") : tr("faltam", "missing")); },
-                                    kKey));
-        page.push_back(console_file(id, Placing::Firmware, "firmware", "firmware", "o zip do firmware, ou um .nca da pasta dele",
-                                    "the zip of the firmware, or a .nca of its folder", "zip;nca",
-                                    [](App&, const Emulator& e) {
-                                        const int n = firmware_count(e);
-                                        return n ? std::to_string(n) + tr(" arquivos", " files") : std::string(tr("falta", "missing"));
-                                    },
-                                    kLayers));
-    }
+    if (e->needs & (Emulator::Keys | Emulator::Firmware)) switch_files(page, id);
     // Options we write to the emulator's config, starting with the console language.
     if (const GameOptions options = emulator_options(*e); !options.all.empty()) {
         page.push_back(header("opções", "options"));

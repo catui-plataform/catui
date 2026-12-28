@@ -130,6 +130,10 @@ public:
     // Frame times since the last call, for programs that run at their own pace.
     virtual void take_pictures(std::vector<float>& since) { since.clear(); }
 
+    // The core emulates in its own threads and step() only takes the last picture, which may be the same
+    // as before. New ones change Frame::serial.
+    virtual bool own_threads() const { return false; }
+
     virtual bool can_save_state() const { return false; }
     virtual bool save_state(const std::filesystem::path&) { return false; }
     virtual bool load_state(const std::filesystem::path&) { return false; }

@@ -56,6 +56,18 @@ public class CATui extends SDLActivity {
     }
 
     @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        if (!Chosen.needsPath(data)) {
+            super.onActivityResult(request, result, data);
+            return;
+        }
+        new Thread(() -> {
+            final Intent file = Chosen.withPath(this, data);
+            runOnUiThread(() -> super.onActivityResult(request, result, file));
+        }).start();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         launcher.resumed();

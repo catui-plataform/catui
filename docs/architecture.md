@@ -1550,6 +1550,13 @@ Without a window (tests, `shot`), CATui never connects to Discord.
   - The app reads the game through `GameFiles`, a content provider that gives it that one file, so the player does not have to give it access to the games folder. Discs made of several files (`.cue`, `.gdi`) only open if the app can read their folder by itself.
   - Since Android 13 an intent that does not match a filter of the app is refused, as if the app was not there. Each emulator gets exactly the action and extra it declares, the same as in ES-DE.
   - What is installed is asked again when the player comes back to CATui (`launcher::returns`), so the games of a new emulator appear without a restart.
+- **Switch games run in a core too**, Suyu, only for 64-bit devices with about 8 GB of memory: a game takes more than 4 GB.
+  - It only draws with Vulkan, which CATui does not offer to cores. It then renders by itself and gives each frame as pixels.
+  - It keeps everything in `system/suyu` (`core_home`). The keys and the firmware there are links to the ones of the Switch emulators, and the saves a link to the profile, as with the emulators (`prepare_core`, `settle_saves`).
+  - It emulates in threads of its own, which go on when CATui stops asking for frames. `SET_AUDIO_CALLBACK` is how it is told to stop, under the dock and in the background. The core released for Android with v0.1.4 does not ask for it, so it cannot be paused.
+  - The frame rate in the stats is the one of the game (`Session::own_threads`): CATui asks for 60 frames per second, and the core repeats the last one until there is another.
+  - No cover is made by running it (`make_covers`): it would take all the memory while the player is in the library.
+- **Chosen files.** Android answers with the address of a document. `Chosen` turns it into a path, or a copy in the cache if it has none, so `choose_file` works as on the other systems.
 - **Performance stats.** Temperatures come from the thermal zones of the kernel. Many devices do not let apps read `/proc/stat`, and then only the usage of the game is shown. The reference device does not report the usage of its GPU.
 - **Slow processors.** The reference device has a Cortex-A53 at 1.3 GHz and a Mali-G31 (720p), and runs the home and SNES games at nearly 60 frames per second. This is thanks to `kPlain` and the three rotating textures (see [Presenter on slow graphics cards](#presenter-on-slow-graphics-cards)), and to compiling for the features every processor with Android 9 has.
 - **Remote controls** work as a keyboard with directions, Ok, back and menu. In a game, back opens the dock and Ok is A. Back also opens the dock on the home and the apps screen, because some devices keep the menu button for themselves.

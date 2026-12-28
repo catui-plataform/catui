@@ -89,6 +89,11 @@ GameOptions read_v1(const retro_core_option_definition* us, const retro_core_opt
     }
     return out;
 }
+
+// Better defaults: the sound with our volume and pause, no message every second, and the same folders
+// in every version of the core (core_home).
+constexpr std::pair<const char*, const char*> kBetter[] = {{"suyu_audio_output", "Frontend (libretro)"}, {"suyu_show_perf", "Off"}, {"suyu_use_frontend_dirs", "Disabled"}};
+
 // Format: "Name; first|second|third". The first value is the default.
 GameOptions read_v0(const retro_variable* list) {
     GameOptions out;
@@ -105,6 +110,8 @@ GameOptions read_v0(const retro_variable* list) {
         }
         if (o.values.empty()) continue;
         o.fallback = o.values.front().first;
+        for (const auto& [key, value] : kBetter)
+            if (o.key == key && std::any_of(o.values.begin(), o.values.end(), [&](const auto& v) { return v.first == value; })) o.fallback = value;
         out.all.push_back(std::move(o));
     }
     return out;
@@ -219,15 +226,19 @@ void core_log(retro_log_level level, const char* fmt, ...) {
     va_end(args);
 }
 
+std::string id_of(const fs::path& core) {
+    std::string id = core.stem().string();
+    if (const size_t at = id.rfind("_libretro"); at != std::string::npos) id.resize(at);
+    return id;
+}
+
 // Cores whose save states are not reliable enough for save slots. Based on savestate_features in
 // libretro-super's .info files, for everything below "serialized". Cores that are not listed are
 // trusted.
 bool weak_states(const fs::path& core) {
     static constexpr const char* kWeak[] = {"citra", "dolphin", "pcsx2", "swanstation",
                                             "cemu", "rpcs3", "shadps4", "eden"};
-    std::string id = core.stem().string();
-    if (const size_t at = id.rfind("_libretro"); at != std::string::npos) id.resize(at);
-    return std::any_of(std::begin(kWeak), std::end(kWeak), [&](const char* weak) { return id == weak; });
+    return std::any_of(std::begin(kWeak), std::end(kWeak), [id = id_of(core)](const char* weak) { return id == weak; });
 }
 
 // Cores with coroutines use fibers on Windows, which only work in the thread that created them.
@@ -263,7 +274,7 @@ public:
 
     bool open(const Launch& launch, std::string& error) {
         if (g_active) return error = tr("já existe um jogo aberto", "a game is already open"), false;
-        launch_ = launch;
+        launch_ = launch, own_threads_ = id_of(launch.core) == "suyu";
         library_ = SDL_LoadObject(launch.core.string().c_str());
         if (!library_) return error = std::string(tr("o core não abriu: ", "the core did not open: ")) + SDL_GetError(), false;
         bool complete = true;
@@ -348,6 +359,7 @@ public:
     double fps() const override { return av_.timing.fps > 1 ? av_.timing.fps : 60; }
     double sample_rate() const override { return av_.timing.sample_rate > 1 ? av_.timing.sample_rate : 48000; }
     bool running() const override { return !shutdown_; }
+    bool own_threads() const override { return own_threads_; }
     std::function<std::vector<int>()> processes() const override {
         return [] { return std::vector<int>{process_id()}; };
     }
@@ -365,10 +377,17 @@ public:
         if (gl_.asked() && !gl_.ready() && !shutdown_ && !start_gl()) shutdown_ = true;
         if (shutdown_) return;
         const CoreGl::Inside inside(gl_);
+        pause(false);
         api_.run();
+        if (own_audio_.callback) own_audio_.callback();
         if (!sound_.empty()) audio.play(sound_.data(), sound_.size() / 2);
         // Save the battery memory every 10 seconds, in case we crash.
         if (++steps_ % 600 == 0) flush(false);
+    }
+
+    // Cores that emulate in their own threads go on between frames, unless they are told to stop.
+    void pause(bool on) override {
+        if (own_audio_.set_state && on != resting_) own_audio_.set_state(!(resting_ = on));
     }
 
     Frame frame() const override {
@@ -506,6 +525,7 @@ private:
                         if (ports[port].types[i].desc && lowered(ports[port].types[i].desc).find("multitap") != std::string::npos) multitap_ = ports[port].types[i].id;
                 return true;
             }
+            case RETRO_ENVIRONMENT_SET_AUDIO_CALLBACK: own_audio_ = data ? *static_cast<const retro_audio_callback*>(data) : retro_audio_callback{}; return true;
             case RETRO_ENVIRONMENT_SHUTDOWN: shutdown_ = true; return true;
             case RETRO_ENVIRONMENT_SET_HW_RENDER: return refused_gpu_ = !gl_.ask(*static_cast<retro_hw_render_callback*>(data)), !refused_gpu_;
             case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER: *static_cast<unsigned*>(data) = CoreGl::preferred(); return true;
@@ -546,8 +566,8 @@ private:
     }
 
     void video(const void* data, int w, int h, size_t pitch) {
+        if (!data) return;  // same picture as before
         ++serial_;
-        if (!data) return;
         width_ = w;
         height_ = h;
         drawn_ = data == RETRO_HW_FRAME_BUFFER_VALID;
@@ -618,7 +638,7 @@ private:
     Desktop mouse_;
     SDL_SharedObject* library_ = nullptr;
     Api api_{};
-    bool ready_ = false, loaded_ = false, shutdown_ = false, refused_gpu_ = false;
+    bool ready_ = false, loaded_ = false, shutdown_ = false, refused_gpu_ = false, own_threads_ = false;
     std::string system_dir_, save_dir_, game_path_, kind_;
     unsigned multitap_ = 0;
     std::vector<uint8_t> rom_, saved_, clock_;
@@ -627,6 +647,8 @@ private:
     GameOptions options_;
     bool options_changed_ = false;
     retro_core_options_update_display_callback_t update_display_ = nullptr;
+    retro_audio_callback own_audio_{};
+    bool resting_ = true;  // Last state given to own_audio_.
     retro_system_av_info av_{};
     retro_pixel_format format_ = RETRO_PIXEL_FORMAT_0RGB1555;
     std::vector<uint32_t> picture_;

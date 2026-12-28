@@ -19,6 +19,7 @@ std::vector<std::pair<fs::path, std::string>> places(const Emulator& e) {
     if (mark == "rpcs3") return {{home / "config/rpcs3/dev_hdd0/home/00000001/savedata", "rpcs3"}};
     if (mark == "shadps4") return {{home / "data/shadPS4/home/1000/savedata", "shadps4"}};
     if (mark == "cemu") return {{home / "data/Cemu/mlc01/usr/save/00050000", "cemu"}};
+    if (&e == core_files(mark)) return {{core_home(e) / "nand/user/save", mark}};
     if (std::string(e.home) != "switch") return {};
     std::vector<std::pair<fs::path, std::string>> out{{home / "data/eden/nand/user/save", "eden"}};
     if (mark != "eden") out.push_back({home / "data" / mark / "nand/user/save", mark});
@@ -349,7 +350,7 @@ std::vector<GameSaves> find_saves(const std::vector<Game>& games) {
     // By console, since Eden and its forks run the same games.
     std::map<std::pair<std::string, std::string>, const Game*> numbers;
     for (const Game& g : games)
-        if (g.system && g.emulated())
+        if (g.system && (g.emulated() || core_files(g.core_id)))
             if (const std::string id = upper(console_number(g)); !id.empty()) numbers[{std::string(g.system->id).substr(0, 6), id}] = &g;
     auto numbered = [&](const char* console, const std::string& id) -> const Game* {
         const auto it = numbers.find({std::string(console).substr(0, 6), upper(id)});
@@ -401,8 +402,9 @@ std::vector<GameSaves> find_saves(const std::vector<Game>& games) {
             put(numbered("ps4", title.filename().string()), system("ps4"), name.empty() ? title.filename().string() : name,
                 own(!detail.empty() ? detail : !name.empty() ? name : folder.filename().string(), folder, icon));
         }
-    for (const char* name : {"eden", "eglantine", "lichii"})
-        for (const fs::path& space : inside(folder_of(name))) {
+    const std::pair<fs::path, bool> switches[] = {{folder_of("eden"), false}, {folder_of("eglantine"), true}, {folder_of("lichii"), true}, {folder_of("suyu"), false}};
+    for (const auto& [folder, later] : switches)
+        for (const fs::path& space : inside(folder)) {
             if (space.filename() == "cache") continue;
             for (const fs::path& user : inside(space))
                 for (const fs::path& title : inside(user)) {
@@ -410,7 +412,6 @@ std::vector<GameSaves> find_saves(const std::vector<Game>& games) {
                     if (id.size() != 16) continue;
                     Save s = own("", title);
                     if (!s.bytes) continue;
-                    const bool later = std::string(name) != "eden";
                     put(numbered("switch", id), system(later ? "switch2" : "switch"), std::string(tr("jogo ", "game ")) + id, std::move(s));
                 }
         }

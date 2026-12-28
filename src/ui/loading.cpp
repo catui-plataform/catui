@@ -39,7 +39,8 @@ public:
     Loading(App& app, const Game& game, Handoff from)
         : game_(game), from_(std::move(from)), card_(app, game, !from_.icon.empty()), back_to_(app.on("library") ? "library" : "home"), job_(std::make_shared<Job>()) {
         app.drop_kept_game();
-        const Emulator* own = game.emulator.empty() ? nullptr : emulator(game.emulator_id);
+        const Emulator* files = game.emulator.empty() ? core_files(game.core_id) : nullptr;
+        const Emulator* own = game.emulator.empty() ? files : emulator(game.emulator_id);
         if (own && own->app) {
             app_ = own;
             return;
@@ -53,7 +54,7 @@ public:
             launch.options = app.net->start().options;
             if (!app.net->hosts()) launch.save.clear();
         }
-        std::thread([job = job_, launch, own, steam = app.steam.start_of(launch.game, app.settings.steam_opens)]() mutable {
+        std::thread([job = job_, launch, own, files, steam = app.steam.start_of(launch.game, app.settings.steam_opens)]() mutable {
             std::string error;
             std::unique_ptr<Session> session;
             auto emulator = std::make_shared<Hold>();
@@ -63,6 +64,7 @@ public:
             if (!free) error = tr("esse emulador está aberto em outra janela", "that emulator is open in another window");
             else {
                 if (own) settle_saves(*own);
+                if (files) prepare_core(*files);
                 prepare_prefix(launch);
                 start_steam(launch, steam, job->abandoned, job->steam);
                 job->through = launch.through;

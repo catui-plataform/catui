@@ -150,7 +150,7 @@ public:
         }});
     }
 
-    void rest() override { session_->flush(); }
+    void rest() override { session_->flush(), session_->pause(true); }  // step() resumes it
     const GameOptions* game_options() const override { return session_->options(); }
     bool own_program() const override { return session_->fills(); }
     bool goes_alone() const override { return session_->goes_alone(); }
@@ -310,6 +310,11 @@ public:
             return;
         }
         if (since_ >= 0) since_ += dt;  // Negative while there is no previous frame.
+        if (session_->own_threads()) {
+            if (frame_.serial == measured_) return;
+            if (since_ > 0) stats_.frames.add(float(since_));
+            return void((since_ = 0, measured_ = frame_.serial));
+        }
         if (!steps) return;
         work_ = known(work_) ? work_ + (took / float(steps) - work_) * 0.05f : took / float(steps);
         // Games with their own pace are aligned to the monitor's refresh (like 60 fps on 144 Hz).
@@ -438,6 +443,7 @@ private:
     StatsPanel stats_;
     Sensors::Processes processes_;
     double since_ = -1, drift_ = 0;
+    uint64_t measured_ = 0;  // Frame::serial of the last one in the stats.
     std::vector<float> pictures_;
     float work_ = kUnknown;  // Average time in ms to run a frame.
     std::string status_;

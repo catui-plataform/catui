@@ -75,7 +75,14 @@ const std::vector<Emulator>& emulators() {
 const Emulator* emulator(std::string_view id) {
     for (const Emulator& e : emulators())
         if (id == e.id || id == e.mark) return &e;
-    return nullptr;
+    const Emulator* const e = core_files("suyu");
+    return id == e->id ? e : nullptr;
+}
+
+const Emulator* core_files(std::string_view core) {
+    // The firmware is optional, only some games need it.
+    static const Emulator suyu{"suyu_core", "suyu", "Suyu", "switch", Emulator::Keys};
+    return core == "suyu" ? &suyu : nullptr;
 }
 
 fs::path emulator_program(const Emulator& e) {
@@ -104,6 +111,15 @@ fs::path bios_dir(const Emulator& e) { return pcsx2_dir(e) / "bios"; }
 fs::path switch_dir(const Emulator& e) { return emulator_home(e) / "data" / "eden"; }
 fs::path keys_dir(const Emulator& e) { return switch_dir(e) / "keys"; }
 fs::path firmware_dir(const Emulator& e) { return switch_dir(e) / "nand" / "system" / "Contents" / "registered"; }
+// Links a folder to the shared one. Doesn't replace anything that is already there.
+void share(const fs::path& from, const fs::path& to) {
+    std::error_code ec;
+    fs::create_directories(from, ec);
+    if (fs::exists(fs::symlink_status(to, ec))) return;
+    fs::create_directories(to.parent_path(), ec);
+    fs::create_directory_symlink(from, to, ec);
+    if (ec) log("%s: %s", to.string().c_str(), ec.message().c_str());
+}
 
 // Updates keys of an ini section and leaves the rest of the file as it was. Creates the section if
 // needed and adds new keys at its end.
@@ -206,14 +222,8 @@ void prepare_switch(const Emulator& e) {
     // there.
     for (const char* name : {"eden", e.mark}) set_ini(emulator_home(e) / "config" / name / "sdl2-config.ini", "Controls", keys);
     if (!is(e, "eden")) {
-        std::error_code ec;
         const fs::path own = emulator_home(e) / "data" / e.mark;
-        for (const fs::path& part : {fs::path("keys"), fs::path("nand") / "system" / "Contents" / "registered"}) {
-            fs::create_directories(switch_dir(e) / part, ec);
-            if (fs::exists(fs::symlink_status(own / part, ec))) continue;
-            fs::create_directories((own / part).parent_path(), ec);
-            fs::create_directory_symlink(switch_dir(e) / part, own / part, ec);
-        }
+        share(keys_dir(e), own / "keys"), share(firmware_dir(e), own / "nand/system/Contents/registered");
     }
     // Lichii finds Eden's folder and refuses to start its command line version until its GUI is
     // asked about migrating. There is nothing to migrate, so mark it as a clean install.
@@ -301,6 +311,26 @@ try:
 finally:
     shutil.rmtree(staging, ignore_errors=True)
 )PY";
+
+// The same for keys and firmware on Android, which has no Python.
+[[maybe_unused]] constexpr const char* kPlaceShell = R"sh(
+mode=$1 source=$2 to=$3 new=$3.new old=$3.old
+rm -rf "$new" "$old" && mkdir -p "$new/all" || exit 1
+trap 'rm -rf "$new"' EXIT
+cd "$new" || exit 1  # find reads the current folder, and apps can't read /
+if [ "$(head -c 2 "$source")" = PK ]; then
+    unzip -oq "$source" -d "$new/all" </dev/null || exit 2
+    from=$new/all depth=99
+else
+    from=$(dirname "$source") depth=1
+fi
+if [ "$mode" = keys ]; then set -- -iname prod.keys -o -iname title.keys; else set -- -iname '*.nca'; fi
+find "$from" -maxdepth $depth -type f \( "$@" \) -exec cp {} "$new" \; || exit 1
+rm -rf "$new/all"
+if [ "$mode" = keys ]; then [ -f "$new/prod.keys" ] || exit 4; else [ -n "$(ls "$new")" ] || exit 4; fi
+[ ! -d "$to" ] || mv "$to" "$old" || exit 1
+mv "$new" "$to" && rm -rf "$old"
+)sh";
 
 }  // namespace
 
@@ -494,6 +524,13 @@ Launch emulator_launch(const Emulator& e, const fs::path& program, const fs::pat
     return l;
 }
 
+fs::path core_home(const Emulator& e) { return data_dir() / "system" / e.mark; }
+
+void prepare_core(const Emulator& e) {
+    share(keys_dir(e), core_home(e) / "keys");
+    share(firmware_dir(e), core_home(e) / "nand/system/Contents/registered");
+}
+
 bool has_keys(const Emulator& e) {
     std::error_code ec;
     return switch_family(e) && fs::is_regular_file(keys_dir(e) / "prod.keys", ec);
@@ -545,8 +582,12 @@ void Placing::start(Kind k, const Emulator& e, const fs::path& source) {
     kind = k, emulator_id = e.id, done.clear(), trouble.clear();
     const fs::path to = k == Keys ? keys_dir(e) : k == Firmware ? firmware_dir(e) : bios_dir(e);
     const char* mode = k == Keys ? "keys" : k == Firmware ? "firmware" : "bios";
-    if (!job_.start({"python3", "-I", "-c", kPlace, mode, source.string(), to.string()}))
-        trouble = tr("não deu pra abrir o python3", "python3 could not be started");
+#ifdef __ANDROID__
+    const std::vector<std::string> args{"/system/bin/sh", "-c", kPlaceShell, "sh", mode, source.string(), to.string()};
+#else
+    const std::vector<std::string> args{"python3", "-I", "-c", kPlace, mode, source.string(), to.string()};
+#endif
+    if (!job_.start(args)) trouble = tr("não deu pra abrir o python3", "python3 could not be started");
 }
 
 void Placing::update() {

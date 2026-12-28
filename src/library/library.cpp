@@ -34,6 +34,7 @@ static std::vector<System> with_emulators(std::vector<System> all) {
         s.emulators.clear();
         for (const Emulator& e : emulators())
             if (std::any_of(e.app->systems.begin(), e.app->systems.end(), [&](const char* id) { return std::string_view(id) == s.id; })) s.emulators.push_back(e.id);
+        if (std::string_view(s.id) == "switch") s.cores = {"suyu"};
     }
 #endif
     return all;
@@ -137,6 +138,7 @@ std::string Game::missing() const {
         const Emulator* e = catui::emulator(emulator_id);
         return e ? emulator_missing(*e) : "";
     }
+    if (const Emulator* e = core.empty() ? nullptr : core_files(core_id)) return emulator_missing(*e);
     return core.empty() ? std::string(tr("falta o core de ", "no core for ")) + system->name : "";
 }
 
@@ -844,7 +846,8 @@ bool Library::make_covers() {
         if (g.cover.empty()) log("no cover for %s (code %d)", g.name.c_str(), code);
         return !g.cover.empty();
     }
-    while (next_ < games_.size() && (!games_[next_].cover.empty() || games_[next_].core.empty())) ++next_;
+    // Running a Switch game in the background just for its cover takes too much memory.
+    while (next_ < games_.size() && (!games_[next_].cover.empty() || games_[next_].core.empty() || games_[next_].core_id == "suyu")) ++next_;
     if (next_ >= games_.size()) return false;
     const Game& g = games_[next_];
     if (!covers_.start({self_path().string(), "cover", g.core.string(), g.path.string(), g.cover_path().string()})) ++next_;

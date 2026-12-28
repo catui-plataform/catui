@@ -34,6 +34,12 @@ struct Emulator {
 };
 const std::vector<Emulator>& emulators();
 const Emulator* emulator(std::string_view id);
+// Files of the console a core needs, shared with the emulators of that console. nullptr for most cores.
+const Emulator* core_files(std::string_view core);
+// Makes them available to the core. Call it before opening a game.
+void prepare_core(const Emulator& e);
+// Folder where that core keeps everything, inside the system folder.
+fs::path core_home(const Emulator& e);
 
 fs::path emulator_program(const Emulator& e);  // Empty if not installed. The activity of an EmulatorApp.
 fs::path emulator_home(const Emulator& e);  // data_dir()/emulators/<home>
