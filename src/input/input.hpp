@@ -61,6 +61,8 @@ struct Press {
 struct Mouse {
     float x = -1, y = -1, wheel = 0;
     bool down = false;
+    bool touch = false;  // It's a finger, so there is no hovering and dragging scrolls (Spots).
+    float from_x = -1, from_y = -1;  // Where the button was pressed.
 };
 
 class Input {
@@ -116,6 +118,10 @@ public:
     std::string dropped;
     uint16_t held_outside = 0;
     bool using_gamepad() const { return gamepad_last_; }
+    // The last thing used was a finger. Unlike mouse.touch, typing on a keyboard also clears it.
+    bool finger = false;
+    bool touching() const { return finger && !gamepad_last_; }  // Shows marks to touch instead of buttons.
+    bool without_keys() const { return gamepad_last_ || finger; }  // Needs the on-screen keyboard to type.
     PadKind pad_kind() const { return pad_kind_; }
     void pretend(bool pad, PadKind kind = PadKind::Xbox) { gamepad_last_ = pad, pad_kind_ = kind, pointer = !pad; }
     // Virtual controllers for the API (plug, buttons). Without a window nothing else reads their
@@ -135,6 +141,7 @@ private:
     Act mouse_act_ = Act::None;
     std::array<float, size_t(Act::Count)> since_ = [] { std::array<float, size_t(Act::Count)> a; a.fill(9); return a; }();
     double repeat_in_ = 0;
+    uint64_t finger_id_ = 0;  // SDL_FingerID, 0 for none.
     std::array<int, 2> stick_{};
     std::array<bool, 2> trigger_{};
     std::vector<unsigned> pretend_;  // SDL_JoystickID of the virtual controllers.

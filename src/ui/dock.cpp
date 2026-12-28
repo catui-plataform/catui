@@ -31,7 +31,7 @@ const Place kPlaces[] = {
     {"profile", icon::person, rgb(0x6c42b4), [](App& app) { return make_profile_page(app); }, [](const App& app) { return app.account.in(); }},
     {"settings", icon::gears, kSettingsColor, [](App& app) { return make_settings(app); }},
 };
-constexpr int kPlacesCount = int(std::size(kPlaces)), kGap = 4, kAround = 6, kGame = -1;
+constexpr int kPlacesCount = int(std::size(kPlaces)), kAround = 6, kGame = -1;
 
 }  // namespace
 
@@ -165,13 +165,14 @@ void Dock::update(App& app, double dt) {
     for (int i = 0; i < count(); ++i) out_[size_t(i)] += (float(i == at_) - out_[size_t(i)]) * (1 - std::exp(-18 * float(dt)));
 }
 
-void Dock::draw_icon(App& app, Canvas& c, int i, const Rect& bar) {
-    const float out = out_[size_t(i)];
+void Dock::draw_icon(App& app, Canvas& c, int i, const Rect& bar, const Slot& slot) {
+    const float out = out_[size_t(i)], gap = app.look.dock_gap;
     const float pressed = i == at_ ? 1 + 0.16f * std::sin(punch_ * 3.1416f) : 1 - 0.1f * (1 - bar_);
-    const int base = int(app.look.dock_size), size = int(std::lround(float(base) * (1 + (app.look.dock_zoom - 1) * out) * pressed));
-    const int cx = bar.x + kAround + i * (base + kGap) + base / 2, bottom = bar.bottom() - kAround - int(std::lround(app.look.dock_lift * out));
-    const Rect r{cx - size / 2, bottom - size, size, size};
-    app.spots.pick(c, {bar.x + kAround + i * (base + kGap) - kGap / 2, std::min(r.y, bar.y), base + kGap, bar.bottom() - std::min(r.y, bar.y)}, at_, i);
+    const int size = int(std::lround(slot.w * pressed));
+    const int bottom = bar.bottom() - kAround - int(std::lround(app.look.dock_lift * out));
+    const Rect r{int(std::lround(slot.x + (slot.w - float(size)) / 2)), bottom - size, size, size};
+    const int left = int(std::floor(slot.x - gap / 2)), right = int(std::floor(slot.x + slot.w + gap / 2));
+    app.spots.pick(c, {left, std::min(r.y, bar.y), right - left, bar.bottom() - std::min(r.y, bar.y)}, at_, i);
     if (i == at_) draw_focus(app, c, r.grown(2), app.look.dock_icon(size) + 2, out);
     if (order_[size_t(i)] != kGame) return draw_place_icon(app, c, r, kPlaces[order_[size_t(i)]].color, kPlaces[order_[size_t(i)]].icon);
     if (fine_) c.fine(fine_, picture_, r, app.look.dock_icon(size), 1, 0, 0, 1, crop_);
@@ -211,17 +212,24 @@ void Dock::draw(App& app, Canvas& c) {
     panel_.draw(app, c);
     app.party_overlay.draw_sheet(app, c);
     if (bar_ <= 0) return;
-    const int size = int(app.look.dock_size), w = count() * (size + kGap) - kGap + 2 * kAround, h = size + 2 * kAround;
+    const float gaps = app.look.dock_gap * float(count() - 1), grows = app.look.dock_zoom - 1;
+    const float size = std::min(app.look.dock_size, (float(c.w() - 8 - 2 * kAround) - gaps) / (float(count()) + grows));
+    const int w = int(std::lround(size * (float(count()) + grows) + gaps)) + 2 * kAround, h = int(size) + 2 * kAround;
     const float away = 1 - bar_, dive = away * away * (2.9f * away - 1.9f);
-    const Rect bar{(c.w() - w) / 2, c.h() - h - 16 + int(std::lround(dive * (float(h) + 16 + app.look.dock_lift + app.look.dock_size))), w, h};
+    const Rect bar{(c.w() - w) / 2, c.h() - h - 16 + int(std::lround(dive * (float(h) + 16 + app.look.dock_lift + size))), w, h};
     draw_panel(app, c, bar, true, app.look.dock());
-    top_ = bar.bottom() - kAround - int(app.look.dock_lift + app.look.dock_size * app.look.dock_zoom) + 8;
+    top_ = bar.bottom() - kAround - int(app.look.dock_lift + size * app.look.dock_zoom) + 8;
     const bool answers = open_ && !panel_.is_open() && !app.party_overlay.sheet();
     if (answers) app.spots.over(c, bar), app.spots.wheel(c, c.bounds(), Act::Left, Act::Right);
     const size_t spots = app.spots.count();
+    std::vector<Slot> slots;
+    float x = 0;
+    for (const float out : out_) slots.push_back({x, size * (1 + grows * out)}), x += slots.back().w + app.look.dock_gap;
+    const float left = float(bar.x) + (float(bar.w) - (x - app.look.dock_gap)) / 2;
+    for (Slot& s : slots) s.x += left;
     for (int i = 0; i < count(); ++i)
-        if (i != at_) draw_icon(app, c, i, bar);
-    draw_icon(app, c, at_, bar);
+        if (i != at_) draw_icon(app, c, i, bar, slots[size_t(i)]);
+    draw_icon(app, c, at_, bar, slots[size_t(at_)]);
     if (!answers) app.spots.drop(spots);
     draw_quick(app, c);
 }

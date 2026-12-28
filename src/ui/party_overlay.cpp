@@ -112,7 +112,7 @@ void PartyOverlay::start_text(App& app) {
 void PartyOverlay::write(App& app) {
     if (offers(app)) {
         // The balloon doesn't work if it's off, or over a game that takes the whole keyboard.
-        if (!app.input.using_gamepad() && app.settings.party_look.on && chat_key(app) >= 0) return app.dock.close(), void(asked_ = true);
+        if (!app.input.without_keys() && app.settings.party_look.on && chat_key(app) >= 0) return app.dock.close(), void(asked_ = true);
         return sheet_ = true, sheet_t_ = 0, start_text(app);
     }
     if (!can_write(app)) return;

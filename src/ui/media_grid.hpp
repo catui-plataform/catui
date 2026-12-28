@@ -1,6 +1,7 @@
 // Scrollable grid of images, used wherever one has to be chosen. The caller owns the focus.
 #pragma once
 #include <functional>
+#include <optional>
 #include <string>
 
 #include "ui/app.hpp"
@@ -29,8 +30,10 @@ public:
     // Nothing moves except the light of the focus, so the grid can be cached (Still).
     bool rests() const;
     void draw_light(App& app, Canvas& c, const Rect& r);
-    // margin: distance to the edge of the panel. lit: false to draw the light separately.
-    void draw(App& app, Canvas& c, const Rect& r, int n, int pick, Size size, int margin, const Point& point, const Cell& cell, const Mark& mark = {}, bool lit = true);
+    // margin: distance to the edge of the panel. lit: false to draw the light separately. held: what
+    // holding an item or the right button does.
+    void draw(App& app, Canvas& c, const Rect& r, int n, int pick, Size size, int margin, const Point& point, const Cell& cell, const Mark& mark = {}, bool lit = true,
+              std::optional<Act> held = {});
 
 private:
     int columns_ = 4, seen_ = 3, step_x_ = 60, step_y_ = 60;

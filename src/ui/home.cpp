@@ -80,6 +80,7 @@ public:
         light_x_ = follow(light_x_, float(focus_rect().right()), dt, 22);
         if (const Rect f = focus_rect(); !lit_set_ || moving_) lit_ = {float(f.x), float(f.y), float(f.w), float(f.h)}, lit_set_ = unit_ > 0;
         else lit_ = {follow(lit_.x, float(f.x), dt, 22), follow(lit_.y, float(f.y), dt, 22), follow(lit_.w, float(f.w), dt, 22), follow(lit_.h, float(f.h), dt, 22)};
+        cross_edge(app, dt);
         const int tile = focused();
         come_closer(near_, arranging() ? tile : -1, dt);
         room_.update(app, game_of(app, tile), dt);
@@ -197,8 +198,10 @@ protected:
     }
 
     virtual bool arrange(const Canvas& c) {
-        const int around = c.w() < 440 ? 6 : 18;
-        int unit = std::min((c.w() - 2 * around - (c.w() < 440 ? 8 : 40) + kGap) / kColumns, (c.h() - 160 + kGap) / kRows) - kGap;
+        // With a large interface scale, use some of the space around the panel, or the tiles would shrink.
+        const int missing = std::max(0, Screen::kLines - c.h());
+        const int around = c.w() < 440 ? 6 : missing > 20 ? 12 : 18;
+        int unit = std::min((c.w() - 2 * around - (c.w() < 440 ? 8 : 40) + kGap) / kColumns, (c.h() - 160 + missing * 3 / 10 + kGap) / kRows) - kGap;
         unit = std::clamp(unit, 8, 110);
         return put_grid(c.w() / 2, c.h() / 2, unit, around);
     }
@@ -289,6 +292,24 @@ protected:
             }
             return moved;
         });
+    }
+
+    // The tile then follows the pointer, through the areas of the cells (add_spots).
+    void pick_up(App& app, const Cells& at) {
+        edit_.close();
+        at_ = {at.x, at.y}, moving_ = true, edge_way_ = 0;
+        scene_.drop();
+        app.mixer.sfx("open");
+    }
+
+    // Dragging a tile past the side of the grid and waiting there takes it to the next page.
+    void cross_edge(App& app, double dt) {
+        const int x = int(app.mouse().x), way = !moving_ || !app.spots.lifted() ? 0 : x < grid_.x ? -1 : x >= grid_.right() ? 1 : 0;
+        if (way != std::exchange(edge_way_, way)) edge_ = 0;
+        if (!way || (edge_ += float(dt)) < kEdgeWait) return;
+        scene_.drop();
+        // Only try once if there is no room.
+        edge_ = arranged(app, focused(), [&] { return layout_.to_page(focused(), way); }) ? 0 : -1e9f;
     }
 
     void act_moving(App& app, Act a) {
@@ -502,8 +523,15 @@ protected:
     void add_spots(App& app, Canvas& c) {
         app.spots.wheel(c, c.bounds(), Act::PrevPage, Act::NextPage);
         if (moving_) {
-            for (int i = 0; i < kColumns * kRows; ++i)
-                app.spots.add(c, rect({i % kColumns, i / kColumns}).grown(kGap / 2 + 1), [this, to = Cells{i % kColumns, i / kColumns}](App& app) { move_to(app, to); });
+            for (int i = 0; i < kColumns * kRows; ++i) {
+                const Cells to{i % kColumns, i / kColumns};
+                const bool here = focus_cells().touches(to);
+                // A finger has no hover to choose the place first, so only a tap on the tile itself confirms.
+                app.spots.add(c, rect(to).grown(kGap / 2 + 1), [this, to](App& app) { move_to(app, to); }, [here](App& app) {
+                    if (here || !app.input.mouse.touch) Spots::press(app, Act::Ok);
+                });
+                if (here) app.spots.lift([](App&) {}, [this](App&) { layout_.save(); });
+            }
             return;
         }
         for (const Spot& s : spots(page_)) {
@@ -511,7 +539,15 @@ protected:
                 if (focus_cells().touches(to)) return;
                 at_ = {to.x, to.y}, scene_.drop(), app.mixer.sfx("nav");
             });
-            if (s.tile >= 0) app.spots.right([](App& app) { Spots::press(app, Act::Edit); });
+            if (s.tile < 0) continue;
+            if (is_casino(s.tile) && casinos_[size_t(s.tile)].holds()) {
+                app.spots.holds();
+                continue;
+            }
+            app.spots.right([](App& app) { Spots::press(app, Act::Edit); });
+            app.spots.lift([this, to = s.at](App& app) { pick_up(app, to); }, [this](App& app) {
+                if (moving_) act_moving(app, Act::Ok);
+            });
         }
     }
 
@@ -649,7 +685,7 @@ protected:
         const std::string where = std::to_string(page_ + 1) + "/" + std::to_string(n);
         const int w = (n <= 12 ? n * 9 - 4 : Canvas::text_width(std::to_string(n) + "/" + std::to_string(n))) + 16;
         const int widest = std::max({hints_width(app, play), hints_width(app, set), hints_width(app, choose), hints_width(app, add), hints_width(app, done)});
-        const int from = c.w() < 560 ? std::min(panel_.x, 6) : panel_.x, to = std::max(c.w() - from, std::min(widest, c.w()) - 1);
+        const int from = c.w() < 560 ? std::min(panel_.x, 6) : c.h() < Screen::kLines ? std::min(panel_.x, 24) : panel_.x, to = std::max(c.w() - from, std::min(widest, c.w()) - 1);
         const bool above = c.w() / 2 + w / 2 + key > to - widest;
         const bool apart = from + hints_width(app, menu) + 4 > to - widest;
 
@@ -723,6 +759,9 @@ protected:
     Bubble bubble_;
     FriendsPlaying friends_;
     bool moving_ = false, removing_ = false;
+    static constexpr float kEdgeWait = 0.7f;
+    int edge_way_ = 0;
+    float edge_ = 0;  // Seconds at the edge.
 };
 
 // Profile page: a header (ProfileHead) and one page of tiles. View-only until the player presses

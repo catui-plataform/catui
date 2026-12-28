@@ -886,7 +886,7 @@ private:
         });
         draw_panel(app, c, pill);
         int x = pill.x + (stacked ? 4 : 6);
-        draw_key(app, c, Act::PrevPage, x, pill.y + 6);
+        draw_key(app, c, Act::PrevPage, x, pill.y + 6, stacked);
         x += stacked ? keys - 4 : kl + 6;
         for (int i = 0; i < n; ++i) {
             const Rect part = stacked ? Rect{x, pill.y + 4 + i * 19, pill.right() - 4 - x, 17} : Rect{x, pill.y + 4, widths[size_t(i)], 17};
@@ -903,7 +903,7 @@ private:
                        on ? mix(app.look.accent, brand::ink, news ? 0.85f : 0.6f) : news ? kStoreColor : t.dim);
             if (!stacked) x += part.w + 2;
         }
-        if (stacked) draw_key(app, c, Act::NextPage, pill.x + 4, pill.y + 6 + (n - 1) * 19);
+        if (stacked) draw_key(app, c, Act::NextPage, pill.x + 4, pill.y + 6 + (n - 1) * 19, true);
         else draw_key(app, c, Act::NextPage, x + 4, pill.y + 6);
         return pill.h;
     }

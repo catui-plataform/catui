@@ -102,7 +102,7 @@ public:
         if (told) wear(app);
         Still::Key key;
         if (rests)
-            key = {c.w(), c.h(), app.settings.dark, app.look.version, int(std::hash<std::string>{}(app.settings.tint)), portuguese(), app.input.using_gamepad(),
+            key = {c.w(), c.h(), app.settings.dark, app.look.version, int(std::hash<std::string>{}(app.settings.tint)), portuguese(), app.input.using_gamepad(), app.input.touching(),
                    int(std::hash<std::string>{}(app.input.prompt(Act::Back))), app.player_bubble.above(), int(all_.size()), int(many), int(bytes), coming_.valid(), inspecting_, told ? taken_ : -1, told ? row_ : -1};
         app.spots.still(back_, back_spots_, c, key, [&] {
             draw_pattern(app, c);

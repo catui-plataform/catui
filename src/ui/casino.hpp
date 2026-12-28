@@ -22,6 +22,7 @@ public:
     void draw(App& app, Canvas& c, const Rect& r, int radius, int tile);
     bool alive() const;  // Returns true if anything needs to be redrawn, apart from the idle cat.
     std::vector<Hint> hints() const;
+    bool holds() const { return state_ == State::Pair || state_ == State::Triple; }  // Holding Ok spins again.
 
     // Picks three results out of n and the winner, or -1. Separate so it can be tested.
     static std::array<int, 3> pick(int n, std::mt19937& rng);

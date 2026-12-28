@@ -26,7 +26,11 @@ public:
 private:
     void choose(App& app);
     static void go(App& app, int place);
-    void draw_icon(App& app, Canvas& c, int i, const Rect& bar);
+    // Space of each icon on the bar. The others move aside for the one that grows.
+    struct Slot {
+        float x, w;
+    };
+    void draw_icon(App& app, Canvas& c, int i, const Rect& bar, const Slot& slot);
     void quick_act(App& app, Act a);
     void draw_quick(App& app, Canvas& c);
     void draw_slots(App& app, Canvas& c, int slide);

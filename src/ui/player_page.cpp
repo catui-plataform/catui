@@ -246,7 +246,7 @@ void PlayerPage::act_page(App& app, Act a) {
 
 void PlayerPage::to_chat(App& app) {
     part_ = Part::Body, quick_ = -1, paging_ = false;
-    if (!app.input.using_gamepad()) write();
+    if (!app.input.without_keys()) write();
 }
 
 void PlayerPage::leave_chat(App& app) { typing_ = Typing::No, part_ = Part::List, app.mixer.sfx("back"); }
@@ -503,7 +503,7 @@ void PlayerPage::copy_song(App& app, const Said& s) { SDL_SetClipboardText(s.son
 
 void PlayerPage::to_field(App& app) {
     song_ = 0, back_to_ = 0;
-    if (!app.input.using_gamepad()) write();
+    if (!app.input.without_keys()) write();
 }
 
 void PlayerPage::move_chat(App& app, bool up) {
@@ -724,8 +724,8 @@ void PlayerPage::draw_rail(App& app, Canvas& c, const Rect& r) {
     if (lit_[0] > 0.02f) draw_focus(app, c, lit, app.look.tile(), lit_[0]);
     if (r.w < kRail) return;
     if (!roams()) return;
-    draw_key(app, c, Act::PrevPage, r.cx() - key_width(app, Act::PrevPage) / 2, top - 21);
-    draw_key(app, c, Act::NextPage, r.cx() - key_width(app, Act::NextPage) / 2, top + kPlaces * step);
+    draw_key(app, c, Act::PrevPage, r.cx() - key_width(app, Act::PrevPage) / 2, top - 21, true);
+    draw_key(app, c, Act::NextPage, r.cx() - key_width(app, Act::NextPage) / 2, top + kPlaces * step, true);
 }
 
 void PlayerPage::draw_me(App& app, Canvas& c, const Rect& r) {
@@ -1189,7 +1189,7 @@ void PlayerPage::draw_said(App& app, Canvas& c, const Rect& r) {
     if (r.h < 12) return;
     constexpr int kCat = 32;
     seen_ = r.h;
-    app.spots.roll(c, r, [this](float steps) { back_to_ = std::clamp(back_to_ + steps * 40, 0.f, float(most_)); });
+    app.spots.roll(c, r, [this](float steps) { back_to_ = std::clamp(back_to_ + steps * 40, 0.f, float(most_)); }, 40);
     const int widest = std::max(40, (r.w - kCat) * 3 / 4);
     const Rect before = c.clip();
     chat_melt_.keep(c, r);

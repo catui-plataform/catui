@@ -26,7 +26,7 @@ static Reply fail(std::string text) { return {false, std::move(text), {}}; }
 
 static std::string state(Host& host) {
     App& app = host.app;
-    const Layout l = canvas_layout(host.w, host.h, app.screen().lines());
+    const Layout l = canvas_layout(host.w, host.h, app.lines());
     char text[320];
     std::snprintf(text, sizeof text, "screen %s // time %.2f s // window %dx%d // canvas %dx%d // mouse %d,%d // %s // %s // %zu games // sound %s", app.screen().name(), app.time,
                   host.w, host.h, l.w, l.h, host.mouse_x, host.mouse_y, app.settings.dark ? "dark" : "light", app.settings.portuguese ? "pt" : "en",
@@ -79,6 +79,16 @@ const std::vector<Command>& commands() {
              for (int i = 0; i < 15; ++i) h.put_mouse(number(a, "x1"), number(a, "y1"), true);
              h.put_mouse(number(a, "x1"), number(a, "y1"), false);
              return done(h);
+         }},
+        {"touch", "Touches a place of the canvas with a finger. It can be held there, and then moved to another place.",
+         {{"x0", "integer", ""}, {"y0", "integer", ""}, {"x1", "integer", "where it's lifted", false}, {"y1", "integer", "", false}, {"hold", "number", "seconds before it moves", false}},
+         [](Host& h, const Json& a) {
+             const int x0 = number(a, "x0"), y0 = number(a, "y0"), x1 = a.has("x1") ? number(a, "x1") : x0, y1 = a.has("y1") ? number(a, "y1") : y0;
+             auto put = [&](int x, int y, bool down) { h.put_mouse(x, y, down, 0, 0, true); };
+             for (int i = 0, n = 1 + int(a["hold"].as_number(0) * 60); i < n; ++i) put(x0, y0, true);
+             constexpr int kFrames = 20;
+             for (int i = 1; i <= kFrames && (x1 != x0 || y1 != y0); ++i) put(x0 + (x1 - x0) * i / kFrames, y0 + (y1 - y0) * i / kFrames, true);
+             return put(x1, y1, false), done(h);
          }},
         {"size", "The size of the window in pixels: the canvas follows it, as in the real window.",
          {{"width", "integer", ""}, {"height", "integer", ""}},
@@ -164,7 +174,7 @@ const std::vector<Command>& commands() {
         {"drop", "Lets go a file on the window, as dragged from another program (a picture for the avatar of a profile).", {{"file", "string", "its path"}},
          [](Host& h, const Json& a) { return h.app.input.dropped = a["file"].str_or(""), h.play(1 / 60.0), done(h); }},
         {"type", "Types text, as on a keyboard, where the screen takes text (the name of a profile).", {{"text", "string", "what is typed"}},
-         [](Host& h, const Json& a) { return h.app.input.typed += a["text"].str_or(""), h.play(1 / 60.0), done(h); }},
+         [](Host& h, const Json& a) { return h.app.input.typed += a["text"].str_or(""), h.app.input.finger = false, h.play(1 / 60.0), done(h); }},
         {"notify", "A notification, as if it came by itself: it pops up in its corner and waits in the page of who plays (press mail).",
          {{"title", "string", "its first line"}, {"text", "string", "the line under it", false},
           {"kind", "string", "message, invite, update, download, alert, achievement or mastery (a game complete)", false}},
@@ -268,7 +278,7 @@ const std::vector<Command>& commands() {
              return done(h);
          }},
         {"script", "Many commands in a few words, the language of `catui shot`: a button (right ok...), seconds (2.5), a size (1280x720), "
-                   "home, dark, light, pt, en, xp:amount, party:join, status:busy, mouse:x,y  click:x,y  rclick:x,y  wheel:x,y,steps  drag:x0,y0:x1,y1  hold:a,start (buttons of the game)  plug:xbox  buttons:a,lt (on it)  open:name  sleep:seconds (of the clock: a game of its own runs beside)  type:text. A picture at the end.",
+                   "home, dark, light, pt, en, xp:amount, party:join, status:busy, mouse:x,y  click:x,y  rclick:x,y  wheel:x,y,steps  drag:x0,y0:x1,y1  touch:x,y or touch:x,y,seconds held, then :x1,y1 to move it  hold:a,start (buttons of the game)  plug:xbox  buttons:a,lt (on it)  open:name  sleep:seconds (of the clock: a game of its own runs beside)  type:text. A picture at the end.",
          {{"words", "string", "apart by spaces: \"home right ok 2\""}},
          [](Host& h, const Json& a) {
              std::vector<std::string> words;
@@ -294,18 +304,20 @@ void Host::play(double seconds) {
     for (int i = 0, n = int(seconds * 60 + 0.5); i < n; ++i) app.tick(1 / 60.0);
 }
 
-void Host::put_mouse(int x, int y, bool down, int clicked, int wheel) {
+void Host::put_mouse(int x, int y, bool down, int clicked, int wheel, bool touch) {
     app.draw(w, h);
-    const float scale = canvas_layout(w, h, app.screen().lines()).scale;
+    const float scale = canvas_layout(w, h, app.lines()).scale;
     mouse_x = x, mouse_y = y;
-    app.input.mouse = {(float(x) + 0.5f) * scale, (float(y) + 0.5f) * scale, float(wheel), down}, app.input.pointer = true;
+    Mouse& m = app.input.mouse;
+    m.x = (float(x) + 0.5f) * scale, m.y = (float(y) + 0.5f) * scale, m.wheel = float(wheel), m.down = down, m.touch = app.input.finger = touch, app.input.pointer = true;
+    if (down && !mouse_down) m.from_x = m.x, m.from_y = m.y;
     app.input.clicked = uint8_t(clicked | (down && !mouse_down ? 1 : 0)), mouse_down = down;
     app.tick(1 / 60.0);
 }
 
 Image Host::look() {
     app.draw(w, h);
-    const Layout layout = canvas_layout(w, h, app.screen().lines());
+    const Layout layout = canvas_layout(w, h, app.lines());
     Image out = compose(app.canvas, layout, app.screen().game(), app.screen().game_place(), w, h);
     if (mouse_x >= 0 && app.screen().pointer() && app.input.pointer)
         put_cursor(out, app.pointer(), layout.to_window(mouse_x), layout.to_window(mouse_y), layout.whole(), app.theme().text, app.theme().back);
@@ -329,6 +341,13 @@ Reply Host::word(const std::string& word) {
     if (std::sscanf(word.c_str(), "%dx%d", &n[0], &n[1]) == 2) return a["width"] = n[0], a["height"] = n[1], call("size", a);
     if (std::sscanf(word.c_str(), "drag:%d,%d:%d,%d", &n[0], &n[1], &n[2], &n[3]) == 4)
         return a["x0"] = n[0], a["y0"] = n[1], a["x1"] = n[2], a["y1"] = n[3], call("drag", a);
+    if (word.rfind("touch:", 0) == 0) {
+        double hold = 0;
+        if (std::sscanf(word.c_str(), "touch:%d,%d,%lf", &n[0], &n[1], &hold) < 2) return fail("touch:x,y");
+        a["x0"] = n[0], a["y0"] = n[1], a["hold"] = hold;
+        if (const size_t to = word.find(':', 6); to != std::string::npos && std::sscanf(word.c_str() + to, ":%d,%d", &n[2], &n[3]) == 2) a["x1"] = n[2], a["y1"] = n[3];
+        return call("touch", a);
+    }
     if (std::sscanf(word.c_str(), "click:%d,%d", &n[0], &n[1]) == 2) return a["x"] = n[0], a["y"] = n[1], call("click", a);
     if (std::sscanf(word.c_str(), "rclick:%d,%d", &n[0], &n[1]) == 2) return a["x"] = n[0], a["y"] = n[1], call("rclick", a);
     if (std::sscanf(word.c_str(), "wheel:%d,%d,%d", &n[0], &n[1], &n[2]) == 3) return a["x"] = n[0], a["y"] = n[1], a["steps"] = n[2], call("wheel", a);

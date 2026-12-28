@@ -443,8 +443,14 @@ void Shelf::draw(App& app, Canvas& c, const Rect& panel, int hints_right, int hi
         else draw_sleeve(app, c, sleeve_of(k), vinyl_of(k), k.r, k.alpha, k.tint, focused);
         if (focused && k.alpha > 0.5f) focus_rect = k.r;
         if (k.game && k.index == game_) cover_ = k.r;
-        if (open_ && k.alpha > 0.3f && k.game == album_)
-            app.spots.pick_pressed(c, k.r, k.index, album_ ? game_ : disc_, [this, way = k.index - (album_ ? game_ : disc_)](App& app) { step(app, way); });
+        if (open_ && k.alpha > 0.3f && k.game == album_) {
+            const int way = k.index - (album_ ? game_ : disc_);
+            app.spots.pick_pressed(c, k.r, k.index, album_ ? game_ : disc_, [this, way](App& app) { step(app, way); });
+            app.spots.right([this, way](App& app) {
+                if (way) step(app, way);
+                Spots::press(app, Act::Edit);
+            });
+        }
     }
     if (open_disc && hero.index >= 0) {
         if (vinyl_out > 0.01f) draw_turning(c, sleeves_.record(app, *open_disc, record_r), round_of(vinyl_x), hero.r.cy(), spin_, std::clamp(vinyl_out * 3, 0.f, 1.f) * hero.alpha);

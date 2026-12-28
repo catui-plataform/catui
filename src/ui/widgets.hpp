@@ -187,7 +187,8 @@ constexpr int kRowButton = 17;
 int row_button_width(std::string_view text);
 void draw_row_button(App& app, Canvas& c, const Rect& r, const char* const* icon, std::string_view text, bool chosen, bool pressed);
 // Draws the button for an action on the current device and returns its width. It can be clicked.
-int draw_key(App& app, Canvas& c, Act act, int x, int y);
+// With a finger it's a mark to touch, or an arrow if it turns pages (upright: up and down).
+int draw_key(App& app, Canvas& c, Act act, int x, int y, bool upright = false);
 int draw_prompt(App& app, Canvas& c, const std::string& name, int x, int y, bool down = false);
 // Button hints in a panel. width makes the panel wider, with the hints centered.
 void draw_hints(App& app, Canvas& c, std::vector<Hint> hints, int right, int bottom, int width = 0);

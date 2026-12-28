@@ -138,7 +138,7 @@ On Windows, full screen is always a borderless window, never exclusive. The grap
 
 The interface is drawn on the CPU at 640x360. That is 230 thousand pixels and takes about 2 ms. In exchange, the interface needs no shaders, texture atlas or OpenGL state, looks the same on every computer, and can be tested without a graphics card. It is placed over the game as a single texture with alpha.
 
-The canvas always has 360 lines (`Screen::lines`). Its width follows the window, so there are never bars at the sides and the content fills the window, as Godot does when it stretches its viewport.
+The canvas has 360 lines (`Screen::lines`). The interface scale, a setting kept per device, changes that number (`App::lines`): with fewer lines everything is larger. Screens must fit in 270 lines, the largest scale. Its width follows the window, so there are never bars at the sides and the content fills the window, as Godot does when it stretches its viewport.
 
 The scale is a whole number at common heights: 2 at 720p, 3 at 1080p and 6 at 4K. At sizes in between, such as a tiled window, the presenter keeps pixels as square blocks and blends only the edges between them, so the image neither shimmers nor turns soft.
 
@@ -315,6 +315,18 @@ Everything that can be done with a controller can also be done with the mouse (`
 - **Lists that keep the focus in the middle** stay still while the mouse is in control (`leads`), otherwise they would move away from the pointer. A row cut off at the end of the list is focused only by a click. The directions and the wheel take control back.
 - **Kept drawings** (`Still`) keep their spots too (`Spots::still`).
 - **In a game**, the mouse belongs to the game (`Desktop`). If the game does not use it, the right button opens the dock.
+- **Dragging** a tile of the home moves it (`Spots::lift`), so a click on it only counts when the button is released. Waiting past the side of the grid takes it to the next page.
+
+### Touch
+
+A finger moves the same `Input::mouse`, with `Mouse::touch` set, and `Spots::touch` decides what it is doing. `Input` reads the fingers itself, because SDL only turns the first one into a mouse and two thumbs typing would lose letters: a new finger completes the tap of the previous one. The areas are the same, so screens rarely need anything for it:
+
+- **A tap** clicks when the finger is lifted, and only if it stayed in place. There is no hovering, or everything a finger passes over would get the focus.
+- **Moving** scrolls, and goes on for a moment after a flick. A list with a `roll` follows the finger. The others move the focus one row at a time, starting from the middle of what is visible (`Spots::aim`), because they scroll to keep the focus visible. The library moves with the finger in both directions (`pan`). Where the wheel turns pages, a swipe to the side turns one.
+- **Holding** does the same as the right button: it opens the options of a tile, a game or an app. Moving the finger without lifting it then drags the tile.
+- **Moving a tile from its options** goes on until it is confirmed: a tap on a cell takes the tile there, dragging the tile moves it right away, and a tap on the tile itself, or on the hint, is done.
+- **The hints** show the same mark to touch for every button, since there is no key to name (`Input::touching`, `draw_key`). What turns pages or categories shows an arrow. A key or a controller brings its own pictures back. A phone starts with the marks.
+- **Buttons, and anything marked with `holds`**, are pressed after a short wait instead, for the actions that need Ok to be held.
 
 ## Button prompts
 
@@ -521,6 +533,8 @@ It has the size, icons and colours of the Godot version: a glass capsule whose s
 The triggers (LT and RT; Page Up and Page Down on the keyboard: `Act::PrevArea`, `Act::NextArea`) go to the previous or next place on the dock without opening it. They skip places that do not exist, put the open game first and do not wrap around. They work only on a screen at rest: not in a game, where they belong to the game, nor while the screen has something open (`Screen::busy`). SDL has no button for triggers, so a press is detected when the axis passes the halfway point.
 
 Achievements is on the dock, as in the Godot version, and says that it does not exist yet.
+
+The icon in focus grows and the others move aside for it, so the gap between them stays the same. The bar already has room for it and never changes width. Its size is a setting (interface, "dock size"), kept per device and larger on Android, where it is touched.
 
 ### Pausing a game
 
@@ -815,7 +829,7 @@ The status is in the options, the third section of the rail, with what the playe
 
 There is one conversation for the party, which ends with it, and one with each person (`Party::chat`, by `Friend::key`). None is saved, on the computer or on the server.
 
-In a party, the page opens on its conversation. With a keyboard, the player can type immediately. When opening the chat took three presses, nobody wrote in it. Enter sends, and Esc goes back to the list and then closes the page, one step at a time. With a controller, the player opens the on-screen keyboard or sends a ready-made quick message. Text is typed in `TextEntry`, which takes the place of the chat's footer and moves the chat up.
+In a party, the page opens on its conversation. With a keyboard, the player can type immediately. When opening the chat took three presses, nobody wrote in it. Enter sends, and Esc goes back to the list and then closes the page, one step at a time. With a controller, the player opens the on-screen keyboard or sends a ready-made quick message. With a finger, a tap on the field opens the keyboard (`Input::without_keys`). Text is typed in `TextEntry`, which takes the place of the chat's footer and moves the chat up.
 
 When the page is closed, the bubble shows who wrote and what, unless the player is busy.
 
@@ -1559,6 +1573,8 @@ Without a window (tests, `shot`), CATui never connects to Discord.
 - **Chosen files.** Android answers with the address of a document. `Chosen` turns it into a path, or a copy in the cache if it has none, so `choose_file` works as on the other systems.
 - **Performance stats.** Temperatures come from the thermal zones of the kernel. Many devices do not let apps read `/proc/stat`, and then only the usage of the game is shown. The reference device does not report the usage of its GPU.
 - **Slow processors.** The reference device has a Cortex-A53 at 1.3 GHz and a Mali-G31 (720p), and runs the home and SNES games at nearly 60 frames per second. This is thanks to `kPlain` and the three rotating textures (see [Presenter on slow graphics cards](#presenter-on-slow-graphics-cards)), and to compiling for the features every processor with Android 9 has.
+- **Vibration.** Every press has a sound, so `App::tick` also vibrates when a finger caused one (`core/haptics`, `platforms/android/haptics.cpp`): weaker for moving the focus than for a press. The setting (interface, "touch vibration") is only listed on devices that can vibrate.
+- **Orientation.** SDL ignores the one in the manifest and lets a resizable window rotate, so `main.cpp` also asks for landscape.
 - **Remote controls** work as a keyboard with directions, Ok, back and menu. In a game, back opens the dock and Ok is A. Back also opens the dock on the home and the apps screen, because some devices keep the menu button for themselves.
 - **Home screen, only if the player wants.** A setting (system, "home screen of the device") makes CATui open at startup and with the home button, and adds a screen with the other apps to the dock, because without it they could not be reached. The screens only use `core/launcher.hpp`, which other systems answer with "not supported". Everything else is in `platforms/android`: `launcher.cpp` and `Launcher.java`.
   - The `HOME` entry in the manifest is an `activity-alias` that stays disabled until the player turns the setting on. Otherwise Android would ask everyone who installs CATui which home screen to use.

@@ -38,7 +38,7 @@ void MediaGrid::draw_light(App& app, Canvas& c, const Rect& r) {
     draw_focus(app, c, at, 4);
 }
 
-void MediaGrid::draw(App& app, Canvas& c, const Rect& r, int n, int pick, Size size, int margin, const Point& point, const Cell& cell, const Mark& mark, bool lit) {
+void MediaGrid::draw(App& app, Canvas& c, const Rect& r, int n, int pick, Size size, int margin, const Point& point, const Cell& cell, const Mark& mark, bool lit, std::optional<Act> held) {
     const Theme& t = app.theme();
     // Make room for the scroll arrow if the panel is too narrow.
     const int spare = margin < 16 ? kMoreRoom : 0;
@@ -65,6 +65,7 @@ void MediaGrid::draw(App& app, Canvas& c, const Rect& r, int n, int pick, Size s
         app.spots.add(c, place, [point, i, pick](App& app) {
             if (i != pick) point(app, i), app.mixer.sfx("nav");
         });
+        if (held) app.spots.right([held](App& app) { Spots::press(app, *held); });
         if (m.empty()) continue;
         const int mw = m == kWorn ? 10 : Canvas::text_width(m) + 6;
         const int drop = int(std::lround((1 - ease_back(std::min(1.f, put_ / 0.3f), app.look.bounce)) * 10));

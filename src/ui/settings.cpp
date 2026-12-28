@@ -8,6 +8,7 @@
 #include <optional>
 #include <utility>
 
+#include "core/haptics.hpp"
 #include "core/launcher.hpp"
 #include "library/art.hpp"
 #include "library/media.hpp"
@@ -47,6 +48,9 @@ const char* const kKey[] = {".###.....", "#...#....", "#...#####", "#...#..##", 
 const char* const kKeys[] = {"#########", "#.#.#.#.#", "#########", "#.#.#.#.#", "#########", "#.#####.#", "#########"};
 const char* const kLeaf[] = {"......###", "....#####", "...######", "..######.", "..####...", ".#.......", "#........"};
 const auto& kBell = mask::bell;
+const char* const kVibration[] = {"..#####..", "#.#...#.#", "#.#...#.#", "#.#...#.#", "#.#...#.#", "#.#.#.#.#", "..#####.."};
+const char* const kScale[] = {"####.....", "#........", "#..####..", "#..#..#..", "...#..#.#", "...####.#", ".....####"};
+const char* const kDock[] = {".........", ".........", "...###...", "...###...", "#########", "#.##.##.#", "#########"};
 const char* const kBubble[] = {".#######.", "#.......#", "#.#.#.#.#", "#.......#", ".###.###.", "...#.....", "........."};
 const char* const kFace[] = {"....#....", "...###...", ".#..#..#.", "###...###", ".#..#..#.", "...###...", "....#...."};
 const auto& kPlay = mask::play;
@@ -71,6 +75,7 @@ struct Option {
     std::function<std::vector<Option>(App&)> page = nullptr;
     Mask icon = nullptr;
     bool soon = false;  // Not implemented yet.
+    bool absent = false;  // Not supported by this device, so it's not listed.
     bool idle = false;  // Can be changed, but has no effect until something else is turned on.
     bool visuals = false;
     OwnPage* own = nullptr;  // Submenu: page with its own layout instead of a list.
@@ -110,6 +115,7 @@ struct Option {
 };
 Option header(const char* pt, const char* en) { return {Option::Header, pt, en}; }
 Option soon(Option o) { return o.soon = true, o; }
+Option only_if(bool supported, Option o) { return o.absent = !supported, o; }
 // Volume slider in steps of 10%.
 Option level(const char* pt, const char* en, const char* about_pt, const char* about_en, float Settings::*field) {
     return {Option::Slider, pt, en, about_pt, about_en, [field](App& app) { return app.settings.*field; },
@@ -155,7 +161,11 @@ struct Part {
     // Generated every time, for options that can change. Replaces `options`.
     std::function<std::vector<Option>(App&)> page = nullptr;
 };
-std::vector<Option> options_of(App& app, const Part& part) { return part.page ? part.page(app) : part.options; }
+std::vector<Option> options_of(App& app, const Part& part) {
+    std::vector<Option> out = part.page ? part.page(app) : part.options;
+    std::erase_if(out, [](const Option& o) { return o.absent; });
+    return out;
+}
 
 void save(App& app) { app.settings.save(); }
 
@@ -1261,12 +1271,32 @@ const std::vector<Part>& parts() {
            [](App& app) { return std::string(app.settings.bubble_on ? tr("ligada", "on") : tr("desligada", "off")); }, focus_bubble, kBubble},
           {Option::Submenu, "bolha do jogador", "player bubble", "seu status, e você nos jogos", "your status, and you in the games", nullptr, nullptr,
            [](App& app) { return std::string(status_name(app.settings.status)); }, player_bubble, kBubble},
+          {Option::Choice, "escala da interface", "interface scale", "o tamanho de tudo, para telas pequenas ou longe", "the size of everything, for screens that are small or far away", nullptr,
+           [](App& app, int way) {
+               const std::vector<int>& all = interface_scales();
+               const int n = int(all.size()), at = int(std::find(all.begin(), all.end(), app.settings.scale) - all.begin());
+               app.settings.scale = all[size_t((at + (way < 0 ? n - 1 : 1)) % n)], save(app);
+           },
+           [](App& app) { return std::to_string(app.settings.scale) + "%"; }, nullptr, kScale},
+          {Option::Choice, "tamanho da dock", "dock size", "os ícones do menu que abre embaixo", "the icons of the menu that opens at the bottom", nullptr,
+           [](App& app, int way) {
+               const int n = int(dock_sizes().size());
+               app.settings.dock = (app.settings.dock + (way < 0 ? n - 1 : 1)) % n, save(app);
+           },
+           [](App& app) { return std::string(tr(dock_sizes()[size_t(app.settings.dock)].pt, dock_sizes()[size_t(app.settings.dock)].en)); }, nullptr, kDock},
           header("geral", "general"),
           {Option::Toggle, "tela cheia", "fullscreen", "usar a tela inteira para o catui", "use the entire display for catui",
            [](App& app) { return app.settings.fullscreen ? 1.f : 0.f; }, [](App& app, int) { app.settings.fullscreen = !app.settings.fullscreen, save(app); }, nullptr, nullptr, kMonitor},
-          {Option::Toggle, "teclado na tela", "on-screen keyboard", "para digitar com o controle; desligado, só o teclado do pc",
-           "to type with a pad; off, the keyboard of the computer alone", [](App& app) { return app.settings.screen_keyboard ? 1.f : 0.f; },
+          {Option::Toggle, "teclado na tela", "on-screen keyboard", "para digitar com o controle ou o dedo",
+           "to type with a pad or a finger", [](App& app) { return app.settings.screen_keyboard ? 1.f : 0.f; },
            [](App& app, int) { app.settings.screen_keyboard = !app.settings.screen_keyboard, save(app); }, nullptr, nullptr, kKeys},
+          only_if(haptics::supported(), {Option::Choice, "vibração ao tocar", "touch vibration", "sinta os botões nos dedos", "feel the buttons under your fingers", nullptr,
+                                         [](App& app, int way) { app.settings.vibration = (app.settings.vibration + (way < 0 ? 3 : 1)) % 4, save(app); },
+                                         [](App& app) {
+                                             static const char* const kStrength[4][2] = {{"desligada", "off"}, {"leve", "light"}, {"média", "medium"}, {"forte", "strong"}};
+                                             const auto& now = kStrength[app.settings.vibration];
+                                             return std::string(tr(now[0], now[1]));
+                                         }, nullptr, kVibration}),
           beside({Option::Submenu, "estatísticas", "performance stats", "fps, placa de vídeo, processador e memória sobre o jogo", "fps, graphics card, processor and memory over the game", nullptr, nullptr,
                   [](App& app) { return std::string(app.settings.stats.on ? tr("ligadas", "on") : tr("desligadas", "off")); }, performance_stats, kGauge},
                  draw_stats_preview),
@@ -1788,7 +1818,7 @@ private:
         else if (!inside()) side_stays_ = side_rolled_ = false;
         if (side_rolled_) side_to_ = std::clamp(side_to_, 0.f, float(most));
         else side_to_ = float(std::clamp(side_stays_ ? std::clamp(int(std::lround(side_scroll_)), here + kPartPitch - view, here) : here - (view - kPartPitch) / 2, 0, most));
-        app.spots.roll(c, side, [this, most](float by) { side_rolled_ = true, side_to_ = std::clamp(side_to_ - by * kRoll, 0.f, float(most)); });
+        app.spots.roll(c, side, [this, most](float by) { side_rolled_ = true, side_to_ = std::clamp(side_to_ - by * kRoll, 0.f, float(most)); }, kRoll);
         const int side_moved = int(std::lround(side_scroll_));
         const Rect window = side.grown(-2);
         c.set_clip(window);
@@ -1818,7 +1848,7 @@ private:
         const Part& part = parts()[size_t(part_)];
         draw_panel(app, c, body);
         if (inside() && (visuals_ || own_)) app.spots.wheel(c, body, Act::Up, Act::Down);
-        else if (!part.about) app.spots.roll(c, body, [this](float by) { list_rolled_ = true, list_to_ = std::clamp(list_to_ - by * kRoll, 0.f, float(list_most_)); });
+        else if (!part.about) app.spots.roll(c, body, [this](float by) { list_rolled_ = true, list_to_ = std::clamp(list_to_ - by * kRoll, 0.f, float(list_most_)); }, kRoll);
         const bool titled = tall_head(app);
         const int head = titled ? 45 : 25;
         titled ? draw_title_of(app, c, body, head) : draw_trail(app, c, body);

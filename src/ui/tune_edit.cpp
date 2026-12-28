@@ -303,7 +303,7 @@ void TuneEdit::draw_tools(App& app, Canvas& c, const Rect& r) {
     const char* const* const icons[kTools] = {playing_ ? mask::stop : mask::play, mask::fast, mask::send, mask::import, can_undo() ? mask::undo : mask::trash};
     // C and V on a keyboard (Input::copies). A gamepad has no button for them, only the focus.
     std::string keys[kTools];
-    for (int i = 0; i < kTools; ++i) keys[i] = i != Share && i != Paste ? app.input.prompt(button_of(i)) : app.input.using_gamepad() ? "" : i == Share ? "key:c" : "key:v";
+    for (int i = 0; i < kTools; ++i) keys[i] = app.input.touching() ? "" : i != Share && i != Paste ? app.input.prompt(button_of(i)) : app.input.using_gamepad() ? "" : i == Share ? "key:c" : "key:v";
     Canvas nowhere;
     int inside[kTools], all = 0;
     bool named = true, keyed = true;

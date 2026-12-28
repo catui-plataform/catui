@@ -159,19 +159,39 @@ void Input::event(const SDL_Event& e) {
             const bool moved = e.type == SDL_EVENT_MOUSE_MOTION;
             const float density = std::max(1.f, SDL_GetWindowPixelDensity(SDL_GetWindowFromEvent(&e)));
             mouse.x = (moved ? e.motion.x : e.button.x) * density, mouse.y = (moved ? e.motion.y : e.button.y) * density;
-            if (!moved && e.button.button == SDL_BUTTON_LEFT) mouse.down = e.button.down;
+            mouse.touch = finger = false;
+            if (!moved && e.button.button == SDL_BUTTON_LEFT) {
+                mouse.down = e.button.down;
+                if (mouse.down) mouse.from_x = mouse.x, mouse.from_y = mouse.y;
+            }
             if (const int bit = moved ? 0 : e.button.button == SDL_BUTTON_LEFT ? 1 : e.button.button == SDL_BUTTON_MIDDLE ? 2 : e.button.button == SDL_BUTTON_RIGHT ? 4 : 0)
                 buttons = uint8_t(e.button.down ? buttons | bit : buttons & ~bit), clicked = uint8_t(e.button.down ? clicked | bit : clicked);
             if (!moved && e.button.down && e.button.button == SDL_BUTTON_X1) clicked |= 4;
             pointer = true;
             break;
         }
-        case SDL_EVENT_MOUSE_WHEEL: mouse.wheel += e.wheel.y, pointer = true; break;
+        case SDL_EVENT_FINGER_DOWN:
+        case SDL_EVENT_FINGER_MOTION:
+        case SDL_EVENT_FINGER_UP:
+        case SDL_EVENT_FINGER_CANCELED: {
+            if (SDL_GetTouchDeviceType(e.tfinger.touchID) == SDL_TOUCH_DEVICE_INDIRECT_ABSOLUTE || SDL_GetTouchDeviceType(e.tfinger.touchID) == SDL_TOUCH_DEVICE_INDIRECT_RELATIVE) break;
+            const bool down = e.type == SDL_EVENT_FINGER_DOWN;
+            // The last finger to touch the screen takes over, so typing with two thumbs works.
+            if (down) finger_id_ = e.tfinger.fingerID, gamepad_last_ = false;
+            if (e.tfinger.fingerID != finger_id_) break;
+            int w = 0, h = 0;
+            SDL_GetWindowSizeInPixels(SDL_GetWindowFromEvent(&e), &w, &h);
+            mouse.x = e.tfinger.x * float(w), mouse.y = e.tfinger.y * float(h), mouse.touch = finger = pointer = true;
+            if (down) mouse.from_x = mouse.x, mouse.from_y = mouse.y, mouse.down = true, buttons |= 1, clicked |= 1;
+            else if (e.type != SDL_EVENT_FINGER_MOTION) mouse.down = false, buttons &= uint8_t(~1), finger_id_ = 0;
+            break;
+        }
+        case SDL_EVENT_MOUSE_WHEEL: mouse.wheel += e.wheel.y, mouse.touch = finger = false, pointer = true; break;
         case SDL_EVENT_DROP_FILE:
             if (e.drop.data) dropped = e.drop.data;
             break;
         case SDL_EVENT_TEXT_INPUT:
-            if (typing) typed += e.text.text, gamepad_last_ = false;
+            if (typing) typed += e.text.text, gamepad_last_ = finger = false;
             break;
         case SDL_EVENT_GAMEPAD_ADDED:
             if (SDL_Gamepad* p = SDL_OpenGamepad(e.gdevice.which)) {
@@ -206,6 +226,7 @@ void Input::event(const SDL_Event& e) {
             Act a = e.key.scancode == chat_key ? Act::Chat : copies && e.key.scancode == SDL_SCANCODE_C ? Act::Copy : copies && e.key.scancode == SDL_SCANCODE_V ? Act::Paste : key_act(e.key.scancode);
             if (a == Act::None) break;
             gamepad_last_ = false, keyboard_used_ = true;
+            if (e.key.scancode != SDL_SCANCODE_AC_BACK) finger = false;  // phones have that one without a keyboard
             if (is_direction(a)) direction(a, e.key.down);
             else if (e.key.down) push(a);
             break;

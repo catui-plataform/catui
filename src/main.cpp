@@ -38,6 +38,10 @@ static int run(First first, std::vector<std::string> script = {}, const std::str
     // PC games have focus while CATui shows them, even in fullscreen.
     SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
 #endif
+    // SDL overrides the manifest and allows portrait without this
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+    // Input handles the fingers, since SDL ignores all but the first one.
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
     // Treat TV remotes as keyboards, handle the back button ourselves, and don't show the system's
     // on-screen keyboard.
     SDL_SetHint(SDL_HINT_TV_REMOTE_AS_JOYSTICK, "0"), SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1"), SDL_SetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD, "0");
@@ -50,6 +54,9 @@ static int run(First first, std::vector<std::string> script = {}, const std::str
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
         app.settings.fullscreen = true;
+        int screens = 0;
+        SDL_free(SDL_GetTouchDevices(&screens));
+        app.input.finger = screens > 0;  // until something else is used
 #else
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
@@ -142,7 +149,7 @@ static int run(First first, std::vector<std::string> script = {}, const std::str
                         continue;
                     }
                     const uint64_t t2 = SDL_GetTicksNS();
-                    const Layout layout = canvas_layout(w, h, app.screen().lines());
+                    const Layout layout = canvas_layout(w, h, app.lines());
                     cursor.set(window, app.screen().pointer() && app.input.pointer, app.pointer(), layout.whole(), app.theme().text, app.theme().back, app.time);
                     presenter.draw(app.canvas, layout, app.screen().game(), app.screen().game_place(), w, h, app.screen().game_filter(app), app.screen().frame_gen(app), app.refresh);
                     app.frame_gen = presenter.frame_gen();

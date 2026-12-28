@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "audio/mixer.hpp"
+#include "core/launcher.hpp"
 #include "core/discord.hpp"
 #include "core/party.hpp"
 #include "core/account.hpp"
@@ -99,7 +100,7 @@ struct Look {
     float bubble_time = 1.6f;
     float alert_time = 2.5f;
     float notice_time = 4;
-    float dock_size = 30, dock_zoom = 1.3f, dock_lift = 12;
+    float dock_size = 30, dock_zoom = 1.3f, dock_lift = 12, dock_gap = 6;
     float dock_radius = 22;
     float game_radius = 12;
     int version = 0;  // Incremented on every change, so cached drawings are updated.
@@ -125,6 +126,12 @@ struct LookSetting {
     float least, most;
 };
 const std::vector<LookSetting>& look_settings();
+struct DockSize {
+    const char *pt, *en;
+    float scale;
+};
+const std::vector<DockSize>& dock_sizes();
+const std::vector<int>& interface_scales();  // In percent.
 // Regular games use the first two modes, external programs the last two (`ways_of`).
 struct FitName {
     Fit fit;
@@ -158,6 +165,10 @@ struct Settings {
     bool screen_keyboard = true;
     bool adaptive_text = false;
     bool low_end = false;
+    int scale = 100;  // Size of the whole interface, one of interface_scales(). Kept per device.
+    // Index of dock_sizes(). Kept per device, since it depends on the size of the screen.
+    int dock = kDockSize;
+    static constexpr int kDockSize = launcher::kBuilt ? 2 : 1;  // Large enough for a finger on Android.
     // text_color: 0 theme, 1 white, 2 black.
     int text_color = 0, colorblind = 0;  // 0 off, 1 protanopia, 2 deuteranopia, 3 tritanopia
     bool reduce_motion = false, strong_focus = false;
@@ -169,6 +180,7 @@ struct Settings {
     Wallpaper wallpaper;
     float volume = 0.8f;
     float music_volume = 1, interface_volume = 1, games_volume = 1;
+    int vibration = 2;  // When touching the screen (core/haptics). 0 off, 1 light, 2 medium, 3 strong.
     Look look;
     // Look in the code plus assets/look.json, which is edited with the debug panel (F8).
     Look defaults;
@@ -266,7 +278,8 @@ public:
     virtual bool backdrop() const { return false; }
     // Called before the backdrop is made, to set App::wave_light.
     virtual void light_backdrop(App&, const Canvas&) {}
-    virtual int lines() const { return 360; }  // Approximate canvas height.
+    static constexpr int kLines = 360;
+    virtual int lines() const { return kLines; }  // Approximate canvas height, before the interface scale (App::lines).
     virtual bool player() const { return false; }
     virtual bool views() const { return false; }
     // Uses Act::PrevArea and Act::NextArea itself, instead of changing the screen, and Act::Copy and
@@ -347,6 +360,7 @@ public:
     Look look;
     void wear_look();
     Mouse mouse() const;
+    int lines() const;  // Canvas height for the current screen.
     bool leads_mouse() const { return !on("play") || dock.is_open() || player_page.is_open(); }
     Pointer pointer() const { return leads_mouse() && spots.hand() ? Pointer::Hand : Pointer::Arrow; }
     Spots spots;

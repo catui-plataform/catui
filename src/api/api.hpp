@@ -43,7 +43,7 @@ public:
     Image look();  // Screenshot of the window, including the cursor.
 
     void play(double seconds);
-    void put_mouse(int x, int y, bool down, int clicked = 0, int wheel = 0);
+    void put_mouse(int x, int y, bool down, int clicked = 0, int wheel = 0, bool touch = false);
     App app{false};
     int w = 1920, h = 1080;
     int mouse_x = -1, mouse_y = -1;

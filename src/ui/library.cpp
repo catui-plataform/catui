@@ -146,7 +146,9 @@ public:
             pulse_ = std::sin(v * std::numbers::pi_v<float>) * kPulse;
             if (v >= 1) morph_ = -1, pulse_ = 0, camera_ = target();
         }
-        if (morph_ >= 0 || still()) camera_ = target(), speed_ = impulse_ = {};
+        panned_ += step;
+        if (panned_ < 0.05f) speed_ = impulse_ = {};
+        else if (morph_ >= 0 || still()) camera_ = target(), speed_ = impulse_ = {};
         else {
             const Vec force = (target() + impulse_ - camera_) * kSpring - speed_ * kDamping;
             speed_ = speed_ + force * step;
@@ -191,7 +193,7 @@ public:
 
         Still::Key key;
         if (open_ >= 0.45f && art_t_ >= kArtFade && title_t_ >= 0.22f && !game_edit_.is_seen())
-            key = {c.w(), c.h(), app.settings.dark, app.look.version, art_of_, int(app.library.games().size()), system_, app.input.using_gamepad(), portuguese(),
+            key = {c.w(), c.h(), app.settings.dark, app.look.version, art_of_, int(app.library.games().size()), system_, app.input.using_gamepad(), app.input.touching(), portuguese(),
                    // The title moves when the player bubble is shown.
                    list_view_, search_.focused, app.player_bubble.above()};
         std::vector<Hint> hints{{Act::Ok, tr("jogar", "play")}, {Act::Edit, tr("editar", "edit")}, {Act::View, tr("mudar visão", "change view")}, {Act::Menu, "menu"}};
@@ -228,6 +230,7 @@ public:
         const int under = int(std::lround(smooth(0.35f, 1, mix_) * float(search_row(app).bottom() + 5 - games.y)));
         games.y += under, games.h -= under;
         c.set_clip(games);
+        if (morph_ < 0 && !launching_.running() && !search_.on_screen(app)) app.spots.pan(c, games, [this](App& app, float dx, float dy) { pan(app, {dx, dy}); });
         for (int i : order_) draw_game(app, c, i, shell_alpha, int(std::lround(shell_rise)));
         c.reset_clip();
         draw_search(app, c);
@@ -368,6 +371,19 @@ private:
             o.scale = lerp(o.scale, scale, response);
             o.alpha = lerp(o.alpha, lerp(edge_alpha, row_alpha, mix_), response);
         }
+    }
+
+    // Moves the games with the finger and focuses the one in the middle.
+    void pan(App& app, Vec by) {
+        if (list_.empty()) return;
+        panned_ = 0, camera_ = camera_ + Vec{mix_ < 0.5f ? by.x : 0, by.y};
+        auto from_middle = [&](int i) { return camera_ + model(i); };
+        int best = at_;
+        for (int i = 0; i < int(list_.size()); ++i)
+            if (from_middle(i).length() < from_middle(best).length()) best = i;
+        const Vec off = from_middle(best);
+        if (const float most = mix_ < 0.5f ? kOrb * 0.7f : kCardH; off.length() > most) camera_ = camera_ - off * (1 - most / off.length());
+        if (best != at_) app.mixer.sfx("nav"), focus(best);
     }
 
     // Closest game in a direction. In the grid it only considers its neighbors.
@@ -790,6 +806,7 @@ private:
     std::vector<std::string> keys_;
     Rect shell_;
     Vec camera_, speed_, impulse_;
+    float panned_ = 1;  // Seconds since it was moved with a finger.
     float list_w_ = kListMax, mix_ = 0, mix_from_ = 0, morph_ = -1, pulse_ = 0, idle_ = 0;
     static constexpr float kHear = 0.45f;  // Delay before playing the sound of a game.
     fs::path heard_;

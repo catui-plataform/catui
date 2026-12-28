@@ -597,7 +597,37 @@ void draw_row_button(App& app, Canvas& c, const Rect& r, const char* const* icon
     c.text(x + 13, r.y + 6 + pressed, text, ink);
 }
 
-int draw_key(App& app, Canvas& c, Act act, int x, int y) {
+constexpr int kTouchMark = 13;
+static void draw_touch_mark(App& app, Canvas& c, Act act, int x, int y) {
+    const Theme& t = app.theme();
+    const bool down = app.input.since(act) < 0.14f;
+    const Rect r{x, y, kTouchMark, kTouchMark};
+    c.fill_round(r, down ? app.look.accent : t.dim, 6);
+    c.fill_round(r.grown(-2), t.panel, 4);
+    c.fill_round(r.grown(-4), down ? app.look.accent : t.text, 2);
+}
+
+// 1 forward, -1 back, 0 for the rest.
+static int turns(Act act) {
+    if (act == Act::PrevPage || act == Act::PrevArea || act == Act::Left || act == Act::Up) return -1;
+    return act == Act::NextPage || act == Act::NextArea || act == Act::Right || act == Act::Down ? 1 : 0;
+}
+static void draw_touch_arrow(App& app, Canvas& c, Act act, int x, int y, bool upright) {
+    const Color ink = app.input.since(act) < 0.14f ? app.look.accent : app.theme().dim;
+    for (int i = -5; i <= 5; ++i) {
+        const int out = 2 + (turns(act) < 0 ? std::abs(i) : 5 - std::abs(i));
+        c.fill(upright ? Rect{x + 6 + i, y + out, 1, 3} : Rect{x + out, y + 6 + i, 3, 1}, ink);
+    }
+}
+
+int draw_key(App& app, Canvas& c, Act act, int x, int y, bool upright) {
+    if (app.input.touching()) {
+        const Rect r{x, y, kTouchMark, kTouchMark};
+        app.spots.button(c, turns(act) ? r.grown(5) : r.grown(1), act);
+        if (turns(act)) draw_touch_arrow(app, c, act, x, y, upright);
+        else draw_touch_mark(app, c, act, x, y);
+        return kTouchMark;
+    }
     const bool under = app.spots.button(c, {x, y - 1, key_width(app, act), 15}, act);
     return draw_prompt(app, c, app.input.prompt(act), x, y - under, app.input.since(act) < 0.14f);
 }
@@ -625,7 +655,7 @@ static Canvas& nowhere() {  // Dummy canvas used to measure.
     return none;
 }
 
-int key_width(App& app, Act act) { return draw_prompt(app, nowhere(), app.input.prompt(act), 0, 0, app.input.since(act) < 0.14f); }
+int key_width(App& app, Act act) { return app.input.touching() ? kTouchMark : draw_prompt(app, nowhere(), app.input.prompt(act), 0, 0, app.input.since(act) < 0.14f); }
 
 void draw_page_tabs(App& app, Canvas& c, const Rect& r, const std::vector<PageTab>& tabs, int chosen, float lit, bool keys) {
     const Theme& t = app.theme();
@@ -672,9 +702,11 @@ Color player_color(int seat) {
 }
 
 static int hint_key_width(App& app, const Hint& h) {
+    if (app.input.touching()) return kTouchMark;
     return h.key && !app.input.using_gamepad() ? draw_prompt(app, nowhere(), h.key, 0, 0) : key_width(app, h.act);
 }
 static int draw_hint_key(App& app, Canvas& c, const Hint& h, int x, int y) {
+    if (app.input.touching()) return draw_touch_mark(app, c, h.act, x, y), kTouchMark;
     return h.key && !app.input.using_gamepad() ? draw_prompt(app, c, h.key, x, y, app.input.since(h.act) < 0.14f) : draw_key(app, c, h.act, x, y);
 }
 
@@ -947,8 +979,8 @@ void draw_sides(App& app, Canvas& c, int x, int cy, bool upright) {
         app.spots.button(c, half, upright ? Act::Up : Act::Left), app.spots.button(c, upright ? half.moved(0, half.h) : half.moved(half.w, 0), upright ? Act::Down : Act::Right);
         return draw_glyph(c, *cross, x, cy - cross->h() / 2);
     }
-    x += draw_key(app, c, upright ? Act::Up : Act::Left, x, cy - 6) + 2;
-    draw_key(app, c, upright ? Act::Down : Act::Right, x, cy - 6);
+    x += draw_key(app, c, upright ? Act::Up : Act::Left, x, cy - 6, upright) + 2;
+    draw_key(app, c, upright ? Act::Down : Act::Right, x, cy - 6, upright);
 }
 
 }  // namespace catui
@@ -1116,7 +1148,7 @@ static std::string capital(std::string letter) {
     return letter;
 }
 
-bool TextEntry::on_screen(const App& app) const { return app.settings.screen_keyboard && (!quick_ || app.input.using_gamepad()); }
+bool TextEntry::on_screen(const App& app) const { return app.settings.screen_keyboard && (!quick_ || app.input.without_keys()); }
 
 void TextEntry::start(std::string now, int longest, bool spaces, bool quick) {
     text = std::move(now), longest_ = longest, spaces_ = spaces, quick_ = quick, capital_ = spaces && !quick, secret = seen = handle_ = touched_ = false, erases_ = Act::None;

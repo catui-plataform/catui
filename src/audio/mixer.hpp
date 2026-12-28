@@ -33,6 +33,7 @@ public:
     void stop_sfx();
     // Last requested sound, even if it wasn't audible. Used by the API.
     const std::string& last_sfx() const { return last_; }
+    unsigned sfx_count() const { return sfx_count_; }  // Increases with every sfx().
     // Loops assets/music/<name>.ogg, fading from the previous one. Pass an empty string to stop.
     // Does nothing if it's already playing, so it can be called every frame.
     void music(const std::string& name);
@@ -62,6 +63,7 @@ private:
     std::vector<SDL_AudioStream*> voices_;
     size_t next_voice_ = 0;
     std::string last_;
+    unsigned sfx_count_ = 0;
     SDL_AudioStream* game_ = nullptr;
     double game_rate_ = 48000;
 

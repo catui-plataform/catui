@@ -9,6 +9,7 @@
 #include <ctime>
 #include <utility>
 
+#include "core/haptics.hpp"
 #include "core/kept.hpp"
 #include "core/launcher.hpp"
 #include "core/profiles.hpp"
@@ -129,6 +130,7 @@ Look Look::lighter() const {
 
 void App::wear_look() {
     look = settings.low_end ? settings.look.lighter() : settings.reduce_motion ? settings.look.calmer() : settings.look;
+    for (float Look::*size : {&Look::dock_size, &Look::dock_lift, &Look::dock_radius, &Look::dock_gap}) look.*size *= dock_sizes()[size_t(settings.dock)].scale;
     set_still(look.still);
 }
 
@@ -158,6 +160,7 @@ const std::vector<LookSetting>& look_settings() {
         {LookTab::Dock, "dock_zoom", "zoom", "zoom", &Look::dock_zoom, 1, 1.8f},
         {LookTab::Dock, "dock_lift", "salto", "lift", &Look::dock_lift, 0, 30},
         {LookTab::Dock, "dock_radius", "raio", "radius", &Look::dock_radius, 0, 40},
+        {LookTab::Dock, "dock_gap", "espaço", "gap", &Look::dock_gap, 0, 16},
         {LookTab::Alert, "alert_time", "tempo", "time", &Look::alert_time, 1, 8},
         {LookTab::Notice, "notice_time", "tempo", "time", &Look::notice_time, 1, 10},
         {LookTab::General, "roundness", "arredondado", "roundness", &Look::roundness, 0, 2},
@@ -186,6 +189,16 @@ static Json look_json(const Look& look, const Look& base) {
         if (look.*s.value != base.*s.value) j[s.id] = std::round(double(look.*s.value) * 1000) / 1000;
     return j;
 }
+const std::vector<DockSize>& dock_sizes() {
+    static const std::vector<DockSize> all = {{"pequena", "small", 0.85f}, {"média", "medium", 1}, {"grande", "large", 1.35f}, {"enorme", "huge", 1.7f}};
+    return all;
+}
+
+const std::vector<int>& interface_scales() {
+    static const std::vector<int> all = {90, 100, 115, 133};
+    return all;
+}
+
 static void read_look(const Json& saved, Look& look) {
     look.accent = from_hex(saved["accent"].str_or(""), look.accent);
     look.accent_to = from_hex(saved["accent_to"].str_or(""), look.accent_to);
@@ -253,6 +266,10 @@ void Settings::load() {
     volume = float(j["volume"].as_number(0.8));
     music_volume = float(j["music_volume"].as_number(1)), interface_volume = float(j["interface_volume"].as_number(1));
     games_volume = float(j["games_volume"].as_number(1));
+    scale = int(j["scale"].as_number(100));
+    if (std::find(interface_scales().begin(), interface_scales().end(), scale) == interface_scales().end()) scale = 100;
+    dock = std::clamp(int(j["dock"].as_number(kDockSize)), 0, int(dock_sizes().size()) - 1);
+    vibration = std::clamp(int(j["vibration"].as_number(2)), 0, 3);
     const std::string user = user_name();
     player = me["player"].str_or(user.empty() ? tr("jogador", "player") : user);
     prompts = me["inputs"].str_or(kDefaultPrompts), sounds = me["sounds"].str_or("");
@@ -625,7 +642,7 @@ void Settings::save() const {
     Json j = apart || !inside ? read_kept(config_dir() / "config.json") : me;
     j["fullscreen"] = fullscreen;
     j["volume"] = volume;
-    j["music_volume"] = music_volume, j["interface_volume"] = interface_volume, j["games_volume"] = games_volume;
+    j["music_volume"] = music_volume, j["interface_volume"] = interface_volume, j["games_volume"] = games_volume, j["vibration"] = vibration, j["dock"] = dock, j["scale"] = scale;
     j["pad_order"] = Json::array();
     for (const std::string& id : pad_order) j["pad_order"].push(id);
     j["games"] = Json::array();
@@ -1224,7 +1241,9 @@ void App::tick(double dt) {
     input.update(dt);
     // Process the mouse first, since it can trigger actions. During a game the mouse belongs to it,
     // but the right button opens the dock if the game doesn't use it.
-    if (leads_mouse()) spots.tick(*this);
+    const unsigned sounds = mixer.sfx_count();
+    const bool leads = leads_mouse();
+    if (leads) spots.tick(*this);
     else if (input.clicked & 4 && !screen_->own_program()) Spots::press(*this, Act::Menu);
     for (Act a; !next_ && (a = input.next()) != Act::None;) {
         if (a >= Act::Up && a <= Act::Right && !input.from_mouse()) spots.follow_buttons();
@@ -1242,6 +1261,9 @@ void App::tick(double dt) {
             else if (!on("play") && !screen_->busy()) dock.step(*this, a == Act::NextArea ? 1 : -1);
         } else screen_->act(*this, a);
     }
+    // Every press has a sound, so whatever a finger did that has one is also felt.
+    if (leads && spots.touched() && mixer.sfx_count() != sounds)
+        haptics::play(mixer.last_sfx() == "nav" ? haptics::Feel::Step : haptics::Feel::Press, settings.vibration);
     // Netplay games keep running while another screen is open.
     if (net && kept_ && !next_) kept_->update(*this, dt);
     if (net && !next_ && !open_game() && !on("loading")) end_net();
@@ -1450,12 +1472,18 @@ void App::draw_closing() {
     canvas.picture(closing_.game, r, mix(closing_.radius, corners), 1, 0, 0, alpha);
 }
 
-Mouse App::mouse() const { return {input.mouse.x / scale_, input.mouse.y / scale_, input.mouse.wheel, input.mouse.down}; }
+// The boot is drawn at the size of its sprites, so it's not scaled.
+int App::lines() const { return screen_->lines() == Screen::kLines ? Screen::kLines * 100 / settings.scale : screen_->lines(); }
+
+Mouse App::mouse() const {
+    const Mouse& m = input.mouse;
+    return {m.x / scale_, m.y / scale_, m.wheel, m.down, m.touch, m.from_x / scale_, m.from_y / scale_};
+}
 
 void App::draw(int window_w, int window_h) {
     wear_look();
     this->window_w = window_w, this->window_h = window_h;
-    Layout l = canvas_layout(window_w, window_h, screen_->lines());
+    Layout l = canvas_layout(window_w, window_h, lines());
     canvas.resize(l.w, l.h), canvas.forget_fines();
     scale_ = l.scale;
     screen_->light_backdrop(*this, canvas);

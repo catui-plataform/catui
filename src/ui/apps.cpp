@@ -66,7 +66,7 @@ public:
         const bool rests = entrance_.done() && !search_.focused && !apps_.empty() && grid_.rests();
         Still::Key key;
         if (rests)
-            key = {c.w(), c.h(), app.settings.dark, app.look.version, int(std::hash<std::string>{}(app.settings.tint)), portuguese(), app.input.using_gamepad(),
+            key = {c.w(), c.h(), app.settings.dark, app.look.version, int(std::hash<std::string>{}(app.settings.tint)), portuguese(), app.input.using_gamepad(), app.input.touching(),
                    int(std::hash<std::string>{}(app.input.prompt(Act::Ok))), app.player_bubble.above(), at_, on_field_, int(shown_.size()),
                    int(std::hash<std::string>{}(search_.query)), int(changes_), int(app.art.arrived()), forgotten_};
         app.spots.still(back_, back_spots_, c, key, [&] {
@@ -158,7 +158,7 @@ private:
         if (shown_.empty()) return c.text_center(grid.cx(), grid.y + 24, tr("nenhum app com esse nome", "no app by that name"), app.theme().dim);
         grid_.draw(app, c, grid, int(shown_.size()), on_field_ ? -1 : at_, MediaGrid::Wide, kMargin,
                    [this](App&, int i) { at_ = i, on_field_ = search_.focused = false; },
-                   [&](int i, const Rect& at, float near) { tiles_[size_t(shown_[size_t(i)])].draw(app, c, apps_[size_t(shown_[size_t(i)])], at, 4, near); }, {}, lit);
+                   [&](int i, const Rect& at, float near) { tiles_[size_t(shown_[size_t(i)])].draw(app, c, apps_[size_t(shown_[size_t(i)])], at, 4, near); }, {}, lit, Act::Edit);
     }
 
     Entrance entrance_;

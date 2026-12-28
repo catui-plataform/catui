@@ -6,8 +6,11 @@ import android.Manifest;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.util.Log;
@@ -81,6 +84,19 @@ public class CATui extends SDLActivity {
 
     // Called from platforms/android/launcher.cpp.
     Launcher launcher() { return launcher; }
+
+    // Called from platforms/android/haptics.cpp. level: 0 to 2.
+    boolean vibrates() {
+        final Vibrator vibrator = getSystemService(Vibrator.class);
+        return vibrator != null && vibrator.hasVibrator();
+    }
+
+    void vibrate(int level) {
+        final int[] effects = {VibrationEffect.EFFECT_TICK, VibrationEffect.EFFECT_CLICK, VibrationEffect.EFFECT_HEAVY_CLICK};
+        final VibrationEffect effect = Build.VERSION.SDK_INT >= 29 ? VibrationEffect.createPredefined(effects[level])
+                : VibrationEffect.createOneShot(10 + 8 * level, VibrationEffect.DEFAULT_AMPLITUDE);
+        getSystemService(Vibrator.class).vibrate(effect);
+    }
 
     @Override
     protected String[] getLibraries() { return new String[] {"SDL3", "main"}; }
