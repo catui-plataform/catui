@@ -213,8 +213,8 @@ void GameSettings::lossless_rows(App& app, const Game& g, std::vector<Row>& out)
         return out.push_back({Row::Note, tr("precisa do lossless scaling da steam. se já tem, escolha a dll em ajustes, sistema, integrações",
                                             "needs lossless scaling of steam. if you have it, choose its dll in settings, system, integrations")});
     if (!lossless_has_shaders(app.lossless_dll))
-        return out.push_back({Row::Note, tr("esta versão não tem os shaders do linux. na steam: lossless scaling, propriedades, betas, lsfg-vk",
-                                            "this version has no shaders for linux. on steam: lossless scaling, properties, betas, lsfg-vk")});
+        return out.push_back({Row::Note, tr("esta versão não tem os shaders do vulkan. na steam: lossless scaling, propriedades, betas, lsfg-vk",
+                                            "this version has no shaders for vulkan. on steam: lossless scaling, properties, betas, lsfg-vk")});
     const FrameGenLook now = app.settings.lossless(g);
     const Game* game = &g;
     auto change = [game](auto set) {
@@ -270,8 +270,8 @@ void GameSettings::lossless_rows(App& app, const Game& g, std::vector<Row>& out)
     light.on = now.performance, light.change = change([](FrameGenLook& l, int) { l.performance = !l.performance; });
     light.info = model == 4 ? tr("mais leve: usa metade da escala do fluxo", "lighter: it uses half the flow scale") : tr("mais leve, com um pouco menos de qualidade", "lighter, with a little less quality");
     out.push_back(std::move(light));
-    const bool windows = g.system && std::string_view(g.system->id) == "windows";
-    if (windows) {
+#ifndef _WIN32  // Held by DXVK and VKD3D (seamless_linux.cpp), which only Proton has.
+    if (g.system && std::string_view(g.system->id) == "windows") {
         static const std::vector<int> limits{0, 24, 30, 36, 40, 45, 48, 60, 72, 80};
         Row limit{Row::Choice, tr("limite do jogo", "limit of the game"), now.limit ? std::to_string(now.limit) + " fps" : std::string(tr("nenhum", "none"))};
         limit.change = change([](FrameGenLook& l, int way) {
@@ -282,6 +282,7 @@ void GameSettings::lossless_rows(App& app, const Game& g, std::vector<Row>& out)
         limit.info = tr("segura o fps do próprio jogo. vale ao reabrir", "holds the fps of the game itself. applies when it opens again");
         out.push_back(std::move(limit));
     }
+#endif
     if (app.frame_gen.kind == FrameGenState::Failed) out.push_back({Row::Note, app.frame_gen.error});
 }
 

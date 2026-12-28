@@ -1,5 +1,7 @@
 #include "core/sensors.hpp"
 
+#include <SDL3/SDL_loadso.h>
+
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
@@ -11,12 +13,17 @@
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <dxgi.h>
+#include <pdh.h>
+#include <pdhmsg.h>
 #include <psapi.h>
+#include <wrl/client.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <map>
+#include <string>
 #elif defined(__linux__)
-#include <dlfcn.h>
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -41,6 +48,56 @@ const Reading& Reading::made_up() {
 }
 
 namespace {
+
+#if defined(_WIN32) || defined(__linux__)
+// NVIDIA's own library (NVML), if the driver is installed. On Linux it has nothing in /sys.
+class Nvidia {
+public:
+    ~Nvidia() {
+        if (device_) call<int (*)()>("nvmlShutdown")();
+        if (library_) SDL_UnloadObject(library_);
+    }
+    bool open() {
+#ifdef _WIN32
+        library_ = SDL_LoadObject("nvml.dll");
+#else
+        library_ = SDL_LoadObject("libnvidia-ml.so.1");
+#endif
+        if (!library_) return false;
+        const auto init = call<int (*)()>("nvmlInit_v2"), stop = call<int (*)()>("nvmlShutdown");
+        const auto get = call<int (*)(unsigned, void**)>("nvmlDeviceGetHandleByIndex_v2");
+        if (!init || !stop || !get || init() != 0) return false;
+        if (get(0, &device_) != 0) return device_ = nullptr, stop(), false;
+        return true;
+    }
+    void read(Reading& r) const {
+        struct { unsigned gpu, memory; } use{};
+        struct { unsigned long long total, free, used; } memory{};
+        unsigned v = 0;
+        if (ask("nvmlDeviceGetUtilizationRates", &use)) r.gpu = float(use.gpu);
+        if (ask("nvmlDeviceGetMemoryInfo", &memory)) r.vram = float(double(memory.used) / kGiB), r.vram_total = float(double(memory.total) / kGiB);
+        if (ask("nvmlDeviceGetPowerUsage", &v)) r.gpu_watts = float(v) / 1000;
+        if (ask("nvmlDeviceGetFanSpeed", &v)) r.fan = float(v), r.fan_percent = true;
+        if (ask("nvmlDeviceGetTemperature", 0, &v)) r.gpu_temp = float(v);
+        if (ask("nvmlDeviceGetClockInfo", 0, &v)) r.gpu_mhz = float(v);
+    }
+    static constexpr double kGiB = 1024.0 * 1024 * 1024;
+
+private:
+    template <class F>
+    F call(const char* name) const { return reinterpret_cast<F>(SDL_LoadFunction(library_, name)); }
+    bool ask(const char* name, void* out) const {
+        const auto f = call<int (*)(void*, void*)>(name);
+        return f && f(device_, out) == 0;
+    }
+    bool ask(const char* name, int which, unsigned* out) const {
+        const auto f = call<int (*)(void*, int, unsigned*)>(name);
+        return f && f(device_, which, out) == 0;
+    }
+    SDL_SharedObject* library_ = nullptr;
+    void* device_ = nullptr;
+};
+#endif
 
 #ifdef __linux__
 // Files in /proc and /sys don't report their real size, so read until EOF.
@@ -71,50 +128,6 @@ std::vector<fs::path> inside(const fs::path& folder) {
     std::sort(out.begin(), out.end());
     return out;
 }
-
-// NVIDIA doesn't expose anything in /sys, so load its library (NVML) if the driver is installed.
-class Nvidia {
-public:
-    ~Nvidia() {
-        if (device_) call<int (*)()>("nvmlShutdown")();
-        if (library_) dlclose(library_);
-    }
-    bool open() {
-        library_ = dlopen("libnvidia-ml.so.1", RTLD_NOW | RTLD_LOCAL);
-        if (!library_) return false;
-        const auto init = call<int (*)()>("nvmlInit_v2"), stop = call<int (*)()>("nvmlShutdown");
-        const auto get = call<int (*)(unsigned, void**)>("nvmlDeviceGetHandleByIndex_v2");
-        if (!init || !stop || !get || init() != 0) return false;
-        if (get(0, &device_) != 0) return device_ = nullptr, stop(), false;
-        return true;
-    }
-    void read(Reading& r) const {
-        struct { unsigned gpu, memory; } use{};
-        struct { unsigned long long total, free, used; } memory{};
-        unsigned v = 0;
-        if (ask("nvmlDeviceGetUtilizationRates", &use)) r.gpu = float(use.gpu);
-        if (ask("nvmlDeviceGetMemoryInfo", &memory)) r.vram = float(double(memory.used) / kGiB), r.vram_total = float(double(memory.total) / kGiB);
-        if (ask("nvmlDeviceGetPowerUsage", &v)) r.gpu_watts = float(v) / 1000;
-        if (ask("nvmlDeviceGetFanSpeed", &v)) r.fan = float(v), r.fan_percent = true;
-        if (ask("nvmlDeviceGetTemperature", 0, &v)) r.gpu_temp = float(v);
-        if (ask("nvmlDeviceGetClockInfo", 0, &v)) r.gpu_mhz = float(v);
-    }
-    static constexpr double kGiB = 1024.0 * 1024 * 1024;
-
-private:
-    template <class F>
-    F call(const char* name) const { return reinterpret_cast<F>(dlsym(library_, name)); }
-    bool ask(const char* name, void* out) const {
-        const auto f = call<int (*)(void*, void*)>(name);
-        return f && f(device_, out) == 0;
-    }
-    bool ask(const char* name, int which, unsigned* out) const {
-        const auto f = call<int (*)(void*, int, unsigned*)>(name);
-        return f && f(device_, which, out) == 0;
-    }
-    void* library_ = nullptr;
-    void* device_ = nullptr;
-};
 
 class Computer {
 public:
@@ -264,7 +277,145 @@ private:
     std::vector<fs::path> clocks_;
 };
 #elif defined(_WIN32)
-class Computer {  // CPU and memory only. Windows has no common API for GPU sensors and temperatures.
+// Counters of Windows, as in the Task Manager. A path has a * where there are several of a thing.
+class Counters {
+public:
+    Counters() { if (PdhOpenQueryW(nullptr, 0, &query_) != ERROR_SUCCESS) query_ = nullptr; }
+    ~Counters() { if (query_) PdhCloseQuery(query_); }
+    Counters(const Counters&) = delete;
+    PDH_HCOUNTER add(const std::wstring& path) {
+        PDH_HCOUNTER out = nullptr;
+        return query_ && PdhAddEnglishCounterW(query_, path.c_str(), 0, &out) == ERROR_SUCCESS ? out : nullptr;
+    }
+    void collect() { if (query_) PdhCollectQueryData(query_); }
+    // Calls use(name, value) for each one. Returns false if there is none.
+    template <class F> bool each(PDH_HCOUNTER counter, F use) {
+        constexpr DWORD kind = PDH_FMT_DOUBLE | PDH_FMT_NOCAP100;
+        DWORD size = 0, n = 0;
+        if (!counter || PdhGetFormattedCounterArrayW(counter, kind, &size, &n, nullptr) != PDH_STATUS(PDH_MORE_DATA)) return false;
+        room_.resize(size / sizeof(PDH_FMT_COUNTERVALUE_ITEM_W) + 1);
+        if (PdhGetFormattedCounterArrayW(counter, kind, &size, &n, room_.data()) != ERROR_SUCCESS) return false;
+        for (DWORD i = 0; i < n; ++i) use(room_[i].szName, room_[i].FmtValue.doubleValue);
+        return n > 0;
+    }
+
+private:
+    PDH_HQUERY query_ = nullptr;
+    std::vector<PDH_FMT_COUNTERVALUE_ITEM_W> room_;
+};
+
+// AMD's own library (ADL), part of the driver: the clock and the power, which Windows doesn't tell.
+// Its use of the card is that of an instant, so the average of Windows is better.
+class Amd {
+public:
+    ~Amd() {
+        if (context_) call<int (*)(void*)>("ADL2_Main_Control_Destroy")(context_);
+        if (library_) SDL_UnloadObject(library_);
+    }
+    bool open() {
+        library_ = SDL_LoadObject("atiadlxx.dll");
+        if (!library_) return false;
+        const auto start = call<int (*)(void*(__stdcall*)(int), int, void**)>("ADL2_Main_Control_Create");
+        const auto count = call<int (*)(void*, int*)>("ADL2_Adapter_NumberOfAdapters_Get");
+        const auto active = call<int (*)(void*, int, int*)>("ADL2_Adapter_Active_Get");
+        if (!start || !count || !active || !call<int (*)(void*)>("ADL2_Main_Control_Destroy")) return false;
+        if (start([](int size) { return std::malloc(size_t(size)); }, 1, &context_) != 0) return context_ = nullptr, false;
+        int n = 0;
+        if (count(context_, &n) != 0) return false;
+        for (int i = 0; i < n && card_ < 0; ++i)
+            if (int on = 0; active(context_, i, &on) == 0 && on) card_ = i;
+        return card_ >= 0;
+    }
+    void read(Reading& r) const {
+        // Cards since Vega. The numbers are those of ADL_PMLOG_SENSORS.
+        struct { int size = 0; struct { int known, value; } all[256] = {}; int more[64] = {}; } log;
+        const auto recent = call<int (*)(void*, int, void*)>("ADL2_New_QueryPMLogData_Get");
+        if (recent && recent(context_, card_, &log) == 0) {
+            const auto take = [&](int which, float& into) { if (log.all[which].known) into = float(log.all[which].value); };
+            return take(1, r.gpu_mhz), take(8, r.gpu_temp), take(14, r.fan), take(23, r.gpu_watts);
+        }
+        // Polaris. Clocks in 10 kHz, power in 1/256 W.
+        int state[64] = {}, watts = 0;
+        const auto now = call<int (*)(void*, int, void*)>("ADL2_OverdriveN_PerformanceStatus_Get");
+        if (now && now(context_, card_, state) == 0) r.gpu_mhz = float(state[0]) / 100;
+        const auto power = call<int (*)(void*, int, int, int*)>("ADL2_Overdrive6_CurrentPower_Get");
+        if (power && power(context_, card_, 0, &watts) == 0) r.gpu_watts = float(watts) / 256;
+    }
+
+private:
+    template <class F>
+    F call(const char* name) const { return reinterpret_cast<F>(SDL_LoadFunction(library_, name)); }
+    SDL_SharedObject* library_ = nullptr;
+    void* context_ = nullptr;
+    int card_ = -1;
+};
+
+// The graphics card with the most memory of its own. What Windows knows of any of them, then what
+// its driver adds.
+class Card {
+public:
+    explicit Card(Counters& counters) : counters_(counters) {
+        Microsoft::WRL::ComPtr<IDXGIFactory1> all;
+        if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), &all))) return;
+        DXGI_ADAPTER_DESC1 best{};
+        Microsoft::WRL::ComPtr<IDXGIAdapter1> one;
+        for (UINT i = 0; all->EnumAdapters1(i, one.ReleaseAndGetAddressOf()) == S_OK; ++i)
+            if (DXGI_ADAPTER_DESC1 d{}; SUCCEEDED(one->GetDesc1(&d)) && !(d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) && (!best.VendorId || d.DedicatedVideoMemory > best.DedicatedVideoMemory)) best = d;
+        if (!best.VendorId) return;
+        total_ = double(best.DedicatedVideoMemory);
+        wchar_t name[64];
+        swprintf(name, 64, L"luid_0x%08lX_0x%08lX", (unsigned long)best.AdapterLuid.HighPart, (unsigned long)best.AdapterLuid.LowPart);
+        use_ = counters.add(L"\\GPU Engine(*" + std::wstring(name) + L"*engtype_3D)\\Utilization Percentage");
+        memory_ = counters.add(L"\\GPU Adapter Memory(" + std::wstring(name) + L"*)\\Dedicated Usage");
+        const HMODULE gdi = GetModuleHandleW(L"gdi32.dll");
+        struct { LUID id; UINT handle; } open{best.AdapterLuid, 0};
+        const auto take = reinterpret_cast<LONG(WINAPI*)(void*)>(reinterpret_cast<void*>(GetProcAddress(gdi, "D3DKMTOpenAdapterFromLuid")));
+        query_ = reinterpret_cast<Query>(reinterpret_cast<void*>(GetProcAddress(gdi, "D3DKMTQueryAdapterInfo")));
+        if (take && query_ && take(&open) == 0) handle_ = open.handle;
+        nvidia_ = best.VendorId == 0x10de && of_nvidia_.open();
+        amd_ = best.VendorId == 0x1002 && of_amd_.open();
+    }
+    ~Card() {
+        const auto close = reinterpret_cast<LONG(WINAPI*)(const UINT*)>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"gdi32.dll"), "D3DKMTCloseAdapter")));
+        if (handle_ && close) close(&handle_);
+    }
+    Card(const Card&) = delete;
+    void read(Reading& r) {
+        constexpr double gib = 1024.0 * 1024 * 1024;
+        double used = 0;  // By each process.
+        if (counters_.each(use_, [&](const wchar_t*, double v) { used += v; })) r.gpu = std::clamp(float(used), 0.f, 100.f);
+        if (counters_.each(memory_, [&](const wchar_t*, double v) { r.vram = float(v / gib); }) && total_ > 0) r.vram_total = float(total_ / gib);
+        // D3DKMT_ADAPTER_PERFDATA and D3DKMT_NODE_PERFDATA (d3dkmthk.h): 0 for what the driver doesn't tell.
+        struct { UINT adapter; uint64_t clocks[5]; UINT fan, power, temperature; BYTE state; } now{};
+        struct { UINT node, adapter; uint64_t clock, most[2]; UINT volts[3]; uint64_t changes; } engine{};
+        if (ask(62, &now, sizeof now)) {
+            if (now.temperature) r.gpu_temp = float(now.temperature) / 10;
+            fan_ = fan_ || now.fan;  // Many stand still when cool, so 0 says something only after it turned.
+            if (fan_) r.fan = float(now.fan);
+        }
+        if (ask(61, &engine, sizeof engine) && engine.clock > 1'000'000) r.gpu_mhz = float(double(engine.clock) / 1e6);
+        if (nvidia_) of_nvidia_.read(r);
+        if (amd_) of_amd_.read(r);
+    }
+
+private:
+    struct Question { UINT handle; int type; void* data; UINT size; };
+    using Query = LONG(WINAPI*)(const Question*);
+    bool ask(int type, void* into, UINT size) const {
+        const Question q{handle_, type, into, size};
+        return handle_ && query_(&q) == 0;
+    }
+    Counters& counters_;
+    PDH_HCOUNTER use_ = nullptr, memory_ = nullptr;
+    double total_ = 0;
+    Query query_ = nullptr;
+    UINT handle_ = 0;
+    Nvidia of_nvidia_;
+    Amd of_amd_;
+    bool nvidia_ = false, amd_ = false, fan_ = false;
+};
+
+class Computer {  // Windows tells no program the temperature of the processor: it takes a driver.
 public:
     void read(Reading& r, const std::vector<int>& game) {
         constexpr double gib = 1024.0 * 1024 * 1024;
@@ -272,6 +423,14 @@ public:
         memory.dwLength = sizeof memory;
         if (GlobalMemoryStatusEx(&memory)) r.ram_total = float(double(memory.ullTotalPhys) / gib), r.ram = float(double(memory.ullTotalPhys - memory.ullAvailPhys) / gib);
         const double passed = read_processor(r);
+        counters_.collect(), card_.read(r);
+        // The usual clock of each thread, and how far from it each is.
+        std::map<std::wstring, double> usual;
+        counters_.each(usual_, [&](const wchar_t* name, double v) { usual[name] = v; });
+        counters_.each(speed_, [&](const wchar_t* name, double v) {
+            const float mhz = float(usual[name] * v / 100);
+            if (mhz > 0 && (!known(r.cpu_mhz) || mhz > r.cpu_mhz)) r.cpu_mhz = mhz;
+        });
         std::map<int, double> now;
         double used = 0, bytes = 0;
         for (const int pid : game) {
@@ -318,6 +477,9 @@ private:
     }
     std::vector<Thread> threads_;
     std::map<int, double> spent_;
+    Counters counters_;
+    Card card_{counters_};
+    PDH_HCOUNTER speed_ = counters_.add(L"\\Processor Information(*)\\% Processor Performance"), usual_ = counters_.add(L"\\Processor Information(*)\\Processor Frequency");
 };
 #else
 class Computer {

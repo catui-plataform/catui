@@ -495,22 +495,29 @@ namespace shared {
 using Uuid = void (*)(GLenum name, GLuint index, GLubyte* data);
 using Names = void (*)(GLsizei n, GLuint* names);
 using Forget = void (*)(GLsizei n, const GLuint* names);
-using Take = void (*)(GLuint memory, GLuint64 size, GLenum kind, GLint fd);
-using TakeSignal = void (*)(GLuint semaphore, GLenum kind, GLint fd);
+using Take = void (*)(GLuint memory, GLuint64 size, GLenum kind, FrameGen::Handle handle);
+using TakeSignal = void (*)(GLuint semaphore, GLenum kind, FrameGen::Handle handle);
 using Set = void (*)(GLuint memory, GLenum name, const GLint* value);
 using Storage = void (*)(GLenum target, GLsizei levels, GLenum format, GLsizei w, GLsizei h, GLuint memory, GLuint64 offset);
 using Pass = void (*)(GLuint semaphore, GLuint buffers, const GLuint* buffer, GLuint textures, const GLuint* texture, const GLenum* layouts);
 using Flush = void (*)();
 static Uuid uuid; static Names memories, signals; static Forget forget_memories, forget_signals; static Take take; static TakeSignal take_signal;
 static Set set; static Storage storage; static Pass signal, wait; static Flush flush;
-// DEVICE_UUID, HANDLE_TYPE_OPAQUE_FD, DEDICATED_MEMORY_OBJECT, LAYOUT_GENERAL
-constexpr GLenum kUuid = 0x9597, kFd = 0x9586, kAlone = 0x9581, kGeneral = 0x958D;
+#ifdef _WIN32
+constexpr GLenum kKind = 0x9587;  // HANDLE_TYPE_OPAQUE_WIN32
+constexpr const char *kMemory = "GL_EXT_memory_object_win32", *kSignal = "GL_EXT_semaphore_win32", *kTake = "glImportMemoryWin32HandleEXT", *kTakeSignal = "glImportSemaphoreWin32HandleEXT";
+#else
+constexpr GLenum kKind = 0x9586;  // HANDLE_TYPE_OPAQUE_FD
+constexpr const char *kMemory = "GL_EXT_memory_object_fd", *kSignal = "GL_EXT_semaphore_fd", *kTake = "glImportMemoryFdEXT", *kTakeSignal = "glImportSemaphoreFdEXT";
+#endif
+// DEVICE_UUID, DEDICATED_MEMORY_OBJECT, LAYOUT_GENERAL
+constexpr GLenum kUuid = 0x9597, kAlone = 0x9581, kGeneral = 0x958D;
 static bool init() {
-    if (!SDL_GL_ExtensionSupported("GL_EXT_memory_object_fd") || !SDL_GL_ExtensionSupported("GL_EXT_semaphore_fd")) return false;
+    if (!SDL_GL_ExtensionSupported(kMemory) || !SDL_GL_ExtensionSupported(kSignal)) return false;
     auto get = [](auto& f, const char* name) { return (f = reinterpret_cast<std::remove_reference_t<decltype(f)>>(SDL_GL_GetProcAddress(name))) != nullptr; };
     return get(uuid, "glGetUnsignedBytei_vEXT") && get(memories, "glCreateMemoryObjectsEXT") && get(forget_memories, "glDeleteMemoryObjectsEXT") &&
-           get(set, "glMemoryObjectParameterivEXT") && get(take, "glImportMemoryFdEXT") && get(storage, "glTexStorageMem2DEXT") && get(signals, "glGenSemaphoresEXT") &&
-           get(forget_signals, "glDeleteSemaphoresEXT") && get(take_signal, "glImportSemaphoreFdEXT") && get(signal, "glSignalSemaphoreEXT") &&
+           get(set, "glMemoryObjectParameterivEXT") && get(take, kTake) && get(storage, "glTexStorageMem2DEXT") && get(signals, "glGenSemaphoresEXT") &&
+           get(forget_signals, "glDeleteSemaphoresEXT") && get(take_signal, kTakeSignal) && get(signal, "glSignalSemaphoreEXT") &&
            get(wait, "glWaitSemaphoreEXT") && get(flush, "glFlush");
 }
 }  // namespace shared
@@ -572,7 +579,7 @@ struct Presenter::Between {
             const FrameGen::Shared from = i < FrameGen::kInputs ? gen->input(i) : gen->output(i - FrameGen::kInputs);
             const GLint alone = 1;
             shared::set(memory[i], shared::kAlone, &alone);
-            shared::take(memory[i], from.size, shared::kFd, from.fd);
+            shared::take(memory[i], from.size, shared::kKind, from.handle);
             gl::BindTexture(GL_TEXTURE_2D, pictures[i]);
             gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR), gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
             gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE), gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
@@ -580,7 +587,7 @@ struct Presenter::Between {
         }
         shared::signals(FrameGen::kFlights, ready), shared::signals(FrameGen::kFlights, done);
         for (int i = 0; i < FrameGen::kFlights; ++i)
-            shared::take_signal(ready[i], shared::kFd, gen->ready_fd(i)), shared::take_signal(done[i], shared::kFd, gen->done_fd(i));
+            shared::take_signal(ready[i], shared::kKind, gen->ready(i)), shared::take_signal(done[i], shared::kKind, gen->done(i));
         gl::GenFramebuffers(1, &into);
         log("lossless: ready, %d x %d%s", w, h, look.performance ? ", lighter" : "");
         return true;
@@ -628,9 +635,7 @@ struct Presenter::Between {
             gl::FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, pictures[count % FrameGen::kInputs], 0);
             gl::Viewport(0, 0, w, h);
             take();
-            // Use the current time if it's unknown or didn't change.
-            pace.came(f.at > pace.last() ? f.at : now), ++count,
-                came.push_back(now);
+            pace.came(f.at, now), ++count, came.push_back(now);
         }
         const std::optional<float> at = pace.next(now, look, refresh);
         const std::optional<float> make = at && *at > 0 && *at < 1 ? at : std::nullopt;

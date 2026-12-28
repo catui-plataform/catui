@@ -48,14 +48,16 @@ inline int lossless_model(const std::filesystem::path& dll, int wanted) { return
 class FrameGenPace {
 public:
     void reset() { *this = {}; }
-    void came(double at);
+    // at: when the game made the frame, 0 if unknown. Windows dates it when the monitor will show it,
+    // after `now`. Without removing that, the frames between would always be due too late.
+    void came(double at, double now);
     // Position between the last two game frames to show now, from 0 to 1. Returns nullopt if
     // nothing changed.
     std::optional<float> next(double now, const FrameGenLook& look, double refresh);
-    double last() const { return last_; }
     bool warm() const { return count_ >= 3; }
 
 private:
+    double dated_ = 0, ahead_ = 0;
     double before_ = 0, last_ = 0, interval_ = 0, shown_at_ = 0;
     int count_ = 0, step_ = -1;
     bool changed_ = false;  // A new frame arrived, but hasn't been used yet.
@@ -63,13 +65,20 @@ private:
 };
 
 // Shared images (RGBA8): two inputs, written alternately with the game's frames, and the generated
-// outputs. Also exports file descriptors for the memory and semaphores. The caller takes ownership
-// of them.
+// outputs. Also exports handles for the memory and semaphores. On Linux they are file descriptors
+// and the caller takes ownership of them. On Windows they stay ours.
 class FrameGen {
 public:
     static constexpr int kInputs = 2, kFlights = 3;
+#ifdef _WIN32
+    using Handle = void*;
+    static constexpr Handle kNoHandle = nullptr;
+#else
+    using Handle = int;
+    static constexpr Handle kNoHandle = -1;
+#endif
     struct Shared {
-        int fd = -1;
+        Handle handle = kNoHandle;
         uint64_t size = 0;
     };
     // Slow because it compiles shaders, so call it from a thread. uuid identifies the GPU used by
@@ -80,8 +89,8 @@ public:
     Shared input(int i);
     Shared output(int i);
     // Semaphore signaled by OpenGL when it's done writing the inputs and reading the outputs.
-    int ready_fd(int flight);
-    int done_fd(int flight);
+    Handle ready(int flight);
+    Handle done(int flight);
     // Submits the work for one frame. If `fresh`, inputs[count % 2] has a new game frame. With a
     // phase, generates the frame at that position into outputs[flight]. Returns false if the
     // submission failed.

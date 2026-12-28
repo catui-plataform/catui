@@ -13,9 +13,7 @@
 
 #include "core/platform.hpp"
 
-#if defined(__linux__) && !defined(__ANDROID__)
-#include <unistd.h>
-
+#ifndef __ANDROID__
 #include <SDL3/SDL_loadso.h>
 #define VK_NO_PROTOTYPES
 #include <vulkan/vulkan_core.h>
@@ -23,7 +21,12 @@
 
 namespace catui {
 
-void FrameGenPace::came(double at) {
+void FrameGenPace::came(double at, double now) {
+    if (at > dated_) {
+        const double ahead = std::max(0.0, at - now);
+        ahead_ = std::max(ahead, ahead_ + (ahead - ahead_) * 0.02);  // Some come a refresh later than others.
+        dated_ = at, at = std::max(at - ahead_, last_ + 1e-4);
+    } else at = now;
     const double since = at - last_;
     // The game was paused or is loading, so start over.
     if (count_ && (since <= 0 || since > 0.25)) count_ = 0, interval_ = 0;
@@ -151,8 +154,39 @@ bool lossless_has(const fs::path& lossless, int model) {
     return it->second;
 }
 
-#if defined(__linux__) && !defined(__ANDROID__)
+#ifndef __ANDROID__
 namespace {
+
+// How the images and semaphores leave Vulkan for OpenGL.
+#ifdef _WIN32
+// From vulkan_win32.h, which needs windows.h, whose macros rename functions of Vulkan.
+extern "C" __declspec(dllimport) int __stdcall CloseHandle(void* handle);
+struct MemoryHandleInfo {
+    VkStructureType sType;
+    const void* pNext;
+    VkDeviceMemory memory;
+    VkExternalMemoryHandleTypeFlagBits handleType;
+};
+struct SemaphoreHandleInfo {
+    VkStructureType sType;
+    const void* pNext;
+    VkSemaphore semaphore;
+    VkExternalSemaphoreHandleTypeFlagBits handleType;
+};
+using PFN_vkGetMemoryWin32HandleKHR = VkResult(VKAPI_PTR*)(VkDevice, const MemoryHandleInfo*, void**);
+using PFN_vkGetSemaphoreWin32HandleKHR = VkResult(VKAPI_PTR*)(VkDevice, const SemaphoreHandleInfo*, void**);
+#define VK_OF_SHARING(X) X(GetMemoryWin32HandleKHR) X(GetSemaphoreWin32HandleKHR)
+constexpr const char *kVulkan = "vulkan-1.dll", *kShareMemory = "VK_KHR_external_memory_win32", *kShareSemaphore = "VK_KHR_external_semaphore_win32";
+constexpr auto kMemoryKind = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT;
+constexpr auto kSemaphoreKind = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_WIN32_BIT;
+#else
+using MemoryHandleInfo = VkMemoryGetFdInfoKHR;
+using SemaphoreHandleInfo = VkSemaphoreGetFdInfoKHR;
+#define VK_OF_SHARING(X) X(GetMemoryFdKHR) X(GetSemaphoreFdKHR)
+constexpr const char *kVulkan = "libvulkan.so.1", *kShareMemory = VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME, *kShareSemaphore = VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME;
+constexpr auto kMemoryKind = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT;
+constexpr auto kSemaphoreKind = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD_BIT;
+#endif
 
 #define VK_LOADED(X) \
     X(GetPhysicalDeviceProperties2) X(GetPhysicalDeviceFeatures2) X(GetPhysicalDeviceQueueFamilyProperties) X(GetPhysicalDeviceMemoryProperties) \
@@ -164,9 +198,9 @@ namespace {
     X(CreatePipelineLayout) X(DestroyPipelineLayout) X(CreateComputePipelines) X(DestroyPipeline) X(CreateCommandPool) X(DestroyCommandPool) \
     X(AllocateCommandBuffers) X(BeginCommandBuffer) X(EndCommandBuffer) X(CmdPipelineBarrier) X(CmdBindPipeline) X(CmdDispatch) \
     X(CmdPushDescriptorSetKHR) X(CreateSemaphore) X(DestroySemaphore) X(CreateFence) X(DestroyFence) X(WaitForFences) X(ResetFences) X(QueueSubmit) \
-    X(DeviceWaitIdle) X(GetMemoryFdKHR) X(GetSemaphoreFdKHR) X(CreateQueryPool) X(DestroyQueryPool) X(CmdResetQueryPool) X(CmdWriteTimestamp) \
+    X(DeviceWaitIdle) X(CreateQueryPool) X(DestroyQueryPool) X(CmdResetQueryPool) X(CmdWriteTimestamp) \
     X(GetQueryPoolResults) X(CmdClearColorImage) X(CmdCopyImage) X(CmdPushConstants) X(CmdBindDescriptorSets) X(CreateDescriptorPool) \
-    X(DestroyDescriptorPool) X(AllocateDescriptorSets) X(UpdateDescriptorSets)
+    X(DestroyDescriptorPool) X(AllocateDescriptorSets) X(UpdateDescriptorSets) VK_OF_SHARING(X)
 
 struct Constants {  // Matches the constant buffer (cb) of the shaders.
     uint32_t offset[2] = {}, first = 0, first_detail = 0, color_kind = 0, hdr = 0;
@@ -255,6 +289,10 @@ struct FrameGen::Impl {
     bool started = false;
 
     ~Impl() {
+#ifdef _WIN32
+        for (void* handle : given)
+            if (handle) CloseHandle(handle);
+#endif
         if (device) {
             DeviceWaitIdle(device);
             for (Flight& f : flights) {
@@ -292,7 +330,7 @@ struct FrameGen::Impl {
     // Uses the same GPU as OpenGL, since they share images.
     // 16 bit floats are supported, which is faster.
     bool open(const std::array<uint8_t, 16>& uuid) {
-        library = SDL_LoadObject("libvulkan.so.1");
+        library = SDL_LoadObject(kVulkan);
         const auto get = library ? reinterpret_cast<PFN_vkGetInstanceProcAddr>(SDL_LoadFunction(library, "vkGetInstanceProcAddr")) : nullptr;
         if (!get) throw std::runtime_error(tr("sem o vulkan neste computador", "no vulkan on this computer"));
         const VkApplicationInfo about{VK_STRUCTURE_TYPE_APPLICATION_INFO, nullptr, "CATui", 1, nullptr, 0, VK_API_VERSION_1_2};
@@ -315,7 +353,7 @@ struct FrameGen::Impl {
         }
         if (!physical) throw std::runtime_error(tr("a placa de vídeo não tem vulkan 1.2", "the graphics card has no vulkan 1.2"));
 
-        std::vector<const char*> wanted{VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME, VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME, VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME, VK_EXT_ROBUSTNESS_2_EXTENSION_NAME};
+        std::vector<const char*> wanted{kShareMemory, kShareSemaphore, VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME, VK_EXT_ROBUSTNESS_2_EXTENSION_NAME};
         EnumerateDeviceExtensionProperties(physical, nullptr, &n, nullptr);
         std::vector<VkExtensionProperties> has(n);
         EnumerateDeviceExtensionProperties(physical, nullptr, &n, has.data());
@@ -372,7 +410,7 @@ struct FrameGen::Impl {
     Picture* picture(uint32_t w, uint32_t h, VkFormat format = VK_FORMAT_R8G8B8A8_UNORM, bool shared = false, uint32_t layers = 0) {
         Picture& p = *all.emplace_back(std::make_unique<Picture>());
         p.w = std::max(1u, w), p.h = std::max(1u, h), p.layers = layers;
-        const VkExternalMemoryImageCreateInfo outside{VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO, nullptr, VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT};
+        const VkExternalMemoryImageCreateInfo outside{VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO, nullptr, kMemoryKind};
         VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, shared ? &outside : nullptr};
         info.imageType = VK_IMAGE_TYPE_2D, info.format = format, info.extent = {p.w, p.h, 1}, info.mipLevels = 1, info.arrayLayers = std::max(1u, layers);
         info.samples = VK_SAMPLE_COUNT_1_BIT, info.tiling = VK_IMAGE_TILING_OPTIMAL;
@@ -381,7 +419,7 @@ struct FrameGen::Impl {
         VkMemoryRequirements needs{};
         GetImageMemoryRequirements(device, p.image, &needs);
         const VkMemoryDedicatedAllocateInfo alone{VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO, nullptr, p.image, VK_NULL_HANDLE};
-        const VkExportMemoryAllocateInfo out{VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO, &alone, VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT};
+        const VkExportMemoryAllocateInfo out{VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO, &alone, kMemoryKind};
         p.memory = allocate(needs, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, shared ? &out : nullptr), p.size = needs.size;
         must(BindImageMemory(device, p.image, p.memory, 0), "vkBindImageMemory");
         const VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, nullptr, 0, p.image, layers ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D, format, {}, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, std::max(1u, layers)}};
@@ -681,7 +719,7 @@ struct FrameGen::Impl {
             must(AllocateCommandBuffers(device, &one, &f.commands), "vkAllocateCommandBuffers");
             const VkFenceCreateInfo free{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, nullptr, VK_FENCE_CREATE_SIGNALED_BIT};
             must(CreateFence(device, &free, nullptr, &f.fence), "vkCreateFence");
-            const VkExportSemaphoreCreateInfo outside{VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO, nullptr, VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD_BIT};
+            const VkExportSemaphoreCreateInfo outside{VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO, nullptr, kSemaphoreKind};
             const VkSemaphoreCreateInfo signal{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, &outside, 0};
             must(CreateSemaphore(device, &signal, nullptr, &f.ready), "vkCreateSemaphore"), must(CreateSemaphore(device, &signal, nullptr, &f.done), "vkCreateSemaphore");
             const VkBufferCreateInfo buffer{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, nullptr, 0, kApart * (kSets + 1), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, VK_SHARING_MODE_EXCLUSIVE, 0, nullptr};
@@ -829,18 +867,29 @@ struct FrameGen::Impl {
         return QueueSubmit(queue, 1, &go, f.fence) == VK_SUCCESS;
     }
 
-    Shared share(const Picture* p) const {
-        const VkMemoryGetFdInfoKHR info{VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR, nullptr, p->memory, VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT};
-        Shared out{-1, p->size};
-        GetMemoryFdKHR(device, &info, &out.fd);
-        return out;
+#ifdef _WIN32
+    std::vector<void*> given;  // OpenGL doesn't close them.
+    Handle share(VkDeviceMemory memory) {
+        const MemoryHandleInfo info{VK_STRUCTURE_TYPE_MEMORY_GET_WIN32_HANDLE_INFO_KHR, nullptr, memory, kMemoryKind};
+        return GetMemoryWin32HandleKHR(device, &info, &given.emplace_back()), given.back();
     }
-    int share(VkSemaphore s) const {
-        const VkSemaphoreGetFdInfoKHR info{VK_STRUCTURE_TYPE_SEMAPHORE_GET_FD_INFO_KHR, nullptr, s, VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD_BIT};
-        int fd = -1;
-        GetSemaphoreFdKHR(device, &info, &fd);
-        return fd;
+    Handle share(VkSemaphore s) {
+        const SemaphoreHandleInfo info{VK_STRUCTURE_TYPE_SEMAPHORE_GET_WIN32_HANDLE_INFO_KHR, nullptr, s, kSemaphoreKind};
+        return GetSemaphoreWin32HandleKHR(device, &info, &given.emplace_back()), given.back();
     }
+#else
+    Handle share(VkDeviceMemory memory) {
+        const MemoryHandleInfo info{VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR, nullptr, memory, kMemoryKind};
+        Handle out = kNoHandle;
+        return GetMemoryFdKHR(device, &info, &out), out;
+    }
+    Handle share(VkSemaphore s) {
+        const SemaphoreHandleInfo info{VK_STRUCTURE_TYPE_SEMAPHORE_GET_FD_INFO_KHR, nullptr, s, kSemaphoreKind};
+        Handle out = kNoHandle;
+        return GetSemaphoreFdKHR(device, &info, &out), out;
+    }
+#endif
+    Shared share(const Picture* p) { return {share(p->memory), p->size}; }
 };
 
 std::unique_ptr<FrameGen> FrameGen::make(int width, int height, const FrameGenLook& look, const std::array<uint8_t, 16>& uuid, std::string& error) {
@@ -862,24 +911,24 @@ FrameGen::FrameGen(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 FrameGen::~FrameGen() = default;
 FrameGen::Shared FrameGen::input(int i) { return impl_->share(impl_->inputs[i]); }
 FrameGen::Shared FrameGen::output(int i) { return impl_->share(impl_->outputs[i]); }
-int FrameGen::ready_fd(int flight) { return impl_->share(impl_->flights[flight].ready); }
-int FrameGen::done_fd(int flight) { return impl_->share(impl_->flights[flight].done); }
+FrameGen::Handle FrameGen::ready(int flight) { return impl_->share(impl_->flights[flight].ready); }
+FrameGen::Handle FrameGen::done(int flight) { return impl_->share(impl_->flights[flight].done); }
 bool FrameGen::run(int flight, uint64_t count, bool fresh, std::optional<float> phase) { return impl_->run(flight, count, fresh, phase); }
 float FrameGen::gpu_ms() const { return impl_->ms; }
 int FrameGen::width() const { return impl_->width; }
 int FrameGen::height() const { return impl_->height; }
 
-#else  // Other systems use different handles to share images. Not implemented yet.
+#else
 struct FrameGen::Impl {};
 std::unique_ptr<FrameGen> FrameGen::make(int, int, const FrameGenLook&, const std::array<uint8_t, 16>&, std::string& error) {
-    return error = "LSFG: Linux only, for now", nullptr;
+    return error = "LSFG: not on Android", nullptr;
 }
 FrameGen::FrameGen(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 FrameGen::~FrameGen() = default;
 FrameGen::Shared FrameGen::input(int) { return {}; }
 FrameGen::Shared FrameGen::output(int) { return {}; }
-int FrameGen::ready_fd(int) { return -1; }
-int FrameGen::done_fd(int) { return -1; }
+FrameGen::Handle FrameGen::ready(int) { return kNoHandle; }
+FrameGen::Handle FrameGen::done(int) { return kNoHandle; }
 bool FrameGen::run(int, uint64_t, bool, std::optional<float>) { return false; }
 float FrameGen::gpu_ms() const { return 0; }
 int FrameGen::width() const { return 0; }
