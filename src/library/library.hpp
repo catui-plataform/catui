@@ -84,7 +84,8 @@ struct Game {
     // Public URL of an iiDB or LaunchBox image, for Discord. Empty for imported ones. This reads
     // from disk, so don't call it every frame.
     std::string web_address(const fs::path& picture) const;
-    std::map<std::string, std::string> web_addresses() const;
+    std::map<std::string, std::string> web_addresses() const { return web_addresses_in(media_dir()); }
+    static std::map<std::string, std::string> web_addresses_in(const fs::path& media);  // File name to URL.
     // options: settings for a standalone emulator (emulator_options).
     Launch launch(const std::map<std::string, std::string>& options = {}) const;
 };

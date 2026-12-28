@@ -921,7 +921,7 @@ While a game is open, the party members are stacked at a side of the screen (`ui
 
 ## Accounts
 
-An account (`core/account`) makes the player the same person on any computer, with the same name, cat, experience, cover and friends. It also has the profile page, for their friends to see. It never includes saves or games. Players sign in with a name and password, or with Discord.
+An account (`core/account`) makes the player the same person on any computer, with the same name, cat, experience, cover and friends. It also has the profile page, for their friends to see, and their settings and home (see [Account sync](#account-sync)). It never includes saves or games. Players sign in with a name and password, or with Discord.
 
 Without an account the player is a guest, and nothing about them is saved on the server. Guests can create a party or join one with its code. They appear as `guest` plus four random digits (`App::guest`). The server accepts no other name from a guest, so nobody can pretend to be someone else. They have no friends list, and the button to add friends leads to the account page instead. They have no profile page either: it is not on the dock, and their only profile options in settings > system are to sign in, delete the profile and leave it. If a session ends while the profile page is open, CATui goes back to the home.
 
@@ -970,6 +970,19 @@ The account page (`ui/account_page`) is in settings > system and is also a step 
 Players with an account are connected while their profile is open, but never in tests or when generating images. Friends who were already online when the player connects are not announced as if they had just arrived.
 
 Custom profile pictures are sent as pixels (32 x 32), never as a file, so nothing received from another computer has to be decoded. The card seen by friends and party members contains an identifier of the picture, which is used to request it (`App::picture_of`). A new picture is sent before the card that announces it, and again after the connection was lost. The first card of a connection always goes first, so a friend may ask before the server has the picture: they ask again, waiting longer each time.
+
+### Account sync
+
+`AccountSync` (`ui/account_sync`) keeps three things in the account: `settings`, `home` and `page`. They are the same on every device, and come back after a new installation. Each has a version on the server, which only accepts a change made from the last one.
+
+- **Settings** are merged one by one with the last version both sides had (`synced.json`), so changes made on two devices are both kept. The lists of keys are beside `Settings::shared`. Folders, cores, wallpapers and the options of a single game are not included, because they only make sense where the files are.
+- **Settings that depend on the device** (low-end mode, core options, volumes) are kept for each system and only applied to a new installation. Two Android devices may need different values.
+- **The iiDB key** belongs to the profile that typed it (`own_iidb_key`). Otherwise signing in on the computer of a friend would copy their key to the account.
+- **The home and the page** cannot be merged. If both sides changed, the device that syncs last wins. The first time on a device the account wins, and what was there is kept as `home.json.before-account`.
+- **Games** are kept as `<console>/<file name>` (`game_ref`). One that is not on the device keeps its place, name and image, with a path that starts with `catui:`, and becomes a normal tile when the game arrives.
+- **Images** of iiDB and LaunchBox are kept as their URL, and each device downloads them with `catui_media picture`, which refuses any other address. Only custom images are uploaded, as the same blocks as those of the page. The device that has the original keeps using it.
+- A page that came from the account is marked as `sent`, so it is not published again to the friends from a copy.
+- The app only sends any of this if the server lists its versions (`kept`), because older servers close the connection with messages that long.
 
 ### Profile pages over the network
 

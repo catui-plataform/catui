@@ -69,6 +69,7 @@ public:
     bool show(Showing& s, const fs::path& file, double time, const Motion& motion, int w, int h, Color back);
     // Same for a still image (ArtBook::image). Does nothing if it's null.
     void show_still(Showing& s, const std::shared_ptr<const Image>& picture, const Motion& motion, int w, int h, Color back);
+    void changed(const fs::path& file) { failed_.erase(file.string()), tried_.erase(file.string()); }  // It was missing before.
     void update();
     bool has_tool() { return !tool().empty(); }
     void look_for_tool();  // Looks for ffmpeg again, after the store installs it.

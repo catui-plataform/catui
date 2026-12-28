@@ -943,6 +943,21 @@ Fetched fetch_app(const std::string& title, const fs::path& out, const std::stri
     return save_json(out / "iidb.json", found) ? Fetched::Done : Fetched::Failed;
 }
 
+Fetched fetch_picture(const std::string& url, const fs::path& out) {
+    if (!is_asset(url) && url.rfind(std::string(kLaunchBoxImages), 0) != 0) return Fetched::Refused;
+    const Answer a = request(url, "", "");
+    if (a.code == 0 || a.code == 429 || a.code >= 500) return Fetched::Offline;
+    if (a.code != 200 || a.body.empty()) return Fetched::Failed;
+    std::error_code ec;
+    fs::create_directories(out.parent_path(), ec);
+    if (picture_extension(url) == ".gif") return write_file(out, a.body.data(), a.body.size()) ? Fetched::Done : Fetched::Failed;
+    const Image picture = picture_of(a.body);
+    if (picture.empty()) return Fetched::Failed;
+    // stb reads the format from the contents, so the extension doesn't have to match
+    const bool webp = a.body.compare(0, 4, "RIFF") == 0;
+    return (webp ? save_png(out.string(), picture) : write_file(out, a.body.data(), a.body.size())) ? Fetched::Done : Fetched::Failed;
+}
+
 }  // namespace
 }  // namespace catui
 
@@ -956,6 +971,7 @@ int main(int argc, char** argv) {
     if (argc == 4 && std::string(argv[1]) == kMediaFind) return int(find_games(argv[2], argv[3], key ? key : ""));
     if ((argc == 4 || argc == 5) && std::string(argv[1]) == kMediaApp) return int(fetch_app(argv[2], argv[3], key ? key : "", argc == 5 ? std::strtoll(argv[4], nullptr, 10) : -1));
     if (argc == 4 && std::string(argv[1]) == kMediaFile) return int(download_file(argv[2], argv[3]));
+    if (argc == 4 && std::string(argv[1]) == kMediaPicture) return int(fetch_picture(argv[2], argv[3]));
     if (argc == 4 && std::string(argv[1]) == kMediaHeaders) return int(download_file(argv[2], argv[3], true));
     if (argc == 4 && std::string(argv[1]) == kMediaBox) return int(box_one(argv[2], std::strtoll(argv[3], nullptr, 10)));
     const std::string service = argc == 6 || (argc == 7 && std::string(argv[1]) == "iidb") ? argv[1] : "";
@@ -963,7 +979,7 @@ int main(int argc, char** argv) {
         return std::fprintf(stderr, "catui_media iidb|launchbox console game name folder [id]   (the key of iiDB in %s)\n"
                                     "catui_media gallery folder   (the key as above)\ncatui_media get folder id\n"
                                     "catui_media find name folder   (the key as above)\ncatui_media box folder id\n"
-                                    "catui_media app title folder [id]   (the key as above)\ncatui_media file url out\ncatui_media headers url out\n", kMediaKeyVariable), int(Fetched::Failed);
+                                    "catui_media app title folder [id]   (the key as above)\ncatui_media file url out\ncatui_media picture url out\ncatui_media headers url out\n", kMediaKeyVariable), int(Fetched::Failed);
     if (service == "launchbox") return int(fetch_launchbox(argv[2], argv[4], argv[5]));
     return int(fetch_iidb(argv[2], argv[3], argv[4], argv[5], key ? key : "", argc == 7 ? std::strtoll(argv[6], nullptr, 10) : -1));
 }

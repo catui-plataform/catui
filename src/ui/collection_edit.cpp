@@ -518,7 +518,7 @@ void CollectionEdit::draw_list(App& app, Canvas& c, const Rect& r) {
         const int s = int(std::lround(float(place.w) * pop));
         const Rect at{place.x + int(std::lround(g.dx)) + (place.w - s) / 2, place.y + int(std::lround(g.dy)) + (place.h - s) / 2, s, s};
         const int game = game_of(app, now().games[size_t(k)]);
-        tiles_.draw(app, c, game, game < 0 ? now().games[size_t(k)].stem().string() : app.library.games()[size_t(game)].name, at, 4, near);
+        tiles_.draw(app, c, game, game < 0 ? missing_name(now().games[size_t(k)]) : app.library.games()[size_t(game)].name, at, 4, near);
         const std::string number = std::to_string(k + 1);
         c.fill_round({at.x + 2, at.y + 2, Canvas::text_width(number) + 5, 10}, see_through(brand::ink, 0.7f), 3);
         c.text(at.x + 5, at.y + 5, number, brand::cream);

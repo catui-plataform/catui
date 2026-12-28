@@ -51,6 +51,14 @@ struct Collection {
     bool operator==(const Collection&) const = default;
 };
 
+// Games that are not on this device, from the home of another one (ui/account_sync). Their path is
+// kElsewhere plus game_ref, until a game with that ref is in the library.
+inline constexpr const char* kElsewhere = "catui:";
+std::string game_ref(const Game& game);  // Like "snes/Super Catui World (USA)", the same on any device.
+std::string game_ref(const fs::path& missing);  // Without a known system it's "?".
+std::string missing_name(const fs::path& missing);
+int find_game(const Library& library, fs::path& path);  // By path or ref, which becomes its path. Returns -1 if it's missing.
+
 struct Tile {
     fs::path path;
     int game = -1;  // Index in the library, or -1 if it's missing or not a game.
@@ -58,6 +66,8 @@ struct Tile {
     Cells at;
     fs::path art;  // Chosen image (library/art), empty for the default. Each tile has its own.
     Crop crop;
+    std::string name;  // Name and image of a game that is missing. Empty if unknown.
+    fs::path shown;
     // Casino: slot machine (ui/casino). Words: text (ui/words). Divider: a line.
     enum class Kind { Game, Media, Collection, Casino, Words, Divider } kind = Kind::Game;
     Media media;  // Files of a media tile (ui/media_edit). Empty when just created.
@@ -65,6 +75,7 @@ struct Tile {
     std::string words;
     bool upright = false;  // Dividers only.
     Detail detail = Detail::Detailed;
+    const fs::path& picture() const { return art.empty() ? shown : art; }  // While the game is missing.
     bool is_media() const { return kind == Kind::Media; }
     bool is_collection() const { return kind == Kind::Collection; }
     bool is_game() const { return kind == Kind::Game; }
@@ -74,6 +85,8 @@ struct Tile {
     bool big() const { return is_collection() || is_casino(); }  // At least 2x2.
 };
 
+Json tile_json(const Tile& t);
+
 class HomeLayout {
 public:
     static constexpr int kColumns = 9, kRows = 3, kMinPages = 5, kMaxPages = 8;
@@ -82,6 +95,8 @@ public:
     explicit HomeLayout(bool page = false) : page_(page) {}
     void load(const Library& library);
     void save() const;
+    static fs::path file(bool page);  // home.json or page.json of the profile.
+    static unsigned changes();  // Incremented when any of the two is saved.
 
     bool many() const { return !page_; }
     const std::vector<Tile>& tiles() const { return tiles_; }
@@ -127,6 +142,8 @@ struct PageLook {
     static constexpr int kPhrase = 60;
     std::string phrase, color;
     Tune song;
+    // The page came from the account like this, so it was already sent to the friends.
+    bool sent = false;
     void load();
     void save() const;
 };

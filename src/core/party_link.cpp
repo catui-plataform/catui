@@ -110,7 +110,7 @@ void FriendsLink::close() { link_.stop(), name_.clear(), address_.clear(), card_
 
 // what was sent before may not have arrived
 void FriendsLink::lost() {
-    known_ = false, shown_.clear();
+    known_ = false, shown_.clear(), saved_versions_.clear(), saved_.clear();
     std::erase_if(pictures_, [](const auto& one) { return one.second.pixels.empty(); });
     for (auto& [_, visit] : visits_)
         if (!visit.page || visit.page->of != visit.asked) visit.asked.clear();
@@ -209,8 +209,10 @@ std::vector<FriendsLink::News> FriendsLink::update() {
             if (type == "you") {
                 known_ = true, name_ = j["name"].str_or(""), address_ = j["address"].str_or("");
                 card_ = Card{int(j["version"].as_int()), {}, int(j["card"]["banner"].as_int()), int(j["card"]["refuses"].as_int()), j["discord"].as_bool(), name_, int(j["rename"].as_int()), tags_of(j)};
+                for (const auto& [what, version] : j["kept"].obj()) saved_versions_[what] = int(version.as_int());
                 if (j["card"].is_object()) card_->newer = friend_of(j["card"]);
             } else if (type == "lost") lost();
+            else if (type == "took" || type == "kept_as" || type == "took_piece") saved_.push_back(j);
             else if (type == "end") over_ = j["why"].str_or("") == "over";
             else if (type == "friends") {
                 friends_.clear(), asks_.clear();

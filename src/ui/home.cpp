@@ -124,7 +124,7 @@ public:
                     for (const fs::path& f : t.media.files)
                         if (is_picture(f)) app.art.ahead(f);
                     if (t.is_media()) continue;
-                    app.art.ahead(t.game >= 0 ? app.library.games()[size_t(t.game)].wears(t.art) : t.art);
+                    app.art.ahead(t.game >= 0 ? app.library.games()[size_t(t.game)].wears(t.art) : t.picture());
                 }
         still();
         tiles_.clear(), scene_.drop();
@@ -441,7 +441,7 @@ protected:
         if (t.is_words()) return tr("texto", "text");
         if (t.is_divider()) return tr("separador", "divider");
         if (t.is_collection()) return t.collection.discs.size() == 1 && !t.collection.discs[0].title.empty() ? t.collection.discs[0].title : tr("coleção", "collection");
-        return t.game < 0 ? t.path.stem().string() : app.library.games()[size_t(t.game)].name;
+        return t.game < 0 ? (t.name.empty() ? missing_name(t.path) : t.name) : app.library.games()[size_t(t.game)].name;
     }
     bool is_media(int tile) const { return tile >= 0 && layout_.tiles()[size_t(tile)].is_media(); }
     bool is_collection(int tile) const { return tile >= 0 && layout_.tiles()[size_t(tile)].is_collection(); }
@@ -449,7 +449,7 @@ protected:
     bool is_divider(int tile) const { return tile >= 0 && layout_.tiles()[size_t(tile)].is_divider(); }
     bool is_casino(int tile) const { return tile >= 0 && layout_.tiles()[size_t(tile)].is_casino(); }
     // Has to be drawn every frame, so it's not part of the cached scene.
-    bool alive(int tile) const { return is_media(tile) || is_casino(tile) || (tile >= 0 && moves(layout_.tiles()[size_t(tile)].art)); }
+    bool alive(int tile) const { return is_media(tile) || is_casino(tile) || (tile >= 0 && moves(layout_.tiles()[size_t(tile)].game < 0 ? layout_.tiles()[size_t(tile)].picture() : layout_.tiles()[size_t(tile)].art)); }
 
     static const Game* game_of(App& app, const Tile& t) { return t.game < 0 ? nullptr : &app.library.games()[size_t(t.game)]; }
     const Game* game_of(App& app, int tile) const { return tile < 0 ? nullptr : game_of(app, layout_.tiles()[size_t(tile)]); }
@@ -620,8 +620,8 @@ protected:
             if (tile->art.empty()) kinds_.draw(app, c, KindCards::kCollection, r, radius, 0, false);
             else tiles_.draw(app, c, -1, name_of(app, *tile), r, radius, near_[size_t(s.tile)], tile->art, tile->crop);
         } else if (tile) {
-            tiles_.draw(app, c, tile->game, name_of(app, *tile), r, radius, near_[size_t(s.tile)], tile->art, tile->crop);
-            if (tile->game >= 0) tiles_.draw_detail(app, c, r, radius, detail, tile->game, name_of(app, *tile));
+            tiles_.draw(app, c, tile->game, name_of(app, *tile), r, radius, near_[size_t(s.tile)], tile->game < 0 ? tile->picture() : tile->art, tile->crop);
+            tiles_.draw_detail(app, c, r, radius, detail, tile->game < 0 ? Tiles::kNoMark : tile->game, name_of(app, *tile), 1, 0, 0, tile->game < 0 ? tile->picture() : fs::path());
         }
         else tiles_.draw_empty(app, c, r, radius);
         if (on) draw_lit(app, c, r, radius);

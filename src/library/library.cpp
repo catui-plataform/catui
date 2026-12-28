@@ -87,16 +87,16 @@ static fs::path game_folder(fs::path at);
 std::string Game::stem() const { return !folder.empty() ? folder : lower(path.filename().string()) == "eboot.bin" ? game_folder(path).filename().string() : path.stem().string(); }
 fs::path Game::cover_path() const { return data_dir() / "covers" / system->id / (stem() + ".png"); }
 fs::path Game::media_dir() const { return data_dir() / "media" / system->id / stem(); }
-std::map<std::string, std::string> Game::web_addresses() const {
+std::map<std::string, std::string> Game::web_addresses_in(const fs::path& media) {
     std::map<std::string, std::string> out;
     try {
-        const Json lb = Json::parse(read_text(media_dir() / "launchbox.json"));
+        const Json lb = Json::parse(read_text(media / "launchbox.json"));
         for (const auto& [kind, kept] : lb["pictures"].obj())
             if (const std::string url = lb["urls"][kind].str_or(""); !url.empty()) out[kept.str_or("")] = url;
     } catch (const std::exception&) {
     }
     try {  // LaunchBox uses the same format, but iiDB takes priority.
-        const Json iidb = Json::parse(read_text(media_dir() / "iidb.json"));
+        const Json iidb = Json::parse(read_text(media / "iidb.json"));
         for (const auto& [slot, kept] : iidb["media"].obj())
             if (const std::string url = kept["url"].str_or(""); !url.empty()) out[kept["file"].str_or("")] = url;
     } catch (const std::exception&) {

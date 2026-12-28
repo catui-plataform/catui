@@ -336,6 +336,7 @@ void Settings::load() {
     folders("pc_games", pc_games);
     proton = j["proton"].str_or("");
     iidb_key = j["iidb_key"].str_or("");
+    own_iidb_key = me["own_iidb_key"].is_string() ? std::optional(me["own_iidb_key"].as_string()) : std::nullopt;
     launchbox = j["launchbox"].as_bool(false);
     steam = j["steam"].as_bool(false), steam_art = j["steam_art"].as_bool(true), steam_opens = j["steam_opens"].as_bool(true), steam_folder = j["steam_folder"].str_or("");
     updates = j["updates"].as_bool(true);
@@ -484,7 +485,55 @@ const Mapping& Settings::mapping(const std::string& runner) const {
 
 void Settings::controls(Input& input) const { input.order = pad_order, input.nintendo = nintendo_face; }
 
+// Files of the profile and of the computer. A root profile uses the same one.
+static fs::path config_of(bool profile) { return (profile ? profile_config_dir() : config_dir()) / "config.json"; }
+static constexpr const char* kSharedByProfile[] = {"theme", "tint", "adaptive_text", "text_color", "colorblind", "reduce_motion", "strong_focus", "bubble_on", "bubble_opacity", "bubble_stay", "bubble_wait",
+                                                   "bubble_in_game", "language", "inputs", "sounds", "notices", "discord", "face_buttons", "mappings", "game_panel", "stats", "party_overlay"};
+static constexpr const char* kSharedByComputer[] = {"launchbox", "updates"};
+static constexpr const char* kDeviceByProfile[] = {"low_end", "screen_keyboard", "core_options", "status"};
+static constexpr const char* kDeviceByComputer[] = {"volume", "music_volume", "interface_volume", "games_volume", "steam", "steam_art", "steam_opens"};
+
+template <class Keys>
+static void copy_keys(const Json& from, Json& to, const Keys& keys) {
+    for (const char* key : keys)
+        if (from.has(key)) to[key] = from[key];
+}
+
+Json Settings::shared(bool alone) const {
+    const Json me = read_kept(config_of(true)), j = read_kept(config_of(false));
+    Json out = Json::object();
+    copy_keys(me, out, kSharedByProfile), copy_keys(j, out, kSharedByComputer);
+    out["look"] = me["look"].is_object() ? me["look"] : Json::object();  // Only written if it was changed.
+    if (own_iidb_key) out["iidb_key"] = *own_iidb_key;
+    else if (alone && !iidb_key.empty()) out["iidb_key"] = iidb_key;
+    return out;
+}
+
+Json Settings::shared_device() {
+    Json out = Json::object();
+    copy_keys(read_kept(config_of(true)), out, kDeviceByProfile), copy_keys(read_kept(config_of(false)), out, kDeviceByComputer);
+    return out;
+}
+
+void Settings::take(const Json& shared, const Json& device) {
+    Json me = read_kept(config_of(true));
+    copy_keys(shared, me, kSharedByProfile), copy_keys(device, me, kDeviceByProfile);
+    if (shared["look"].is_object()) me["look"] = shared["look"];
+    const std::string key = shared["iidb_key"].str_or("");
+    const bool same = iidb_key.empty() || (own_iidb_key && iidb_key == *own_iidb_key);
+    if (shared["iidb_key"].is_string()) me["own_iidb_key"] = key;
+    const bool apart = profile_config_dir() != config_dir();
+    Json j = apart ? read_kept(config_of(false)) : me;
+    copy_keys(shared, j, kSharedByComputer), copy_keys(device, j, kDeviceByComputer);
+    if (shared["iidb_key"].is_string() && same) j["iidb_key"] = key;
+    if (apart) write_kept(config_of(true), me);
+    write_kept(config_of(false), j);
+    const bool full = fullscreen;  // The window already has it.
+    load(), fullscreen = full;
+}
+
 void Settings::save() const {
+    ++changes;
     const bool apart = profile_config_dir() != config_dir();
     Json me = Json::object();
     me["theme"] = dark ? "dark" : "light";
@@ -568,6 +617,7 @@ void Settings::save() const {
     together["key"] = party_look.key, together["place"] = stats_place(party_look.place).id;
     me["party_overlay"] = together;
     if (Json mine = look_json(look, defaults); mine.size()) me["look"] = mine;
+    if (own_iidb_key) me["own_iidb_key"] = *own_iidb_key;
     if (apart && inside) {
         write_kept(profile_config_dir() / "config.json", me);
     }
@@ -650,6 +700,19 @@ void App::use_profile(const std::string& id) {
     settings.controls(input);
     if (const Profile* p = profiles.active()) settings.player = p->name;
     wear_mods();
+}
+
+void App::take_settings(const Json& shared, const Json& device) {
+    const std::string key = settings.iidb_key;
+    const bool launchbox = settings.launchbox, steam_on = settings.steam, steam_art = settings.steam_art;
+    settings.take(shared, device);
+    settings.controls(input);
+    if (const Profile* p = profiles.active()) settings.player = p->name;
+    wear_mods();
+    mixer.set_volume(settings.volume), mixer.set_levels(settings.music_volume, settings.interface_volume, settings.games_volume);
+    if (settings.iidb_key != key) library.set_media_key(settings.iidb_key);
+    if (settings.launchbox != launchbox) library.set_launchbox(settings.launchbox);
+    if (settings.steam != steam_on || settings.steam_art != steam_art) follow_steam();
 }
 
 void App::wear_mods() {
@@ -855,6 +918,7 @@ void App::with_friends(const Friend& me) {
             account.save();
         }
     }
+    account_sync.update(*this);
     page_share.update(*this);
     if (friends.took_over()) {
         account = {}, account.save(), alert(tr("entre de novo na sua conta", "sign in to your account again"));

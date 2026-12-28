@@ -9,7 +9,7 @@
 #include <tuple>
 #include <unordered_map>
 
-#include "core/json.hpp"
+#include "core/kept.hpp"
 #include "library/art.hpp"
 
 namespace catui {
@@ -26,27 +26,57 @@ static constexpr int kPerPage = 10;
 static const int kSizes[][2] = {{1, 1}, {2, 1}, {1, 2}, {2, 2}, {2, 3}, {1, 3}, {3, 1}, {4, 1}, {3, 2}};
 
 static bool inside(const Cells& c) { return Cells{0, 0, HomeLayout::kColumns, HomeLayout::kRows}.holds(c); }
-static fs::path file(bool page) { return profile_config_dir() / (page ? "page.json" : "home.json"); }
-static Json read(const fs::path& path) {  // Returns null if it's missing or invalid.
-    try {
-        if (const std::string text = read_text(path); !text.empty()) return Json::parse(text);
-    } catch (const std::exception& e) {
-        log("%s: %s", path.filename().string().c_str(), e.what());
+static unsigned g_changes = 0;
+unsigned HomeLayout::changes() { return g_changes; }
+fs::path HomeLayout::file(bool page) { return profile_config_dir() / (page ? "page.json" : "home.json"); }
+
+std::string game_ref(const Game& game) { return std::string(game.system ? game.system->id : "?") + "/" + game.stem(); }
+std::string game_ref(const fs::path& missing) {
+    const std::string path = missing.string();
+    return path.starts_with(kElsewhere) ? path.substr(std::string_view(kElsewhere).size()) : "?/" + missing.stem().string();
+}
+std::string missing_name(const fs::path& missing) {
+    const std::string ref = game_ref(missing);
+    return ref.substr(ref.find('/') + 1);
+}
+
+// Finds the games of a layout, by path or by ref.
+namespace {
+class Finder {
+public:
+    explicit Finder(const std::vector<Game>& games) : games_(games) {
+        for (size_t i = 0; i < games.size(); ++i) paths_[games[i].path.string()] = int(i);
     }
-    return Json::object();
-}
-static void write(const fs::path& path, const Json& j) {
-    write_later(path, j.dump(2) + "\n");
-}
+    int find(fs::path& path) {
+        if (const auto it = paths_.find(path.string()); it != paths_.end()) return it->second;
+        if (!path.string().starts_with(kElsewhere)) return -1;
+        if (refs_.empty())
+            for (size_t i = 0; i < games_.size(); ++i) refs_.emplace(game_ref(games_[i]), int(i)), refs_.emplace("?/" + games_[i].stem(), int(i));
+        const std::string ref = game_ref(path), name = missing_name(path);
+        std::vector<std::string> all{ref};
+        // the same PC game may have a version for each system
+        if (ref.starts_with("linux/")) all.push_back("windows/" + name);
+        if (ref.starts_with("windows/")) all.push_back("linux/" + name);
+        for (const std::string& one : all)
+            if (const auto it = refs_.find(one); it != refs_.end()) return path = games_[size_t(it->second)].path, it->second;
+        return -1;
+    }
+
+private:
+    const std::vector<Game>& games_;
+    std::unordered_map<std::string, int> paths_, refs_;
+};
+}  // namespace
+
+int find_game(const Library& library, fs::path& path) { return Finder(library.games()).find(path); }
 
 void HomeLayout::load(const Library& library) {
     tiles_.clear();
     auto& games = library.games();
-    std::unordered_map<std::string, int> index;
-    for (size_t i = 0; i < games.size(); ++i) index[games[i].path.string()] = int(i);
+    Finder finder(games);
 
     try {
-        if (const Json saved = read(file(page_)); saved.has("tiles")) {
+        if (const Json saved = read_kept(file(page_)); saved.has("tiles")) {
             for (const Json& j : saved["tiles"].arr()) {
                 Tile t;
                 const std::string kind = j["kind"].str_or("");
@@ -64,7 +94,7 @@ void HomeLayout::load(const Library& library) {
                         const std::string vinyl = d["vinyl"].str_or("black");
                         for (int v = 0; v < kVinylCount; ++v)
                             if (vinyl == kVinyls[v].id) disc.vinyl = v;
-                        for (const Json& g : d["games"].arr()) disc.games.push_back(g.str_or(""));
+                        for (const Json& g : d["games"].arr()) finder.find(disc.games.emplace_back(g.str_or("")));
                         t.collection.discs.push_back(std::move(disc));
                     }
                 }
@@ -75,7 +105,8 @@ void HomeLayout::load(const Library& library) {
                 t.page = int(j["page"].as_int());
                 t.at = {int(j["x"].as_int()), int(j["y"].as_int()), int(j["w"].as_int(1)), int(j["h"].as_int(1))};
                 t.art = j["art"].str_or(""), t.crop = crop_of(j["crop"]);
-                if (auto it = index.find(t.path.string()); t.is_game() && it != index.end()) t.game = it->second;
+                t.name = j["name"].str_or(""), t.shown = j["shown"].str_or("");
+                if (t.is_game()) t.game = finder.find(t.path);
                 bool good = t.page >= 0 && t.page < 1000 && t.at.w > 0 && t.at.h > 0 && inside(t.at);
                 for (const Tile& o : tiles_) good &= o.page != t.page || !o.at.touches(t.at);
                 if (good) tiles_.push_back(std::move(t));
@@ -95,44 +126,50 @@ void HomeLayout::load(const Library& library) {
     }
 }
 
+Json tile_json(const Tile& t) {
+    Json o = Json::object();
+    if (t.is_media()) o["kind"] = "media", write_media(o, t.media);
+    else if (t.is_casino()) o["kind"] = "casino";
+    else if (t.is_divider()) o["kind"] = "divider", o["upright"] = t.upright;
+    else if (t.is_words()) o["kind"] = "words", o["words"] = t.words;
+    else if (t.is_collection()) {
+        o["kind"] = "collection", o["discs"] = Json::array();
+        for (const Disc& d : t.collection.discs) {
+            Json disc = Json::object();
+            disc["title"] = d.title, disc["cover"] = d.cover.string(), disc["vinyl"] = kVinyls[std::clamp(d.vinyl, 0, kVinylCount - 1)].id;
+            disc["games"] = Json::array();
+            for (const fs::path& g : d.games) disc["games"].push(g.string());
+            o["discs"].push(std::move(disc));
+        }
+    } else {
+        o["game"] = t.path.string();
+        if (t.game < 0 && !t.name.empty()) o["name"] = t.name;
+        if (t.game < 0 && !t.shown.empty()) o["shown"] = t.shown.string();
+    }
+    o["page"] = t.page;
+    o["x"] = t.at.x, o["y"] = t.at.y, o["w"] = t.at.w, o["h"] = t.at.h;
+    if (!t.art.empty()) o["art"] = t.art.string();
+    if (t.crop != Crop{}) o["crop"] = crop_json(t.crop);
+    if (t.detail != Detail::Detailed) o["detail"] = kDetails[int(t.detail)];
+    return o;
+}
+
 void HomeLayout::save() const {
     // Keep the text and color of the profile page (PageLook).
-    Json j = page_ ? read(file(page_)) : Json::object();
-    j["tiles"] = Json::array();
-    for (const Tile& t : tiles_) {
-        Json o = Json::object();
-        if (t.is_media()) o["kind"] = "media", write_media(o, t.media);
-        else if (t.is_casino()) o["kind"] = "casino";
-        else if (t.is_divider()) o["kind"] = "divider", o["upright"] = t.upright;
-        else if (t.is_words()) o["kind"] = "words", o["words"] = t.words;
-        else if (t.is_collection()) {
-            o["kind"] = "collection", o["discs"] = Json::array();
-            for (const Disc& d : t.collection.discs) {
-                Json disc = Json::object();
-                disc["title"] = d.title, disc["cover"] = d.cover.string(), disc["vinyl"] = kVinyls[std::clamp(d.vinyl, 0, kVinylCount - 1)].id;
-                disc["games"] = Json::array();
-                for (const fs::path& g : d.games) disc["games"].push(g.string());
-                o["discs"].push(std::move(disc));
-            }
-        } else o["game"] = t.path.string();
-        o["page"] = t.page;
-        o["x"] = t.at.x, o["y"] = t.at.y, o["w"] = t.at.w, o["h"] = t.at.h;
-        if (!t.art.empty()) o["art"] = t.art.string();
-        if (t.crop != Crop{}) o["crop"] = crop_json(t.crop);
-        if (t.detail != Detail::Detailed) o["detail"] = kDetails[int(t.detail)];
-        j["tiles"].push(o);
-    }
-    write(file(page_), j);
+    Json j = page_ ? read_kept(file(page_)) : Json::object();
+    j["tiles"] = Json::array(), j.obj().erase("sent");
+    for (const Tile& t : tiles_) j["tiles"].push(tile_json(t));
+    write_kept(file(page_), j), ++g_changes;
 }
 
 void PageLook::load() {
-    const Json j = read(file(true));
-    phrase = j["phrase"].str_or(""), color = j["color"].str_or(""), song = Tune::from(j["song"].str_or(""));
+    const Json j = read_kept(HomeLayout::file(true));
+    phrase = j["phrase"].str_or(""), color = j["color"].str_or(""), song = Tune::from(j["song"].str_or("")), sent = j["sent"].as_bool();
 }
 void PageLook::save() const {
-    Json j = read(file(true));
-    j["phrase"] = phrase, j["color"] = color, j["song"] = song.code();
-    write(file(true), j);
+    Json j = read_kept(HomeLayout::file(true));
+    j["phrase"] = phrase, j["color"] = color, j["song"] = song.code(), j.obj().erase("sent");
+    write_kept(HomeLayout::file(true), j), ++g_changes;
 }
 
 int HomeLayout::pages() const {

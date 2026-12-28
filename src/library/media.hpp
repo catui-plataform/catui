@@ -45,6 +45,11 @@ enum class Fetched {
 //   Refused means the server answered with an error.
 inline constexpr const char* kMediaFile = "file";
 //
+// catui_media picture <url> <out>
+//   Downloads an image of iiDB or LaunchBox, and refuses any other address. WebP is converted, so
+//   out has the extension of picture_extension.
+inline constexpr const char* kMediaPicture = "picture";
+//
 // catui_media headers <url> <out>
 //   Same, but only the headers, without following redirects.
 inline constexpr const char* kMediaHeaders = "headers";
@@ -82,5 +87,14 @@ inline constexpr const char* kLaunchBoxLogo = "launchbox_logo";
 // Images matching the iiDB slots: box, square, background, screenshot and banner. Extra ones are
 // numbered (launchbox_hero-2.png).
 inline constexpr const char* kLaunchBoxArt[] = {"launchbox_boxart", "launchbox_icon", "launchbox_hero", "launchbox_screenshot", "launchbox_banner"};
+
+inline std::string picture_extension(const std::string& url) {
+    const std::string path = url.substr(0, url.find('?'));
+    for (const char* moves : {".gif", ".GIF"})
+        if (path.ends_with(moves)) return ".gif";
+    for (const char* photo : {".jpg", ".jpeg", ".JPG", ".JPEG"})
+        if (path.ends_with(photo)) return ".jpg";
+    return ".png";
+}
 
 }  // namespace catui

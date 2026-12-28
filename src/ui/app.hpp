@@ -38,6 +38,7 @@
 #include "ui/player_bubble.hpp"
 #include "ui/player_page.hpp"
 #include "ui/pretend.hpp"
+#include "ui/account_sync.hpp"
 #include "ui/prompts.hpp"
 #include "ui/stats.hpp"
 #include "ui/waves.hpp"
@@ -226,6 +227,8 @@ struct Settings {
     std::vector<fs::path> pc_games;
     std::string proton;
     std::string iidb_key;
+    // The one of this profile, kept in its account. The computer may use the one of another profile.
+    std::optional<std::string> own_iidb_key;
     bool launchbox = false;
     // Integration with Steam. steam_folder is empty to look for it.
     bool steam = false, steam_art = true;
@@ -238,6 +241,12 @@ struct Settings {
     void wear(bool in);  // Applies the look and wallpaper of the profile, or the defaults.
     void save() const;  // The look only stores what differs from the defaults.
     void save_defaults();
+    mutable unsigned changes = 0;  // Incremented by save().
+    // Settings kept in the account (ui/account_sync), read from the files. device: those that depend on
+    // the device, like low_end. Folders, wallpapers and options of a single game are not included.
+    Json shared(bool alone) const;  // alone: this is the only profile on the computer.
+    static Json shared_device();
+    void take(const Json& shared, const Json& device);  // device may be null.
 };
 
 const Theme& theme_of(const Profile& p);
@@ -366,6 +375,8 @@ public:
     Pretend pretend;
     FriendsLink friends;
     PageShare page_share;
+    AccountSync account_sync;
+    void take_settings(const Json& shared, const Json& device);  // Settings::take, applied.
     Account account;
     const std::string& my_key() const { return account.token; }
     const std::string guest;  // Guest name used in parties while CATui is open.

@@ -1,6 +1,6 @@
 # Privacy policy
 
-CATui has no ads, no telemetry and no automatic crash reports. Your games, saves and settings stay on your computer.
+CATui has no ads, no telemetry and no automatic crash reports. Your games and saves stay on your computer. So do your settings, unless you use an account, which keeps them for your other devices.
 
 Some features need the internet. This page explains what each one sends, who receives it and when.
 
@@ -31,6 +31,17 @@ Some features need the internet. This page explains what each one sends, who rec
 | **What is sent** | Your account name, a proof derived from your password (never the password itself), your card (name, cat or picture, and experience), your profile page (its cover, phrase, colour and tiles, with the names and pictures of what you put on it), your friends, your messages and what you are playing |
 | **Who receives it** | The CATui server. Your friends receive your card and, when they open it, your profile page |
 | **What is kept** | Everything except your messages and what you are playing, for as long as the account exists. While you are connected, the internal number of your account is also on the list used to [count who is online](#how-many-people-are-online) |
+
+### Your settings and your home, on all of your devices
+
+| | |
+|---|---|
+| **When** | Only if you use an account, when you change something |
+| **What is sent** | Your settings, including your iiDB key; your home and profile page as you arranged them, with the names of the games on them. An image from iiDB or LaunchBox is sent only as its address. Your own images are sent as small copies |
+| **Who receives it** | Only the CATui server, which gives it to the devices where you sign in to your account. Your friends never receive it |
+| **What is kept** | The last version, until you change it or delete the account |
+
+Your games, saves, folders and wallpapers are never sent. Another device downloads the images from iiDB and LaunchBox itself.
 
 ### How many people are online
 

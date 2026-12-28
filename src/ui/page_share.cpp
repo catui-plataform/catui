@@ -33,7 +33,7 @@ static std::string stamp_of(const fs::path& file) {
 
 static fs::path file_of(App& app, const Tile& t) {
     if (t.is_media()) return t.media.files.empty() ? fs::path{} : t.media.files.front();
-    return t.game < 0 ? t.art : app.library.games()[size_t(t.game)].wears(t.art);
+    return t.game < 0 ? t.picture() : app.library.games()[size_t(t.game)].wears(t.art);
 }
 
 SharedTile shared_tile(App& app, const Tile& t) {
@@ -43,7 +43,7 @@ SharedTile shared_tile(App& app, const Tile& t) {
     if (t.is_divider()) return out.kind = "divider", out.upright = t.upright, out;
     out.kind = t.is_media() ? "media" : "game", out.detail = int(t.detail);
     if (t.is_media()) out.title = t.media.files.empty() ? "" : media_name(t.media.files, 0);
-    else out.title = t.game < 0 ? t.path.stem().string() : app.library.games()[size_t(t.game)].name;
+    else out.title = t.game < 0 ? (t.name.empty() ? missing_name(t.path) : t.name) : app.library.games()[size_t(t.game)].name;
     return out;
 }
 
@@ -146,6 +146,7 @@ void PageShare::begin(App& app) {
     layout_.load(app.library);
     PageLook look;
     look.load();
+    if (look.sent) return;
     page_ = {}, page_.phrase = look.phrase, page_.color = look.color, page_.song = look.song;
     const fs::path cover = me->banner == kOwnBanner ? profile_folder(*me) / "banner.png" : fs::path{};
     std::string from = "1|" + stamp_of(cover);

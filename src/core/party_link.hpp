@@ -106,6 +106,11 @@ public:
         std::vector<std::string> tags;
     };
     std::optional<Card> take_card() { return std::exchange(card_, {}); }
+    // What the account keeps for the other devices of the player (ui/account_sync). Its versions, by
+    // name, or nothing if the server doesn't have it. Cleared when it's lost.
+    const std::map<std::string, int>& saved_versions() const { return saved_versions_; }
+    void ask_saved(const Json& what) { known_ ? void(link_.write(what.dump())) : void(); }
+    std::vector<Json> take_saved() { return std::exchange(saved_, {}); }  // Its answers.
     bool took_over() { return std::exchange(over_, false); }
     const std::string& address() const { return address_; }  // Empty until known.
     const std::string& name() const { return name_; }
@@ -136,6 +141,8 @@ private:
     uint64_t uses_ = 0;
     PartyProcess link_;
     bool known_ = false, over_ = false;
+    std::map<std::string, int> saved_versions_;
+    std::vector<Json> saved_;
     std::optional<Card> card_;
     std::string name_, told_, address_;
     std::vector<Friend> friends_, asks_, made_up_, made_up_asks_;

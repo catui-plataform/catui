@@ -942,7 +942,7 @@ std::vector<Option> iidb_page(App& app) {
     working(card, m);
     Option key{Option::Field, "chave da api", "api key", "", "", nullptr, nullptr, [](App& app) { return app.settings.iidb_key; }, nullptr, kKey};
     key.answer = [](App& app, const std::string& typed) {
-        app.settings.iidb_key = typed, save(app);
+        app.settings.iidb_key = typed, app.settings.own_iidb_key = typed, save(app);
         app.library.set_media_key(typed);
         app.alert(typed.empty() ? tr("iidb desligado", "iidb turned off") : tr("chave guardada", "key kept"));
     };
