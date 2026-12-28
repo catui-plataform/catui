@@ -22,7 +22,7 @@ struct Place {
 };
 const Place kPlaces[] = {
     {"home", icon::house, rgb(0x66e05c), [](App& app) { return make_home(app); }},
-    {"library", icon::pad, rgb(0x80848c), [](App& app) { return make_library(app); }},
+    {"library", icon::pad, rgb(0x80848c), [](App& app) { return make_library(app, app.on("play") ? app.open_game()->open_game()->path : fs::path()); }},
     {"apps", icon::robot, kAppsColor, [](App& app) {
          if constexpr (launcher::kBuilt) return make_apps(app);
          else return make_home(app);

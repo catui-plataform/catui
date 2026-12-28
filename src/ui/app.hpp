@@ -341,6 +341,7 @@ public:
     Pointer pointer() const { return leads_mouse() && spots.hand() ? Pointer::Hand : Pointer::Arrow; }
     Spots spots;
     Library library;
+    const System* library_system = nullptr;  // Shown by the library, to return to it after a game. nullptr for all.
     Steam steam;
     ArtBook art;
     AppArt app_art;

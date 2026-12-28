@@ -65,9 +65,11 @@ public:
     bool typing() const override { return game_edit_.is_open() ? game_edit_.typing() : search_.focused; }
     bool goes_back() const override { return busy() || search_.focused; }
     LibraryScreen(App& app, const fs::path& focus) {
+        const std::vector<Game>& all = app.library.games();
+        const auto game = std::find_if(all.begin(), all.end(), [&](const Game& g) { return !focus.empty() && g.path == focus; });
+        if (game == all.end() || game->system != app.library_system) app.library_system = nullptr;
+        focus_path_ = focus;
         reload(app);
-        for (size_t i = 0; !focus.empty() && i < list_.size(); ++i)
-            if (app.library.games()[size_t(list_[i])].path == focus) at_ = int(i);
         mix_ = list_view_ ? 1.f : 0.f;
         snap_ = true;
     }
@@ -88,7 +90,8 @@ public:
         systems_ = {nullptr};
         for (const System& s : systems())
             if (std::any_of(app.library.games().begin(), app.library.games().end(), [&](const Game& g) { return g.system == &s; })) systems_.push_back(&s);
-        choose_system(app, std::min(system_, int(systems_.size()) - 1));
+        const auto shown = std::find(systems_.begin(), systems_.end(), app.library_system);
+        choose_system(app, shown == systems_.end() ? 0 : int(shown - systems_.begin()));
         for (size_t i = 0; !was.empty() && i < list_.size(); ++i)
             if (game_at(app, int(i)).path == was) at_ = int(i), set_art();
     }
@@ -247,6 +250,7 @@ private:
 
     void choose_system(App& app, int to) {
         system_ = std::max(0, to), at_ = 0;
+        app.library_system = systems_[size_t(system_)];
         list_.clear();
         for (size_t i = 0; i < app.library.games().size(); ++i)
             if ((!systems_[size_t(system_)] || app.library.games()[i].system == systems_[size_t(system_)]) && found(i)) list_.push_back(int(i));
@@ -254,7 +258,6 @@ private:
         lay_out();
         snap_ = true, focused_ = 0, morph_ = -1, mix_ = list_view_ ? 1.f : 0.f, camera_ = speed_ = impulse_ = {};
         entry_ = open_;
-        (void)app;
         set_art();
     }
 
