@@ -852,14 +852,22 @@ In a shared game (`Netplay`, `src/session/netplay`), every member runs the same 
 
 ### How it stays in sync
 
-The host's game is the reference, and it never waits. Guests send their buttons. The host applies them on the frame in which they arrive and sends everyone the state of every controller for each frame. Guests play those frames as they arrive, two or more frames behind (`target_`, which increases when they arrive irregularly).
+The host's game is the reference, and it never waits. Guests send their buttons, and the host sends everyone the state of every controller for each frame. Everybody plays the same frames with the same input, so the game stays the same, and nobody can stop it for the others.
 
-This way nobody can stop the game for the others, and it stays the same for everyone. Someone who joins midway receives the complete state once and continues from there. So does anyone who loses sync: every two seconds, the host sends a checksum of its memory.
+Someone who joins midway receives the complete state once and continues from there. So does anyone who loses sync: every two seconds, the host sends a checksum of its memory. It takes two wrong ones in a row, because some cores (Genesis Plus GX, mGBA) differ for a moment after loading a state, and more each time a new state doesn't help. The guest keeps playing until the state has arrived, and the host compresses it in a thread.
 
-Two alternatives were considered:
+**Ahead of the host**, with a direct connection:
 
-- Everyone equal, each waiting for the others. One bad connection would affect everyone.
-- Predicting the other players' input and rolling back when wrong. This runs many extra frames on every computer. It may be added later on top of the current design, to hide the delay from guests.
+- The guest runs ahead of the host by about the ping. Each input is tagged with the frame it is for (`i`) and arrives just before the host plays that frame. Their own buttons respond immediately.
+- The buttons of the others are predicted: they stay as they were. When the frames of the host arrive (`g`) and a prediction was wrong, the guest goes back to the snapshot of that frame and plays again from there (`settle`), without sound. Only guests do this. The host never goes back.
+- How far ahead is measured, not calculated from the ping: the host says which input it already has with each frame, and 97% have to be on time (`missing`).
+- Playing frames again has to fit in a frame. The cost is measured, and it sets how many can be predicted (`most_`). If the host is farther than that, the guest's own buttons get a few frames of delay (`delay_`).
+
+**Behind the host**, in the other cases: through the server, where every message counts, with a host of an older version, or with a core that can't go back. That is one that draws with the graphics card, is too slow, or doesn't play the same frames again from a snapshot (`try_rewind`, tested when joining; losing sync again right after getting a new state also counts). The guest plays the frames of the host as they arrive, and keeps as many of them waiting as the connection needs.
+
+In both, the guest follows the pace of its own screen, like any game, and corrects it when needed: by a whole frame if the screen runs at the speed of the game, otherwise by going slightly faster or slower (`speed`). Following a clock of its own with a small buffer showed 5 to 15 repeated or skipped frames per second, even on the same network.
+
+A rejected alternative: everyone equal, each waiting for the others. One bad connection would affect everyone.
 
 ### Rules
 

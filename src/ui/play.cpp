@@ -239,7 +239,9 @@ public:
         }
         if (net && !net->hosts()) {
             Silence silence;
-            if (net->play(*session_, dt, 0, {}, silence)) frame_ = session_->frame(), seen_ = true;
+            const int64_t was = net->frame();
+            step(app, dt, silence, {});
+            seen_ = seen_ || (net->begun() && net->frame() != was);
         } else if (net) net->play(*session_, dt, 0, {}, still_silent_);
         if (!seen_ && !(net && !net->hosts())) {
             Silence silence;
@@ -280,13 +282,14 @@ public:
         else if (std::fabs(app.refresh - fps) < 0.35 && std::fabs(pace_ * app.refresh - 1) < 0.03) steps = dt > 1.6 / fps ? 2 : 1;
         else {
             // Hidden windows run less often, so netplay has to catch up in larger steps.
-            owed_ = std::min(owed_ + dt * fps, along_ ? 12.0 : 4.0);
+            const bool follows = along_ && app.net && !app.net->hosts();
+            owed_ = std::min(owed_ + dt * fps * (follows ? app.net->speed() : 1), along_ ? 12.0 : 4.0);
             steps = int(owed_);
             owed_ -= steps;
         }
         const bool measured = app.settings.stats.on && !waiting_;
         const auto began = std::chrono::steady_clock::now();
-        if (along_ && app.net && !waiting_) steps = app.net->play(*session_, dt, steps, pads[0], audio);
+        if (along_ && app.net && (!waiting_ || !app.net->hosts())) steps = app.net->play(*session_, dt, steps, pads[0], audio);
         else
             for (int i = 0; i < steps; ++i) session_->step(pads, audio);
         frame_ = session_->frame();

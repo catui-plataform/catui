@@ -1126,7 +1126,7 @@ void App::hear_net() {
             if (net) net->way(id, direct, ways_[id]);
         } else if (text.rfind("start ", 0) == 0 && id == party.leader) try {
                 running_ = Netplay::Start::from(Json::parse(text.substr(6)));
-                if (net && net->begun() && net->start().game == running_->game && net->start().rom == running_->rom) net->follow(id, running_->run), tell_net();
+                if (net && net->begun() && net->start().game == running_->game && net->start().rom == running_->rom) net->follow(id, *running_), tell_net();
                 else {
                     if (net) net->retire(), close_games();
                     join_run();

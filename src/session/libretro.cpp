@@ -431,21 +431,23 @@ public:
     }
     void desktop(const Desktop& d) override { mouse_ = d; }
 
-    std::vector<uint8_t> whole() override {
+    std::vector<uint8_t> snapshot(std::vector<uint8_t> reuse = {}) override {
         const CoreGl::Inside inside(gl_);
-        std::vector<uint8_t> data(api_.serialize_size());
-        if (data.empty() || !api_.serialize(data.data(), data.size())) data.clear();
-        return data;
+        // Asking for the size takes as long as the snapshot in some cores.
+        if (reuse.empty() || quirks_ & RETRO_SERIALIZATION_QUIRK_CORE_VARIABLE_SIZE) reuse.resize(api_.serialize_size());
+        if (reuse.empty() || !api_.serialize(reuse.data(), reuse.size())) reuse.clear();
+        return reuse;
     }
-    bool whole(const std::vector<uint8_t>& data) override {
+    bool restore(const std::vector<uint8_t>& data) override {
         const CoreGl::Inside inside(gl_);
         return !data.empty() && api_.unserialize(data.data(), data.size());
     }
+    bool can_rewind() const override { return !gl_.asked() && can_save_state(); }
     std::string kind() const override { return kind_; }
     uint64_t mark() override {
         if (const void* ram = api_.get_memory_data(RETRO_MEMORY_SYSTEM_RAM))
             if (const size_t size = api_.get_memory_size(RETRO_MEMORY_SYSTEM_RAM)) return fingerprint(ram, size);
-        const std::vector<uint8_t> all = whole();
+        const std::vector<uint8_t> all = snapshot();
         return fingerprint(all.data(), all.size());
     }
     // For more than two players on a console with two ports, plug the multitap the core offers into

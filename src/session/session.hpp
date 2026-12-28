@@ -136,8 +136,10 @@ public:
     virtual void reset() {}
     // Used by netplay: full state, core name and version, a hash of the memory to detect desyncs,
     // and the number of players.
-    virtual std::vector<uint8_t> whole() { return {}; }
-    virtual bool whole(const std::vector<uint8_t>&) { return false; }
+    // snapshot: `reuse` is an old one, to avoid allocating.
+    virtual std::vector<uint8_t> snapshot([[maybe_unused]] std::vector<uint8_t> reuse = {}) { return {}; }
+    virtual bool restore(const std::vector<uint8_t>&) { return false; }
+    virtual bool can_rewind() const { return false; }  // Snapshots are quick enough to take one every frame.
     virtual std::string kind() const { return ""; }
     virtual uint64_t mark() { return 0; }
     virtual void seats(int) {}
