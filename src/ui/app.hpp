@@ -300,6 +300,7 @@ public:
     void show(std::unique_ptr<Screen> next) { next_ = std::move(next); }
     // Only one game can be open. It stays paused while another screen is visible.
     Screen* open_game();
+    const Game* shown_game();  // The one others can see, or null.
     void leave_game(std::unique_ptr<Screen> next);
     void open_settings(std::string_view part, std::string_view option);
     void back_to_game();

@@ -744,9 +744,11 @@ void PlayerPage::draw_me(App& app, Canvas& c, const Rect& r) {
     const Color color = status_color(app, s);
     const Rect was = c.clip();
     c.set_clip(intersect(was, {from, cover.bottom() + 18, room, 12}));
-    c.text(from, cover.bottom() + 21 + int(std::lround((1 - in) * 9)), status_name(s), see_through(app.settings.dark ? color : mix(color, brand::ink, 0.45f), in));
+    const Game* game = app.shown_game();
+    const std::string now = ellipsis(game ? game->name : status_name(s), room - (app.leads() ? tag_width(kHost) + 7 : 0));
+    c.text(from, cover.bottom() + 21 + int(std::lround((1 - in) * 9)), now, see_through(app.settings.dark ? color : mix(color, brand::ink, 0.45f), in));
     c.set_clip(was);
-    if (app.leads()) draw_tag(c, from + Canvas::text_width(status_name(s)) + 7, cover.bottom() + 19, kHost, brand::orange);
+    if (app.leads()) draw_tag(c, from + Canvas::text_width(now) + 7, cover.bottom() + 19, kHost, brand::orange);
 }
 
 // Settings::refuses is inverted, so an option is on when the bit is not set.

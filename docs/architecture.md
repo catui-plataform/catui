@@ -739,7 +739,7 @@ Only one bubble is drawn per frame. The home draws it below its popups. On other
 
 ### Status
 
-`Status` belongs to the player and is saved in their settings.
+`Status` belongs to the player and is saved in their settings. While a game is open, its name takes the place of the status on their page, in the colour of the status. It is the same name friends receive (`App::shown_game`), so while hidden, or with "show the game" off, the status stays.
 
 - **Busy**: nothing from other people appears on any screen (notifications, friends), and there is no sound. Messages are kept and counted. The player's own experience and levels are still shown.
 - **Hidden**: friends see the player as away, and Discord is not told what is being played (`App::presence`). The Discord switch in the integrations is shown as off, and turning it on makes the player available.

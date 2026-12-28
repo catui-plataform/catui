@@ -951,8 +951,7 @@ void App::together() {
     if (!settings.inside) return friends.close(), in_party() ? leave_party() : void();
     if (const std::string of = profile_config_dir().string(); of != account_of_) account_of_ = of, account.load(), friends.close(), friends_next_ = 0, coming_picture_.clear();
     const Profile* who = profiles.active();
-    const Screen* open = open_game();
-    const Game* g = open && settings.status != Status::Hidden && !(settings.refuses & kNoGame) ? open->open_game() : nullptr;
+    const Game* g = shown_game();
     if (const std::string of = who && who->avatar.picture ? who->id : ""; of != my_picture_of_) {
         my_picture_of_ = of, my_picture_.clear();
         const Image none, &own = of.empty() ? none : profile_picture(*who);
@@ -1307,6 +1306,11 @@ void App::presence() {
 }
 
 Reading App::reading(const Sensors::Processes& game) { return visible ? sensors.read(game) : Reading::made_up(); }
+
+const Game* App::shown_game() {
+    const Screen* open = settings.status != Status::Hidden && !(settings.refuses & kNoGame) ? open_game() : nullptr;
+    return open ? open->open_game() : nullptr;
+}
 
 Screen* App::open_game() {
     if (screen_ && screen_->open_game()) return screen_.get();
