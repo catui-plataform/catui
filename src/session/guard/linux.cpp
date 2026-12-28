@@ -104,12 +104,22 @@ static CatuiSDLContext* catui_sdl_context(int major) {
     }
     return context.module ? &context : nullptr;
 }
+extern "C" int32_t SDL_DYNAPI_entry(uint32_t version, void* table, uint32_t bytes);
+// An old SDL2 (like the one of Outlast) also finds this function in place of its own, without having
+// asked for it, and would wait forever for its table. Gives it what its own returns.
+static int32_t own_dynapi(void* caller, uint32_t version, void* table, uint32_t bytes) {
+    Dl_info info{};
+    void* module = dladdr(caller, &info) ? dlopen(info.dli_fname, RTLD_NOW | RTLD_NOLOAD) : nullptr;
+    const auto own = module ? reinterpret_cast<decltype(&SDL_DYNAPI_entry)>(lookup(module, "SDL_DYNAPI_entry")) : nullptr;
+    return own && own != &SDL_DYNAPI_entry ? own(version, table, bytes) : -1;
+}
 // SDL_DYNAMIC_API points to this library, so SDL calls this first. We return an error to make SDL
 // fill the table with its own functions (it logs "Using the default SDL"). A thread waits for that
 // and then replaces the joystick functions, long before the emulator uses them.
 extern "C" int32_t SDL_DYNAPI_entry(uint32_t version, void* table, uint32_t bytes) {
     auto* channel = pad_channel();
-    if ((version != 1 && version != 2) || !channel || channel->major.load() != int(version) + 1 || !table || bytes % sizeof(void*)) return -1;
+    if (!channel) return own_dynapi(__builtin_return_address(0), version, table, bytes);
+    if ((version != 1 && version != 2) || channel->major.load() != int(version) + 1 || !table || bytes % sizeof(void*)) return -1;
     auto** slots = static_cast<void**>(table);
     const size_t count = bytes / sizeof(void*), watched = catui_dynapi_index(version, version == 1 ? "SDL_NumJoysticks" : "SDL_GetJoysticks");
     if (watched >= count) return fprintf(stderr, "[catui guard] controllers: an SDL too old for them\n"), -1;

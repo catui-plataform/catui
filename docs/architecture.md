@@ -1215,6 +1215,8 @@ The controllers are added through SDL's own mechanism, `SDL_DYNAMIC_API`, which 
 1. The guard answers no, so SDL fills its table with its own functions.
 2. A guard thread replaces the few functions related to controllers. Programs that look up SDL functions by name get them from `dlsym`.
 
+Without controllers to add, the guard passes the call on to the SDL that made it. An old SDL2, like the one of Outlast, finds the function of the guard instead of its own, and with a refusal it would wait forever.
+
 The SDL that runs is therefore always the emulator's own, whatever its version. shadPS4 and Eden have SDL versions newer than any release (3.5 and 2.33) built into the program, which no SDL shipped with CATui could replace, as the Godot version tried to do.
 
 The virtual controllers are created when SDL starts its joystick support, because Eden opens only the ones it finds at that moment. The session log says whether the emulator created them.
