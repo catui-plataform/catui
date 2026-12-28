@@ -34,7 +34,7 @@ void Account::save() const {
     Json j = Json::object();
     j["token"] = token, j["name"] = name, j["discord"] = discord, j["password"] = password, j["version"] = version, j["page"] = page, j["rename_at"] = rename_at, j["tags"] = Json(Json::Array(tags.begin(), tags.end()));
     const std::string text = j.dump(2);
-    if (write_file(file(), text.data(), text.size())) fs::permissions(file(), fs::perms::owner_read | fs::perms::owner_write, ec);
+    if (write_file(file(), text.data(), text.size(), true)) fs::permissions(file(), fs::perms::owner_read | fs::perms::owner_write, ec);
 }
 
 bool AccountLink::write(const char* what, Json::Object with) {

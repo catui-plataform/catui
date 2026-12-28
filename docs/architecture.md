@@ -112,7 +112,7 @@ A frame never waits for the disk. On a busy or failing SSD a single read takes l
 
 - `Animations` reads the next frames of what is playing.
 - `Mixer` loads game sounds.
-- `write_later` writes the home, the profile page and the settings. Until a file is written, `read_file` returns its new content. Closing CATui, Android suspending it and deleting a profile wait for the writes (`finish_writes`).
+- `write_later` writes the home, the profile page and the settings, through `write_kept` (see [Files and folders](#files-and-folders)). Until a file is written, `read_file` returns its new content. Closing CATui, Android suspending it and deleting a profile wait for the writes (`finish_writes`).
 - `Libretro` writes the battery memory while playing. When a game closes, or Android may end the app, it waits for the write (`flush(true)`).
 - `App` reads all assets once after opening, so the system has them in memory before their first use.
 
@@ -275,7 +275,16 @@ Only `config_dir()` and `data_dir()` know these paths, with `profile_config_dir(
 
 In 1.0.0 both folders were called `catui2`. `move_old_folders` (`core/old_folders`) renames them at the start, along with the paths and links saved inside them. It does nothing while another CATui is open. The config folder is renamed last, so an interrupted move is finished at the next start.
 
+If a folder called `catui` already exists beside the old one, its contents are joined (`join_old_folders`). An unused `catui` is renamed to `catui-unused1`, and whatever exists in both stays in `catui-old1`. Ignoring the old folder would look like losing everything.
+
 Files are written under a temporary name and then renamed, so a crash never leaves a partial file.
+
+What the player set up (`profiles.json`, `config.json`, `home.json`, `page.json`, `art.json`) goes through `core/kept`, because losing it is much worse than losing anything else:
+
+- It is flushed to the disk before the rename. Otherwise a power cut, common on projectors and TV boxes, can leave an empty file.
+- The version from the previous session is kept as `.bak`, and is used if the file is damaged. A damaged file without a backup is renamed to `.damaged`, never overwritten.
+- A file that exists but cannot be read is tried again for a second. An antivirus often locks files right after an update, and treating it as missing would replace it with the defaults.
+- A profile that has a folder but is not in `profiles.json` is added back (`Profiles::find_lost`).
 
 ## Typing
 

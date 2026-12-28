@@ -9,7 +9,7 @@
 #include <ctime>
 #include <utility>
 
-#include "core/json.hpp"
+#include "core/kept.hpp"
 #include "core/launcher.hpp"
 #include "core/profiles.hpp"
 #include "gfx/present.hpp"
@@ -202,26 +202,17 @@ void Settings::save_defaults() {
     save();
 }
 
-static Json read_json(const fs::path& file) {
-    try {
-        if (std::string text = read_text(file); !text.empty())
-            if (Json out = Json::parse(text); out.is_object()) return out;
-    } catch (const std::exception& e) {
-        log("%s: %s", file.string().c_str(), e.what());
-    }
-    return Json::object();
-}
 static bool dark_in(const Json& me) { return me["theme"].str_or("dark") != "light"; }
 
 const Theme& theme_of(const Profile& p) {
-    const Json me = read_json(profile_folder(p) / "config.json");
+    const Json me = read_kept(profile_folder(p) / "config.json");
     return theme_colors(dark_in(me), me["tint"].str_or(""));
 }
 
 void Settings::wear(bool in) {
     const int version = look.version;
     inside = in, look = defaults;
-    const Json me = in ? read_json(profile_config_dir() / "config.json") : Json::object();
+    const Json me = in ? read_kept(profile_config_dir() / "config.json") : Json::object();
     dark = dark_in(me);
     tint = tint_of(me["tint"].str_or("")).id;
     screen_keyboard = me["screen_keyboard"].as_bool(true);  // Always on without a profile.
@@ -252,8 +243,8 @@ void Settings::load() {
     shipped = defaults;
     // config.json of this computer (folders, sound, window) and of the profile (look, language). A
     // root profile uses the same file for both.
-    const Json j = computer = read_json(config_dir() / "config.json");
-    const Json me = profile_config_dir() == config_dir() ? j : read_json(profile_config_dir() / "config.json");
+    const Json j = computer = read_kept(config_dir() / "config.json");
+    const Json me = profile_config_dir() == config_dir() ? j : read_kept(profile_config_dir() / "config.json");
     wear(inside);
     std::string language = me["language"].str_or("");
     portuguese = language.empty() ? system_portuguese() : language == "pt";
@@ -578,10 +569,10 @@ void Settings::save() const {
     me["party_overlay"] = together;
     if (Json mine = look_json(look, defaults); mine.size()) me["look"] = mine;
     if (apart && inside) {
-        write_later(profile_config_dir() / "config.json", me.dump(2) + "\n");
+        write_kept(profile_config_dir() / "config.json", me);
     }
     // A root profile also uses this file, so keep its values if another profile is active.
-    Json j = apart || !inside ? read_json(config_dir() / "config.json") : me;
+    Json j = apart || !inside ? read_kept(config_dir() / "config.json") : me;
     j["fullscreen"] = fullscreen;
     j["volume"] = volume;
     j["music_volume"] = music_volume, j["interface_volume"] = interface_volume, j["games_volume"] = games_volume;
@@ -604,14 +595,14 @@ void Settings::save() const {
         if (!c.games.empty()) one["games"] = c.games.string();
         j["cores"].push(one);
     }
-    Json now = read_json(config_dir() / "config.json");
+    Json now = read_kept(config_dir() / "config.json");
     for (const auto& [key, value] : j.obj())
         if (!now.has(key) || !computer.has(key) || std::as_const(computer)[key].dump() != value.dump()) now[key] = value;
     if (computer.is_object())
         for (const auto& [key, value] : computer.obj())
             if (!j.has(key)) now.obj().erase(key);
     computer = std::move(j);
-    write_later(config_dir() / "config.json", now.dump(2) + "\n");
+    write_kept(config_dir() / "config.json", now);
 }
 
 App::App(bool visible) : guest(visible ? guest_name() : "guest4334"), visible(visible) {

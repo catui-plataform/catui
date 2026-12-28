@@ -12,8 +12,9 @@ namespace fs = std::filesystem;
 
 std::optional<std::vector<uint8_t>> read_file(const fs::path& path);
 std::string read_text(const fs::path& path);  // Returns an empty string if the file is missing.
-bool write_file(const fs::path& path, const void* data, size_t size);
-// don't mix with write_file on the same file
+// flush: make sure it survives a power loss. Slow, so not for the main thread.
+bool write_file(const fs::path& path, const void* data, size_t size, bool flush = false);
+// Flushed, on another thread. Don't mix with write_file on the same file.
 void write_later(const fs::path& path, std::string data);
 void finish_writes();  // call before deleting these files
 // Named lock shared between CATui processes, like the active profile or a running emulator.

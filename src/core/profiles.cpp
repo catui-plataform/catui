@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cstdlib>
 
-#include "core/json.hpp"
+#include "core/kept.hpp"
 
 namespace catui {
 
@@ -31,14 +31,9 @@ static std::vector<Profile> listed(const Json& j) {
 }
 
 void Profiles::refresh() {
-    std::vector<Profile> now;
-    try {
-        const std::string text = read_text(index_file());
-        if (text.empty()) return;
-        now = listed(Json::parse(text));
-    } catch (const std::exception& e) {
-        return log("profiles.json: %s", e.what());
-    }
+    const Json index = read_kept(index_file());
+    if (!index["profiles"].is_array()) return;
+    std::vector<Profile> now = listed(index);
     if (const Profile* me = active()) {
         const auto it = std::find_if(now.begin(), now.end(), [&](const Profile& p) { return p.id == me->id; });
         if (it != now.end()) *it = *me;
@@ -47,26 +42,38 @@ void Profiles::refresh() {
     all_ = std::move(now);
 }
 
+// Profiles with a folder that are not in the list, because it was damaged. Deleting a profile deletes
+// its folder too.
+void Profiles::find_lost() {
+    std::error_code ec;
+    for (fs::directory_iterator it(config_dir() / "profiles", ec), end; !ec && it != end && can_add(); it.increment(ec)) {
+        const std::string id = it->path().filename().string();
+        if (std::any_of(all_.begin(), all_.end(), [&](const Profile& p) { return p.id == id; })) continue;
+        const Json config = read_kept(it->path() / "config.json");
+        if (!config.size()) continue;
+        Profile p{id, config["player"].str_or(id)};
+        std::error_code none;
+        p.avatar.picture = fs::exists(it->path() / "avatar.png", none);
+        log("profile %s was not in the list", id.c_str());
+        all_.push_back(std::move(p));
+    }
+}
+
 void Profiles::load() {
     all_.clear(), active_.clear();
-    Json j;
-    try {
-        if (std::string text = read_text(index_file()); !text.empty()) j = Json::parse(text);
-    } catch (const std::exception& e) {
-        log("profiles.json: %s", e.what());
-    }
-    if (j["profiles"].is_array()) {
-        all_ = listed(j);
-        if (!all_.empty()) use(j["last"].str_or(all_[0].id));
-        return;
-    }
-    std::string text = read_text(config_dir() / "config.json");
-    if (text.empty()) return;
-    std::string name;
-    try {
-        name = Json::parse(text)["player"].str_or("");
-    } catch (const std::exception&) {
-    }
+    const Json j = read_kept(index_file());
+    all_ = listed(j);
+    const size_t known = all_.size();
+    find_lost();
+    if (!all_.empty()) use(all_[0].id), use(j["last"].str_or(""));
+    if (all_.size() > known) save();
+    if (j["profiles"].is_array()) return;
+    // There is no list, so the main folder may have a root profile, alone or beside the others.
+    std::error_code ec;
+    if (!all_.empty() && !fs::exists(config_dir() / "home.json", ec) && !fs::exists(config_dir() / "page.json", ec) && !fs::exists(config_dir() / "account.json", ec)) return;
+    const Json config = read_kept(config_dir() / "config.json");
+    if (!config.size()) return;
+    std::string name = config["player"].str_or("");
     if (name.empty()) {
         name = user_name();
         if (name.empty()) name = "player";
@@ -95,8 +102,7 @@ void Profiles::write() const {
         if (p.xp) it["xp"] = p.xp;
         j["profiles"].push(it);
     }
-    const std::string text = j.dump(2) + "\n";
-    write_file(index_file(), text.data(), text.size());
+    write_kept(index_file(), j);
 }
 
 const Profile* Profiles::active() const {
@@ -158,7 +164,8 @@ void Profiles::remove(const std::string& id) {
     finish_writes();
     std::error_code ec;
     if (gone.root) {
-        for (const char* file : {"home.json", "page.json", "art.json", "avatar.png", "banner.png"}) fs::remove(config_dir() / file, ec);
+        for (const char* file : {"home.json", "page.json", "art.json"}) remove_kept(config_dir() / file);
+        for (const char* file : {"avatar.png", "banner.png"}) fs::remove(config_dir() / file, ec);
         for (const char* folder : {"saves", "states", "mods"}) fs::remove_all(data_dir() / folder, ec);
     // Make sure we only delete a folder inside profiles/.
     } else if (fs::path(gone.id).filename() == gone.id && gone.id != "." && gone.id != "..")

@@ -54,6 +54,7 @@ public:
 
 private:
     void write() const;
+    void find_lost();
     std::vector<Profile> all_;
     std::string active_;
 };

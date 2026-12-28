@@ -76,7 +76,7 @@ void write_later(const fs::path& path, std::string data) {
             const std::lock_guard hold(w.lock);
             if (!latest()) return;
         }
-        if (!write_file(path, text->data(), text->size())) log("could not write %s", path.string().c_str());
+        if (!write_file(path, text->data(), text->size(), true)) log("could not write %s", path.string().c_str());
         const std::lock_guard hold(w.lock);
         if (latest()) w.pending.erase(path);
     });
@@ -103,7 +103,17 @@ std::string read_text(const fs::path& path) {
     return data ? std::string(data->begin(), data->end()) : "";
 }
 
-bool write_file(const fs::path& path, const void* data, size_t size) {
+// Without this, a power loss after the rename can leave an empty file.
+static void flush_to_disk(const fs::path& path) {
+#ifdef _WIN32
+    const HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file != INVALID_HANDLE_VALUE) FlushFileBuffers(file), CloseHandle(file);
+#else
+    if (const int file = ::open(path.c_str(), O_RDONLY | O_CLOEXEC); file >= 0) ::fsync(file), ::close(file);
+#endif
+}
+
+bool write_file(const fs::path& path, const void* data, size_t size, bool flush) {
     std::error_code ec;
     fs::create_directories(path.parent_path(), ec);
     fs::path part = path;
@@ -114,7 +124,11 @@ bool write_file(const fs::path& path, const void* data, size_t size) {
         out.flush();
         if (!out) return false;
     }
+    if (flush) flush_to_disk(part);
     fs::rename(part, path, ec);
+#ifndef _WIN32
+    if (flush && !ec) flush_to_disk(path.parent_path());
+#endif
     return !ec;
 }
 

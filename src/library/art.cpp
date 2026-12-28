@@ -7,7 +7,7 @@
 #include <set>
 #include <thread>
 
-#include "core/json.hpp"
+#include "core/kept.hpp"
 #include "core/profiles.hpp"
 #include "library/media.hpp"
 
@@ -240,20 +240,14 @@ void ArtBook::load() {
     if (from_ == profile_config_dir()) return;
     from_ = profile_config_dir(), logo_.clear(), sound_[0].clear(), sound_[1].clear();
     for (Worn& p : places_) p = {};
-    try {
-        const std::string text = read_text(book_file());
-        if (text.empty()) return;
-        const Json j = Json::parse(text);
-        for (int p = 0; p < int(std::size(kNames)); ++p) {
-            for (const auto& [game, art] : j[kNames[p][0]].obj()) places_[p].art[game] = art.str_or("");
-            for (const auto& [game, crop] : j[kNames[p][1]].obj()) places_[p].crop[game] = crop_of(crop);
-        }
-        for (const auto& [game, logo] : j["logo"].obj()) logo_[game] = logo.str_or("");
-        for (int p = 0; p < 2; ++p)
-            for (const auto& [game, sound] : j[kSounds[p]].obj()) sound_[p][game] = sound.str_or("");
-    } catch (const std::exception& e) {
-        log("art.json: %s", e.what());
+    const Json j = read_kept(book_file());
+    for (int p = 0; p < int(std::size(kNames)); ++p) {
+        for (const auto& [game, art] : j[kNames[p][0]].obj()) places_[p].art[game] = art.str_or("");
+        for (const auto& [game, crop] : j[kNames[p][1]].obj()) places_[p].crop[game] = crop_of(crop);
     }
+    for (const auto& [game, logo] : j["logo"].obj()) logo_[game] = logo.str_or("");
+    for (int p = 0; p < 2; ++p)
+        for (const auto& [game, sound] : j[kSounds[p]].obj()) sound_[p][game] = sound.str_or("");
 }
 
 fs::path ArtBook::worn(ArtPlace place, const fs::path& game) {
@@ -340,8 +334,7 @@ void ArtBook::save() const {
         j[kSounds[p]] = Json::object();
         for (const auto& [g, s] : sound_[p]) j[kSounds[p]][g] = s.string();
     }
-    const std::string text = j.dump(2) + "\n";
-    write_file(book_file(), text.data(), text.size());
+    write_kept(book_file(), j);
 }
 
 // Cache key: file, plus the size if it's not the one used for tiles.
