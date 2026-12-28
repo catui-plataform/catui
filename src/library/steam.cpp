@@ -184,6 +184,7 @@ Manifest manifest_of(const fs::path& exe) {
 struct App {
     struct Way {  // To open it.
         std::string name, program, args, workdir, type, system;
+        bool narrow = false;  // Only for 32 bit systems. Seamless can't hold its window.
     };
     std::string name, type;
     std::vector<Way> ways;
@@ -194,7 +195,7 @@ App app_from(const Vdf& all) {
     App a{common["name"].text, lower(common["type"].text), {}, !all["ufs"]["savefiles"].in.empty()};
     for (const auto& [_, w] : config["launch"].in)
         if (!w["executable"].text.empty() && w["config"]["betakey"].text.empty())
-            a.ways.push_back({w["description"].text, w["executable"].text, w["arguments"].text, w["workingdir"].text, lower(w["type"].text), lower(w["config"]["oslist"].text)});
+            a.ways.push_back({w["description"].text, w["executable"].text, w["arguments"].text, w["workingdir"].text, lower(w["type"].text), lower(w["config"]["oslist"].text), w["config"]["osarch"].text == "32"});
     return a;
 }
 
@@ -212,7 +213,7 @@ void read_piece(const std::string& file, std::map<int64_t, App>& into) {
     b.at = 16;
     const uint32_t count = b.take<uint32_t>(), index = b.take<uint32_t>(), strings = b.take<uint32_t>(), text = b.take<uint32_t>();
     const size_t table = kHeader + size_t(index), data = table + text;
-    if (!b.good || size_t(count) * kEntry != index || data > file.size()) return;
+    if (!b.good || size_t(count) * kEntry > index || data > file.size()) return;
     std::vector<std::string> keys;
     b.at = table;
     for (uint32_t i = 0; i < strings && b.good && b.at < data; ++i) keys.push_back(b.string());
@@ -307,10 +308,12 @@ void find_program(SteamGame& g, const App* app, const fs::path& root) {
 #else
     static const char* const systems[] = {"linux", "windows"};  // Native first, otherwise Proton.
 #endif
-    if (app)
+    for (const bool narrow : {false, true}) {
+        if (!app) break;
         for (const char* system : systems)
             for (const bool main : {true, false}) {  // Then the other ways, like a second edition.
                 for (const App::Way& w : app->ways) {
+                    if (w.narrow != narrow) continue;
                     if (w.system.empty() ? std::string_view(system) != "windows" : w.system.find(system) == std::string::npos) continue;
                     const bool plain = w.type.empty() || w.type == "default" || w.type == "none";
                     if (main ? !plain : !w.type.starts_with("option")) continue;
@@ -327,6 +330,7 @@ void find_program(SteamGame& g, const App* app, const fs::path& root) {
                 }
                 if (!main && !g.ways.empty()) return;  // All of the same system.
             }
+    }
     if (const fs::path file = guess_program(root); !file.empty()) g.ways = {{file.filename().string(), file, {}, {}}};
 }
 
