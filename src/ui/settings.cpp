@@ -646,7 +646,7 @@ std::vector<Option> pc_game_page(App& app, const fs::path& exe) {
     if (g->steam)
         out = {Option::Action, "desinstalar", "uninstall", "a steam pergunta antes", "steam asks first", nullptr,
                [id = g->steam, name = g->name](App& app, int way) {
-                   if (!way) app.ask_steam("uninstall", id, name);
+                   if (!way) app.uninstall_steam(id, name);
                },
                nullptr, nullptr, mask::trash};
     return {card, out};
@@ -1006,7 +1006,7 @@ std::string steam_status(const App& app) {
         case Steam::State::Off: return tr("desligada", "off");
         case Steam::State::Reading: return tr("lendo...", "reading...");
         case Steam::State::Missing: return tr("não encontrada", "not found");
-        case Steam::State::Ready: return std::to_string(app.steam.installed()) + tr(app.steam.installed() == 1 ? " instalado" : " instalados", " installed");
+        case Steam::State::Ready: return std::to_string(app.steam.games().size()) + tr(app.steam.games().size() == 1 ? " jogo" : " jogos", app.steam.games().size() == 1 ? " game" : " games");
     }
     return "";
 }
@@ -1014,10 +1014,9 @@ std::string steam_status(const App& app) {
 std::vector<Option> steam_page(App& app) {
     const Steam::State state = app.steam.state();
     const bool ready = state == Steam::State::Ready, off = state == Steam::State::Off;
-    Option card{Option::Card, "steam", "steam", "seus jogos dela na biblioteca", "your games of it in the library"};
+    Option card{Option::Card, "steam", "steam", "os instalados aparecem na biblioteca", "the installed ones show in the library"};
     card.showcase = true, card.shelf = "steam";
     card.chips = {steam_status(app)};
-    if (ready) card.chips.push_back(std::to_string(app.steam.games().size()) + tr(" na conta", " in the account"));
     // The same rows whatever the state, so nothing moves when it's turned on.
     std::vector<Option> page{card,
                              {Option::Toggle, "sincronizar com a steam", "sync with steam", "só lê os arquivos dela, neste computador", "only reads its files, on this computer",
@@ -1059,7 +1058,7 @@ std::vector<Option> integrations(App& app) {
             half({Option::Submenu, "launchbox", "launchbox", launchbox, launchbox, nullptr, nullptr, nullptr, launchbox_page, kPicture}),
 #ifndef __ANDROID__
             header("lojas de jogos", "game stores"),
-            {Option::Submenu, "steam", "steam", "seus jogos dela na biblioteca", "your games of it in the library", nullptr, nullptr,
+            {Option::Submenu, "steam", "steam", "os instalados aparecem na biblioteca", "the installed ones show in the library", nullptr, nullptr,
              [](App& app) { return steam_status(app); }, steam_page, kPad},
 #endif
             header("enquanto joga", "while you play"),

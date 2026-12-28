@@ -683,20 +683,12 @@ void App::remove_profile() {
     wear_mods();
 }
 
-static std::vector<SteamGame> steam_games(const Steam& steam) {
-    std::vector<SteamGame> out;
-    for (const SteamGame& g : steam.games())
-        if (g.opens()) out.push_back(g);
-    return out;
-}
-
-// Steam downloads and uninstalls its own games. We only ask, and it may ask the player to confirm.
-void App::ask_steam(const char* what, int64_t id, const std::string& game) {
-    const std::string link = steam_link(what, id);
-    if (visible) open_in_system(link), steam.expect();
+// Steam does it, after asking the player.
+void App::uninstall_steam(int64_t id, const std::string& game) {
+    const std::string link = "steam://uninstall/" + std::to_string(id);
+    if (visible) open_in_system(link);
     else log("open %s", link.c_str());
-    mixer.sfx("ok");
-    if (std::string_view(what) != "downloads") alert(tr("veja na steam: ", "see it on steam: ") + game);
+    mixer.sfx("ok"), alert(tr("veja na steam: ", "see it on steam: ") + game);
 }
 
 void App::follow_steam() {
@@ -707,14 +699,14 @@ void App::follow_steam() {
 }
 
 void App::list_steam() {
-    library.set_steam(steam_games(steam), settings.steam_art), library.relist();
+    library.set_steam(steam.games(), settings.steam_art), library.relist();
     if (screen_) screen_->reload(*this);
 }
 
 void App::rescan() {
     protons = proton_packages();
     lossless_dll = find_lossless(settings.lossless_file);
-    library.set_steam(steam_games(steam), settings.steam_art);
+    library.set_steam(steam.games(), settings.steam_art);
     library.scan(settings.game_folders, settings.cores, settings.pc_games, proton_package(protons, settings.proton), settings.game_cores);
     if (screen_) screen_->reload(*this);
 }

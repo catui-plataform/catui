@@ -8,7 +8,6 @@
 #include <cstring>
 #include <fstream>
 #include <map>
-#include <set>
 #include <string_view>
 
 #include "gfx/canvas.hpp"
@@ -186,13 +185,13 @@ struct App {
     struct Way {  // To open it.
         std::string name, program, args, workdir, type, system;
     };
-    std::string name, type, systems, release;
+    std::string name, type;
     std::vector<Way> ways;
     bool cloud = false;
 };
 App app_from(const Vdf& all) {
     const Vdf &common = all["common"], &config = all["config"];
-    App a{common["name"].text, lower(common["type"].text), lower(common["oslist"].text), lower(common["ReleaseState"].text), {}, !all["ufs"]["savefiles"].in.empty()};
+    App a{common["name"].text, lower(common["type"].text), {}, !all["ufs"]["savefiles"].in.empty()};
     for (const auto& [_, w] : config["launch"].in)
         if (!w["executable"].text.empty() && w["config"]["betakey"].text.empty())
             a.ways.push_back({w["description"].text, w["executable"].text, w["arguments"].text, w["workingdir"].text, lower(w["type"].text), lower(w["config"]["oslist"].text)});
@@ -250,23 +249,6 @@ void read_whole(const std::string& file, std::map<int64_t, App>& into) {
         b.at += size;
     }
 }
-// Apps in the licenses of the player. Each package has a header that changed between versions, so
-// they are found by the first key of their data.
-std::set<int64_t> read_packages(const std::string& file) {
-    std::set<int64_t> out;
-    static constexpr std::string_view kFirst("\2packageid\0", 11);
-    const int64_t now = int64_t(std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()));
-    for (size_t at = file.find(kFirst); at != std::string::npos; at = file.find(kFirst, at + 1)) {
-        Bytes b{file, at};
-        const Vdf package = from_binary(b, nullptr);
-        if (!b.good) continue;
-        // Free weekends.
-        if (const int64_t until = number(package["extended"]["expirytime"].text); until && until < now) continue;
-        for (const auto& [_, app] : package["appids"].in) out.insert(number(app.text));
-    }
-    return out;
-}
-
 // Finds a path of Steam inside a folder. On Linux, games made on Windows don't always respect case.
 fs::path inside(const fs::path& root, std::string path) {
     std::replace(path.begin(), path.end(), '\\', '/');
@@ -352,36 +334,12 @@ bool is_game(int64_t id, const std::string& name, const App* app) {
     if (app && !app->type.empty()) return app->type == "game" || app->type == "demo" || app->type == "beta";
     return id != 228980 && !name.starts_with("Proton ") && !name.starts_with("Steam Linux Runtime") && !name.starts_with("Steamworks ");
 }
-bool for_this_system([[maybe_unused]] const App& app) {
-#ifdef _WIN32
-    return app.systems.empty() || app.systems.find("windows") != std::string::npos;
-#else
-    return true;
-#endif
-}
-
 // Date and size of a file, to know if it changed.
 std::string stamp_of(const fs::path& file) {
     std::error_code a, b;
     const auto when = fs::last_write_time(file, a).time_since_epoch().count();
     const uintmax_t size = fs::file_size(file, b);
     return file.filename().string() + (a ? "-" : std::to_string(int64_t(when))) + ":" + (b ? "-" : std::to_string(size)) + ";";
-}
-
-// Last time each game was played, from the account that used Steam last.
-void read_played(const fs::path& root, std::string& stamp, std::map<int64_t, int64_t>& out) {
-    std::string account;
-    const Vdf users = text_file(root / "config/loginusers.vdf");
-    for (const auto& [id, user] : users["users"].in)
-        if (account.empty() || user["MostRecent"].text == "1") account = std::to_string(number(id) - 76561197960265728);
-    const fs::path file = root / "userdata" / account / "config/localconfig.vdf";
-    if (const std::string now = account + stamp_of(file); now == stamp) return;
-    else stamp = now;
-    out.clear();
-    if (account.empty()) return;
-    const Vdf all = text_file(file);
-    for (const auto& [id, app] : all["UserLocalConfigStore"]["Software"]["Valve"]["Steam"]["apps"].in)
-        if (const int64_t when = number(app["LastPlayed"].text); when > 0) out[number(id)] = when;
 }
 
 // Steam makes a cover for the games that have none: the header near the top of a blurred picture.
@@ -499,11 +457,6 @@ fs::path steam_picture(const fs::path& steam, int64_t id, SteamPicture which) {
     return {};
 }
 
-std::string steam_link(const std::string& what, int64_t id) {
-    if (what == "downloads") return "steam://open/downloads";
-    return "steam://" + what + "/" + std::to_string(id);
-}
-
 // The game talks to Steam: it has its library, or its protection (a section of its program).
 static bool needs_steam(const fs::path& root, const fs::path& program) {
     std::string head(4096, '\0');
@@ -592,16 +545,13 @@ void start_steam(Launch& launch, const SteamStart& how, const std::atomic<bool>&
 
 SteamStart Steam::start_of(const fs::path& program, bool allowed) const {
     for (const SteamGame& g : games_)
-        if (g.opens() && program.generic_string().starts_with(g.root.generic_string() + "/")) return {g.id, root_, g.root, g.ways.front().program, g.cloud, allowed};
+        if (program.generic_string().starts_with(g.root.generic_string() + "/")) return {g.id, root_, g.root, g.ways.front().program, g.cloud, allowed};
     return {};
 }
 
 struct Steam::Known {
-    std::string stamp, apps_stamp, played_stamp;  // Dates and sizes of the files, see `read`.
+    std::string stamp, apps_stamp;  // Dates and sizes of the files, see `read`.
     std::map<int64_t, App> apps;
-    std::set<int64_t> owned;
-    std::map<int64_t, int64_t> played;
-    std::map<int64_t, fs::path> covers;
 };
 
 Steam::Read Steam::read(const fs::path& chosen, bool art, Known& known) {
@@ -615,9 +565,9 @@ Steam::Read Steam::read(const fs::path& chosen, bool art, Known& known) {
 
     const fs::path cache = out.root / "appcache";
     // Steam writes the pieces of appinfo one by one, in new files.
-    const std::string apps_stamp = stamp_of(cache / "packageinfo.vdf") + stamp_of(cache / "appinfo.vdf") + stamp_of(cache / "appinfo");
+    const std::string apps_stamp = stamp_of(cache / "appinfo.vdf") + stamp_of(cache / "appinfo");
     std::vector<fs::path> manifests;
-    std::string stamp = apps_stamp + stamp_of(out.root / "config/loginusers.vdf");
+    std::string stamp = apps_stamp;
     for (const fs::path& library : steam_libraries({out.root})) {
         std::vector<fs::path> here;
         for (auto it = fs::directory_iterator(library / "steamapps", ec); !ec && it != fs::directory_iterator(); it.increment(ec))
@@ -629,7 +579,7 @@ Steam::Read Steam::read(const fs::path& chosen, bool art, Known& known) {
     if (stamp == known.stamp) return out.same = true, out;
 
     if (apps_stamp != known.apps_stamp) {
-        known.apps.clear(), known.covers.clear();
+        known.apps.clear();
         std::vector<fs::path> pieces;
         for (auto it = fs::directory_iterator(cache / "appinfo", ec); !ec && it != fs::directory_iterator(); it.increment(ec))
             if (it->path().extension() == ".vdf") pieces.push_back(it->path());
@@ -637,56 +587,31 @@ Steam::Read Steam::read(const fs::path& chosen, bool art, Known& known) {
         share(pieces.size(), [&](size_t i) { read_piece(bytes_of(pieces[i]), read[i]); });
         for (auto& piece : read) known.apps.merge(piece);
         if (known.apps.empty()) read_whole(bytes_of(cache / "appinfo.vdf"), known.apps);
-        known.owned = read_packages(bytes_of(cache / "packageinfo.vdf"));
         known.apps_stamp = apps_stamp;
         if (known.apps.empty()) log("steam: could not read what it knows about its games");
     }
-    read_played(out.root, known.played_stamp, known.played);
 
     const auto about = [&](int64_t id) {
         const auto it = known.apps.find(id);
         return it == known.apps.end() ? nullptr : &it->second;
     };
-    std::map<int64_t, SteamGame> all;
-    for (const int64_t id : known.owned)
-        if (const App* app = about(id); app && !app->name.empty() && is_game(id, app->name, app) && for_this_system(*app) && !app->ways.empty() &&
-                                        (app->release.empty() || app->release == "released"))
-            all[id].id = id, all[id].name = app->name;
     for (const fs::path& file : manifests) {
+        constexpr int64_t kInstalled = 4;  // In StateFlags. The game stays playable while it's updated.
         Manifest m;
-        if (!read_manifest(file, m)) continue;
+        if (!read_manifest(file, m) || !(number(m.state["StateFlags"].text) & kInstalled) || !fs::is_directory(m.root, ec)) continue;
         const App* app = about(m.id);
         const std::string name = m.state["name"].text;
-        if (!is_game(m.id, name, app) || all[m.id].state == SteamGame::Installed) continue;
-        SteamGame& g = all[m.id];
-        g.id = m.id;
-        if (g.name.empty()) g.name = name.empty() ? m.root.filename().string() : name;
-        // StateFlags of Steam. An installed game stays playable while it's updated.
-        constexpr int64_t kUninstalled = 1, kInstalled = 4;
-        const int64_t flags = number(m.state["StateFlags"].text);
-        if (flags & kInstalled && fs::is_directory(m.root, ec)) {
-            g.state = SteamGame::Installed, g.size = number(m.state["SizeOnDisk"].text);
-            g.root = m.root, g.folder = m.root.filename().string() + " [" + std::to_string(m.id) + "]";
-            find_program(g, app, m.root), g.cloud = app && app->cloud;
-            if (art && g.opens()) copy_pictures(out.root, g);
-        } else if (flags > kUninstalled && !(flags & kInstalled)) {
-            g.state = SteamGame::Coming;
-            const int64_t total = number(m.state["BytesToDownload"].text), got = number(m.state["BytesDownloaded"].text);
-            if (total > 0) g.size = total, g.progress = std::clamp(float(double(got) / double(total)), 0.f, 1.f);
-        }
-    }
-    for (auto& [id, g] : all) {
-        if (g.name.empty()) continue;
-        if (const auto it = known.played.find(id); it != known.played.end()) g.played = it->second;
-        g.cover = known.covers[id];
+        if (!is_game(m.id, name, app) || std::any_of(out.games.begin(), out.games.end(), [&](const SteamGame& g) { return g.id == m.id; })) continue;
+        SteamGame g;
+        g.id = m.id, g.name = app && !app->name.empty() ? app->name : name.empty() ? m.root.filename().string() : name;
+        g.root = m.root, g.folder = m.root.filename().string() + " [" + std::to_string(m.id) + "]";
+        find_program(g, app, m.root), g.cloud = app && app->cloud;
+        if (g.ways.empty()) continue;
+        if (art) copy_pictures(out.root, g);
+        g.cover = steam_picture(out.root, g.id, SteamPicture::Cover);
+        if (g.cover.empty()) g.cover = steam_picture(out.root, g.id, SteamPicture::Header);
         out.games.push_back(std::move(g));
     }
-    share(out.games.size(), [&](size_t i) {
-        SteamGame& g = out.games[i];
-        if (g.cover.empty()) g.cover = steam_picture(out.root, g.id, SteamPicture::Cover);
-        if (g.cover.empty()) g.cover = steam_picture(out.root, g.id, SteamPicture::Header);
-    });
-    for (const SteamGame& g : out.games) known.covers[g.id] = g.cover;
     std::sort(out.games.begin(), out.games.end(), [](const SteamGame& a, const SteamGame& b) {
         const std::string x = lower(a.name), y = lower(b.name);
         return x != y ? x < y : a.id < b.id;
@@ -715,8 +640,6 @@ void Steam::look_again() {
     known_->stamp.clear(), start();
 }
 
-void Steam::expect() { next_ = 0, expects_ = SDL_GetTicks() + 120'000; }
-
 void Steam::start() {
     reading_ = std::async(std::launch::async, [chosen = chosen_, art = art_, known = known_] {
         try {
@@ -739,34 +662,16 @@ bool Steam::update() {
 }
 
 bool Steam::take(Read got) {
-    // More often only while there is something to follow.
-    constexpr uint64_t kCalm = 10'000, kComing = 2'000;
-    const auto& last = got.same ? games_ : got.games;
-    next_ = SDL_GetTicks() + (SDL_GetTicks() < expects_ || std::any_of(last.begin(), last.end(), [](const SteamGame& g) { return g.state == SteamGame::Coming; }) ? kComing : kCalm);
+    next_ = SDL_GetTicks() + 10'000;
     if (got.same) return false;
     const bool first = state_ == State::Reading;
     state_ = got.root.empty() ? State::Missing : State::Ready, root_ = got.root;
     if (got.games == games_ && !first) return false;
-    const auto playable = [](const std::vector<SteamGame>& all) {
-        std::vector<std::pair<int64_t, std::vector<SteamWay>>> out;
-        for (const SteamGame& g : all)
-            if (g.state == SteamGame::Installed) out.emplace_back(g.id, g.ways);
-        return out;
-    };
-    const auto was = playable(games_), now = playable(got.games);
     if (!first)
         for (const SteamGame& g : got.games)
-            if (g.opens() && std::none_of(was.begin(), was.end(), [&](const auto& w) { return w.first == g.id; })) arrived.push_back(g.name);
+            if (std::none_of(games_.begin(), games_.end(), [&](const SteamGame& o) { return o.id == g.id; })) arrived.push_back(g.name);
     games_ = std::move(got.games), ++changes_;
-    return first || was != now;
-}
-
-const SteamGame* Steam::find(int64_t id) const {
-    const auto it = std::find_if(games_.begin(), games_.end(), [&](const SteamGame& g) { return g.id == id; });
-    return it == games_.end() ? nullptr : &*it;
-}
-int Steam::installed() const {
-    return int(std::count_if(games_.begin(), games_.end(), [](const SteamGame& g) { return g.state == SteamGame::Installed; }));
+    return true;
 }
 
 }  // namespace catui

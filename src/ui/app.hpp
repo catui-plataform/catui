@@ -314,7 +314,7 @@ public:
     // Short reply to something the player did. For anything else use `notices`.
     void alert(std::string text);
     void rescan();
-    void ask_steam(const char* what, int64_t id, const std::string& game);  // See steam_link.
+    void uninstall_steam(int64_t id, const std::string& game);
     void follow_steam();  // Call after changing its settings.
     void list_steam();  // Lists its installed games in the library again.
     void use_profile(const std::string& id);
@@ -486,7 +486,7 @@ std::unique_ptr<Screen> make_library(App& app, const fs::path& focus = {});
 // first section.
 std::unique_ptr<Screen> make_settings(App& app, std::string_view part = {}, std::string_view option = {});
 std::unique_ptr<Screen> make_saves(App& app);
-std::unique_ptr<Screen> make_store(App& app, const char* tab = nullptr, const fs::path& game = {});  // tab: "steam", or the first one. game: installed one to focus.
+std::unique_ptr<Screen> make_store(App& app);
 std::unique_ptr<Screen> make_apps(App& app);  // Only while launcher::on().
 std::unique_ptr<Screen> make_profile_page(App& app);
 // from is the Screen::name the game was opened from.

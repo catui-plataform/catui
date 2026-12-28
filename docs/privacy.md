@@ -94,7 +94,7 @@ These are off until you turn them on.
 | | |
 |---|---|
 | **When** | Only after you turn it on in Settings > System > Integrations > Steam |
-| **What is sent** | Nothing. CATui reads Steam's files on your computer: your games, when you last played them and their covers. When you ask to download or uninstall a game, CATui opens Steam, which does it. Games that need Steam are opened by it, so it knows you are playing, as always |
+| **What is sent** | Nothing. CATui reads Steam's files on your computer: the installed games and their covers. When you ask to uninstall a game, CATui opens Steam, which does it. Games that need Steam are opened by it, so it knows you are playing, as always |
 
 Once in your library, these games are like any other: their names are sent to the services of game media that you turned on, and to Discord while you play.
 

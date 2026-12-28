@@ -1276,20 +1276,20 @@ There are volume settings for everything, interface sounds, music and game sound
 
 The games of the player's Steam (`library/steam`) can be in CATui, on Windows and Linux. It is off until turned on in settings > system > integrations > steam.
 
-Everything comes from Steam's own files, without an account, a key or the network. CATui never writes in its folder, except in the game's Windows on Linux (below): downloading and uninstalling are asked with its links (`steam_link`).
+Everything comes from Steam's own files, without an account, a key or the network. CATui never writes in its folder, except in the game's Windows on Linux (below).
+
+Only the installed games are shown, and Steam installs them. Downloading them here was tried with a tab in the store, but every download ended in Steam's own window. Without it, it takes another client of Steam (Aurelia, as in Heroic) or Steam's debugging port. Neither is official, and Steam's terms restrict both, so they could cost the player their account.
 
 | What | File |
 |---|---|
-| Installed games and downloads | `steamapps/appmanifest_<id>.acf` of each library |
-| Games in the account | The licenses in `appcache/packageinfo.vdf` |
+| Installed games | `steamapps/appmanifest_<id>.acf` of each library |
 | Name, type and programs of each game | `appcache/appinfo/appinfo_XX.vdf`, or the single `appcache/appinfo.vdf` of older versions |
-| Last time played | `localconfig.vdf` of the account used last |
 | Pictures | `appcache/librarycache` |
 
-The files in `appcache` are not documented by Valve. Reading them checks every size, and if they change, only the games that are not installed disappear: the installed ones use their manifest and the largest program in their folder (`guess_program`).
+The files in `appcache` are not documented by Valve. Reading them checks every size, and if they change, the games use their manifest and the largest program in their folder (`guess_program`).
 
-- **Reading.** `Steam` reads in a thread, beside the rest of the start. It then compares the dates and sizes of the files every 10 seconds, or every 2 while something is downloading or was just asked for, and reads again only what changed. It stops while a game is open. A game that finishes installing appears in the library with a notification.
-- **Library.** Only installed games are listed (`Library::set_steam`), and the others are in the [store](#games-of-steam). A game the player had already added by hand stays as it was. There is no way to hide one: the player uninstalls it, or turns Steam off.
+- **Reading.** `Steam` reads in a thread, beside the rest of the start. It then compares the dates and sizes of the files every 10 seconds, and reads again only what changed. It stops while a game is open. A game that finishes installing appears in the library with a notification.
+- **Library.** The games are listed by `Library::set_steam`. A game the player had already added by hand stays as it was. There is no way to hide one: the player uninstalls it (its page in the settings asks Steam, which confirms), or turns Steam off.
 - **Page.** Its rows are the same whether Steam is on or not (`Option::idle` dims them), so nothing moves under the player as it's turned on.
 - **Program.** The one Steam would open, with its arguments and folder. On Linux, the native one if installed, and otherwise the Windows one with Proton. If a game has several (another edition), the player chooses in its editor, in the place of the core. The choice is `Game::way`. `Game::path` stays the first program, because everything about a game is kept by its path.
 - **Media folder.** Named after the game's folder and ID (`Game::folder`), because many games have a `game.exe`. The pictures are copied there, and are used by default unless "steam covers" is off. Steam makes a cover for the games that have none, their header over a blur, which looks broken in a circle. It's recognized by comparing the two (`made_up`), and replaced by the header or the large picture, the one with the most contrast in its middle.
@@ -1427,14 +1427,6 @@ Installed cores appear in the settings like those the player imports. `store/ins
 
 `Store` downloads one item at a time. Others wait in a queue, and the next starts when the current one is installed, fails or is cancelled. The speed is calculated from the size of the downloaded file, four times per second (`speed`, `peak`).
 
-### Games of Steam
-
-If the [integration](#steam) is on and Steam was found, the store has a tab with the player's games: those available, by name or last played (View), and those installed. They are not from the catalog. `StoreScreen` makes a `StoreItem` of kind `Steam` for each game, kept until `Steam::changes()`, the search or the order changes, since there can be hundreds. `Store` never sees them.
-
-- Ok asks Steam to download a game, or plays an installed one. View asks Steam to uninstall it. CATui never confirms anything by itself, because Steam does.
-- Each game is its portrait cover, with its name if Steam has no picture of it. Only the covers on the screen are read. They are fine pictures, so the page turns by stretching its layer as a canvas.
-- A game opened here returns here (`make_back`).
-
 ### The store screen
 
 The screen (`ui/store`) is laid out like the settings, with a column of tabs at the left: cores, tools, demos, saves, wallpapers, themes, icons and sounds, meaning first what runs games, then games to try, then what customizes CATui. Any other `category` in the catalog becomes a tab after them, named by its ID, and is listed only if `Store` knows how to install it.
@@ -1460,7 +1452,6 @@ Earlier designs, a column of shelves with a large showcase and a strip describin
 - In the queue, each item has its position in a circle. Ok removes it, and the shoulder buttons move it, with the focus following.
 - View adds every update to the queue.
 - The history shows what the store installed (`installed.json`). X clears it. The items stay installed, and appear again if they are reinstalled.
-- Games that Steam is downloading have a list of their own, first. Their queue belongs to Steam, so Ok opens its downloads.
 - Ok on a line does the same as on its card. On an installed item it asks whether to uninstall it. There is no separate button for this, because Y changes pages.
 
 ## Updates

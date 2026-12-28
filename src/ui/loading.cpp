@@ -36,7 +36,7 @@ public:
     bool busy() const override { return true; }
     bool pointer() const override { return false; }
     Loading(App& app, const Game& game, Handoff from)
-        : game_(game), from_(std::move(from)), card_(app, game, !from_.icon.empty()), back_to_(app.on("library") ? "library" : app.on("store") ? "store" : "home"), job_(std::make_shared<Job>()) {
+        : game_(game), from_(std::move(from)), card_(app, game, !from_.icon.empty()), back_to_(app.on("library") ? "library" : "home"), job_(std::make_shared<Job>()) {
         app.drop_kept_game();
         const Emulator* own = game.emulator.empty() ? nullptr : emulator(game.emulator_id);
         const auto chosen = app.settings.options(game, game.emulator.empty() ? game.core_id : game.emulator_id);
@@ -152,7 +152,6 @@ private:
 }  // namespace
 
 std::unique_ptr<Screen> make_back(App& app, const std::string& from, const fs::path& game) {
-    if (from == "store") return make_store(app, "steam", game);  // The only games opened from there.
     return from == "library" ? make_library(app, game) : make_home(app, game);
 }
 

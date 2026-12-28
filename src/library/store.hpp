@@ -14,8 +14,7 @@ namespace catui {
 inline constexpr const char* kStoreCatalog = "https://raw.githubusercontent.com/catui-plataform/catui-store/main/catalog.json";
 
 struct StoreItem {
-    // Steam: not from the catalog, a game of library/steam shown on the store screen.
-    enum Kind { Core, Seamless, Tool, Steam } kind = Core;
+    enum Kind { Core, Seamless, Tool } kind = Core;
     std::string category;
     std::string id;
     // Icon name in assets/cores.
