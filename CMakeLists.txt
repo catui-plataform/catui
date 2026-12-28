@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(CATui VERSION 1.0.1 LANGUAGES C CXX)
+project(CATui VERSION 1.1.0 LANGUAGES C CXX)
 
 if(POLICY CMP0135)
   cmake_policy(SET CMP0135 NEW)  # no warning for the downloads below
