@@ -17,7 +17,7 @@ constexpr int kEdge = 8, kFace = 25, kRing = kFace + 2, kGap = 6;
 // Balloon with only the signal, and where the text starts when it's open.
 constexpr int kChip = 19, kSignal = 6, kAfter = kSignal + 7 + 8, kName = 90;
 constexpr int kBeside = 6, kPad = 9, kLine = 9, kLines = 4, kRoom = 150, kWidest = kRoom + 60, kKeyApart = 8, kKeyTall = 13, kKeyAbove = 5;
-constexpr int kSheet = 356, kSheetPad = 11, kSheetField = 30, kSheetKeys = 110;
+constexpr int kSheet = 440, kSheetPad = 11, kSheetField = 30, kSheetKeys = 150;
 constexpr float kIn = 0.42f, kOut = 0.24f, kOpen = 0.34f, kShut = 0.18f, kTurn = 0.5f, kHover = 0.16f;
 constexpr size_t kWaiting = 5;
 
@@ -104,7 +104,7 @@ bool PartyOverlay::offers(const App& app) const {
 }
 
 void PartyOverlay::start_text(App& app) {
-    entry_->start("", kPartySaid, true, true), entry_->both_cases();
+    entry_->start("", kPartySaid, true, true);
     app.input.typed.clear();
     app.mixer.sfx("open");
 }

@@ -937,8 +937,8 @@ struct Face {
     }
 };
 Face& face(Font f) {
-    static Face small("fonts/Silkscreen-Bold.ttf", 8), big("fonts/Silkscreen-Bold.ttf", 16), thin("fonts/Silkscreen-Regular.ttf", 8), cased("fonts/PressStart2P-Regular.ttf", 8);
-    return f == Font::Cased ? cased : f == Font::Small ? small : f == Font::Thin ? thin : big;
+    static Face small("fonts/Silkscreen-Bold.ttf", 8), big("fonts/Silkscreen-Bold.ttf", 16), thin("fonts/Silkscreen-Regular.ttf", 8), cased("fonts/PressStart2P-Regular.ttf", 8), cased_big("fonts/PressStart2P-Regular.ttf", 16);
+    return f == Font::Cased ? cased : f == Font::CasedBig ? cased_big : f == Font::Small ? small : f == Font::Thin ? thin : big;
 }
 int next_code(std::string_view s, size_t& i) {
     uint8_t c = uint8_t(s[i++]);
@@ -952,7 +952,7 @@ int Canvas::text_width(std::string_view s, Font font) {
     int w = 0;
     for (size_t i = 0; i < s.size();) w += face(font).get(next_code(s, i)).advance;
     // Don't count the spacing after the last letter.
-    return w ? w - (font == Font::Big ? 2 : 1) : 0;
+    return w ? w - (font == Font::Big || font == Font::CasedBig ? 2 : 1) : 0;
 }
 
 void Canvas::text(int x, int y, std::string_view s, Color c, Font font) {

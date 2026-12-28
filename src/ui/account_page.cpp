@@ -293,7 +293,10 @@ bool AccountPage::spot(App& app, const Canvas& c, const Rect& r, Item item, Fiel
     const auto at = std::find_if(all.begin(), all.end(), [&](const Row& one) { return one.item == item && one.field == field; });
     if (link_.waits() || at == all.end()) return false;
     return app.spots.add(c, r, nullptr, [this, row = int(at - all.begin()), item](App& app) {
-        eye_ = false, focus(app, row);
+        eye_ = false;
+        // a touch screen has no keys to type with
+        if (item == Item::Field && app.settings.screen_keyboard) return let_go(), row_ = row, keys_ = true, bind(app), app.mixer.sfx("open");
+        focus(app, row);
         if (item != Item::Field) let_go(), choose(app, item);
     });
 }

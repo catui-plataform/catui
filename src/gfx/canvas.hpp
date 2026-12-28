@@ -134,8 +134,8 @@ struct Sheet {
 };
 
 // Small and Big: capitals of 5 and 10 pixels. Thin: 5 pixels with thin strokes. Cased: 7 pixels,
-// the only one with lowercase, for passwords and messages.
-enum class Font { Small, Big, Thin, Cased };
+// the only one with lowercase, for what is typed. CasedBig: the same at 14.
+enum class Font { Small, Big, Thin, Cased, CasedBig };
 
 // Image shown behind the canvas wherever it's transparent: the waves or the player's
 // wallpaper. It repeats, and can move in window pixels without redrawing the canvas.

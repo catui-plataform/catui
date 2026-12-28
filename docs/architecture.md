@@ -283,12 +283,12 @@ All text is typed in one component, `TextEntry` (`ui/widgets`): names (profiles,
 
 It works with both types of input:
 
-- **Controller.** An on-screen keyboard, as on consoles. Space, erase, clear and done show their own buttons: Y, X, and Start, which moves to done the first time and confirms the second. The directions wrap around, and the shoulder buttons go to the ends of a row. The hints at the bottom only need to show choose and back.
+- **Controller, mouse or touch.** An on-screen keyboard (`TextEntry::keys`): QWERTY with the digits on top, a page of signs and one of accents, which goes back to the letters after one. Shift is for one letter, and pressed again it locks. Names start with a capital. The keys fill the width and the height they are given. The middle key is space, show for a password, or clear where there are no spaces. On a controller, shift, signs, the middle key, erase and done have buttons: LT, RT, Y, X, and Start, which moves to done the first time and confirms the second. The directions wrap around, and the shoulder buttons go to the ends of a row. The hints at the bottom only need to show choose and back.
 - **Keyboard.** Letters come from the system (`Screen::typing`, `Input::typed`), and Ctrl+V pastes.
 
 Erasing goes on while its button is held, and gets faster (`TextEntry::hold_erase`). It looks at the button itself (`Input::holding`), because the repeats of the system are ignored: a held key must not repeat an action.
 
-The field opens with its current text. The font has only capitals, so text is shown in capitals, but its case is kept.
+The field opens with its current text, shown as it was typed (`Font::Cased`, or `Font::CasedBig` when the longest text fits). The other fonts have only capitals, so elsewhere a name is shown in capitals, but its case is kept.
 
 New fields must use `TextEntry`. The first-time setup, the search and the settings once had separate fields, and each handled keys and pasting differently.
 
@@ -944,8 +944,8 @@ The profile has two names. The display name can be changed at any time and does 
 
 The account page (`ui/account_page`) is in settings > system and is also a step of the first-time setup. It is a regular sign-in form: tabs, fields, one button with "forgot password" beside it and, separately, the other ways to sign in (Discord, with room for more). It was first a menu of ways to sign in, and people did not understand what it was for.
 
-- With a keyboard, fields are typed in directly and Enter moves to the next one, ending on the button. The keys for changing tabs are not shown then. With a controller, Ok opens the on-screen keyboard, which moves from field to field.
-- The password is the only text where capitals matter. It has its own font (`Font::Cased`), a button to show it, and three pages on the on-screen keyboard: lowercase, capitals and symbols.
+- With a keyboard, fields are typed in directly and Enter moves to the next one, ending on the button. The keys for changing tabs are not shown then. Ok on a controller, or a click or touch on a field, opens the on-screen keyboard, which moves from field to field. With it off in the settings, a click only moves to the field.
+- The password is the only text where capitals matter. It is shown in `Font::Cased`, with a button to reveal it.
 - Both tabs are one form, as tall as the longer one. The title and the tabs stay in place and only the difference unfolds. When each was centred separately, everything jumped on changing tabs.
 - The settings have no separate account section, because a profile and its account are one thing. Its rows are above the profile. A guest sees the form. A signed-in player can change the password, link or unlink Discord (unlinking requires a password, or there would be no way to sign in) and delete the account, which requires the password or Discord and then holding Ok. The only way to sign out is to leave the profile.
 

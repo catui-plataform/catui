@@ -1100,20 +1100,69 @@ std::string first_letters(const std::string& s, int n) {
     return s.substr(0, i);
 }
 
-static const char* const kKeys[] = {"ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ0123", "456789-_.!"};
-static const char* const kLower[] = {"abcdefghij", "klmnopqrst", "uvwxyz0123", "456789-_.!"}, *const kSigns[] = {"!@#$%&*()?", "-_=+.,:;'\"", "/\\|<>[]{}^", "~`"};
-static constexpr int kKeyRows = 4, kKeyColumns = 10;
-enum Special { Space, Erase, Clear, Ready, kSpecials };
+static constexpr int kKeyRows = 5;
+static constexpr float kKeyUnits = 10;
+static const char* const kShift[] = {"...#...", "..#.#..", ".#...#.", "###.###", "..#.#..", "..#.#..", "..###.."};
+static const char* const kShiftOn[] = {"...#...", "..###..", ".#####.", "#######", "..###..", "..###..", "..###.."};
+static const char* const kShiftLock[] = {"...#...", "..###..", ".#####.", "#######", "..###..", ".......", "..###.."};
+static const char* const kErase[] = {"..#######", ".##.###.#", "####.#.##", "#####.###", "####.#.##", ".##.###.#", "..#######"};
+static const char* const kCheck[] = {".......", "......#", ".....##", "#...##.", "##.##..", ".###...", "..#...."};
+
+static std::string capital(std::string letter) {
+    if (letter.size() == 1) return upper(letter);
+    // Latin letters with accents: the capital is 0x20 before.
+    const auto last = static_cast<unsigned char>(letter.back());
+    if (letter.size() == 2 && letter[0] == '\xc3' && last >= 0xa0 && last <= 0xbe && last != 0xb7) letter.back() = char(last - 0x20);
+    return letter;
+}
 
 bool TextEntry::on_screen(const App& app) const { return app.settings.screen_keyboard && (!quick_ || app.input.using_gamepad()); }
 
 void TextEntry::start(std::string now, int longest, bool spaces, bool quick) {
-    text = std::move(now), longest_ = longest, spaces_ = spaces, quick_ = quick, secret = seen = cased_ = handle_ = false, page_ = Upper, row_ = column_ = 0, pressed_ = typed_ = refused_ = 1, erases_ = Act::None;
+    text = std::move(now), longest_ = longest, spaces_ = spaces, quick_ = quick, capital_ = spaces && !quick, secret = seen = handle_ = touched_ = false, erases_ = Act::None;
+    page_ = Letters, shift_ = Off, pressed_ = typed_ = refused_ = 1, point(keys(), 1, 0), emptied();
 }
 
+TextEntry::Keys TextEntry::keys() const {
+    Keys all;
+    float x = 0;
+    auto add = [&](Does does, float wide, std::string letter = "") { all.back().push_back({does, std::move(letter), x, wide}), x += wide; };
+    auto row = [&](std::string_view some) {
+        for (size_t i = 0; i < some.size();) {
+            const size_t from = i;
+            do ++i;
+            while (i < some.size() && (static_cast<unsigned char>(some[i]) & 0xc0) == 0x80);
+            const std::string one(some.substr(from, i - from));
+            add(Does::Type, 1, shift_ == Off || page_ == Signs ? one : capital(one));
+        }
+    };
+    static const char* const kLetters[] = {"1234567890", "qwertyuiop", "asdfghjklç", "zxcvbnm"};
+    static const char* const kSigns[] = {"!@#$%&*()?", "-_=+/\\|~^`", "[]{}<>'\":;", ",ºª°€£§¿"};
+    static const char* const kAccents[] = {"áàâãéêíóôõ", "úüçñäëïöèì", "òùîûåæøðýþ", "ßÿ¡¿«»´"};
+    const char* const* const page = page_ == Letters ? kLetters : page_ == Signs ? kSigns : kAccents;
+    for (int i = 0; i < kKeyRows - 1; ++i) {
+        all.emplace_back(), x = 0;
+        const bool last = i == kKeyRows - 2;
+        if (last && page_ != Signs) add(Does::Shift, 1.5f);
+        row(page_ == Letters && i == 2 ? tr("asdfghjklç", "asdfghjkl'") : page[i]);
+        if (last) add(Does::Erase, kKeyUnits - x);
+    }
+    all.emplace_back(), x = 0;
+    add(Does::Signs, 1.5f), add(Does::Accents, 1.5f), add(Does::Middle, 4), add(Does::Type, 1, "."), add(Does::Ready, 2);
+    return all;
+}
+
+void TextEntry::point(const Keys& all, int row, int column) {
+    row_ = row, column_ = std::clamp(column, 0, int(all[size_t(row)].size()) - 1);
+    const Key& k = all[size_t(row_)][size_t(column_)];
+    aim_ = k.at + k.wide / 2;
+}
+void TextEntry::to_ready() { point(keys(), kKeyRows - 1, 99); }
+bool TextEntry::on_ready() const { return keys()[size_t(row_)][size_t(column_)].does == Does::Ready; }
+
 // Gamepad layout based on console keyboards: the focus wraps around, the shoulder buttons go to the
-// ends of the row, X erases, Y inserts a space, and Start moves to Done or confirms if it's already
-// there.
+// ends of the row, the triggers are shift and signs, X erases, Y is the middle key, and Start moves
+// to Done or confirms if it's already there.
 TextEntry::Went TextEntry::act(App& app, Act a) {
     if (!on_screen(app)) {
         if (a == Act::Ok || a == Act::Start || a == Act::Down) return Went::Done;
@@ -1121,26 +1170,27 @@ TextEntry::Went TextEntry::act(App& app, Act a) {
         if (a == Act::Back) hold_erase(app, a);
         return Went::Stay;
     }
-    const int rows = kKeyRows + 1, columns = columns_of(row_);
+    const Keys all = keys();
+    const int columns = int(all[size_t(row_)].size());
     if (a == Act::Up || a == Act::Down) {
-        const int to = (row_ + (a == Act::Down ? 1 : -1) + rows) % rows;
-        if (to == kKeyRows) column_ = std::min(kSpecials - 1, column_ * kSpecials / kKeyColumns);
-        else if (row_ == kKeyRows) column_ = std::min(kKeyColumns - 1, column_ * kKeyColumns / kSpecials + 1);
-        row_ = to, column_ = std::min(column_, columns_of(to) - 1), app.mixer.sfx("nav");
+        row_ = (row_ + (a == Act::Down ? 1 : -1) + kKeyRows) % kKeyRows, column_ = 0;
+        const std::vector<Key>& to = all[size_t(row_)];
+        while (column_ + 1 < int(to.size()) && to[size_t(column_) + 1].at <= aim_) ++column_;
+        app.mixer.sfx("nav");
     } else if (a == Act::Left || a == Act::Right) {
-        column_ = (column_ + (a == Act::Right ? 1 : -1) + columns) % columns, app.mixer.sfx("nav");
+        point(all, row_, (column_ + (a == Act::Right ? 1 : -1) + columns) % columns), app.mixer.sfx("nav");
     } else if (a == Act::PrevPage || a == Act::NextPage) {
         const int to = a == Act::PrevPage ? 0 : columns - 1;
-        if (to != column_) column_ = to, app.mixer.sfx("nav");
+        if (to != column_) point(all, row_, to), app.mixer.sfx("nav");
     } else if (a == Act::Ok) {
-        if (row_ == kKeyRows && column_ == Ready) return pressed_ = 0, Went::Done;
+        if (on_ready()) return pressed_ = 0, Went::Done;
         press_key(app);
-    } else if ((secret && a == Act::Edit) || (cased_ && a == Act::PrevArea)) {
-        if (!secret || a == Act::Edit) page_ = (page_ + 1) % kPages, column_ = std::min(column_, columns_of(row_) - 1);
-        else seen = !seen;
-        app.mixer.sfx("page");
+    } else if (a == Act::PrevArea) {
+        turn_shift(app);
+    } else if (a == Act::NextArea) {
+        turn_page(app, Signs);
     } else if (a == Act::Edit) {
-        pressed_ = 0, app.mixer.sfx(type(" ") ? "nav" : "back");
+        press_middle(app);
     } else if (a == Act::Back) {
         // Backspace only erases, it never leaves the field.
         if (app.input.using_gamepad() || app.input.escape()) return Went::Back;
@@ -1148,8 +1198,8 @@ TextEntry::Went TextEntry::act(App& app, Act a) {
     } else if (a == Act::Notices && app.input.using_gamepad()) {
         hold_erase(app, a);
     } else if (a == Act::Start) {
-        if (row_ == kKeyRows && column_ == Ready) return Went::Done;
-        row_ = kKeyRows, column_ = Ready, app.mixer.sfx("nav");
+        if (on_ready()) return Went::Done;
+        to_ready(), app.mixer.sfx("nav");
     } else if (a == Act::Menu) {
         return Went::Back;
     }
@@ -1158,43 +1208,69 @@ TextEntry::Went TextEntry::act(App& app, Act a) {
 
 void TextEntry::press_key(App& app) {
     pressed_ = 0;
-    if (row_ < kKeyRows) app.mixer.sfx(type(std::string(1, keys_of(row_)[column_])) ? "nav" : "back");
-    else if (cased_ && column_ == (secret ? Space : Clear)) page_ = (page_ + 1) % kPages, app.mixer.sfx("page");
-    else if (secret && column_ == Clear) seen = !seen, app.mixer.sfx("page");
-    else if (column_ == Space) app.mixer.sfx(type(" ") ? "nav" : "back");
-    else if (column_ == Erase) hold_erase(app, Act::Ok);
+    const Key key = keys()[size_t(row_)][size_t(column_)];
+    switch (key.does) {
+        case Does::Type: {
+            const bool typed = type(key.letter);
+            app.mixer.sfx(typed ? "nav" : "back");
+            if (typed && page_ == Accents) page_ = Letters;
+            return;
+        }
+        case Does::Shift: return turn_shift(app);
+        case Does::Erase: return hold_erase(app, Act::Ok);
+        case Does::Signs: return turn_page(app, Signs);
+        case Does::Accents: return turn_page(app, Accents);
+        case Does::Middle: return press_middle(app);
+        case Does::Ready: return;
+    }
+}
+
+void TextEntry::turn_shift(App& app) {
+    if (page_ != Signs) shift_ = (shift_ + 1) % 3, app.mixer.sfx("page");
+}
+
+void TextEntry::turn_page(App& app, int to) {
+    page_ = page_ == to ? int(Letters) : to, app.mixer.sfx("page");
+    point(keys(), row_, column_);
+}
+
+void TextEntry::press_middle(App& app) {
+    if (secret) seen = !seen, app.mixer.sfx("page");
+    else if (spaces_) pressed_ = 0, app.mixer.sfx(type(" ") ? "nav" : "back");
     else clear(app);
 }
 
-const char* TextEntry::keys_of(int row) const { return (!cased_ ? kKeys : page_ == Lower ? kLower : page_ == Upper ? kKeys : kSigns)[row]; }
-int TextEntry::columns_of(int row) const { return row < kKeyRows ? int(std::strlen(keys_of(row))) : int(kSpecials); }
+void TextEntry::emptied() {
+    if (capital_ && text.empty()) shift_ = Once;
+}
 
 bool TextEntry::type(const std::string& letter) {
     if (handle_ && letter == "@") return text.empty();
     if (letters(text) >= longest_ || (letter == " " && (!spaces_ || text.empty() || text.back() == ' '))) return false;
     text += letter, typed_ = 0;
+    if (shift_ == Once) shift_ = Off;
     return true;
 }
 
 void TextEntry::clear(App& app) {
-    if (!text.empty()) gone_ = text, erased_ = 0, text.clear(), typed_ = 1, app.mixer.sfx("back");
+    if (!text.empty()) gone_ = text, erased_ = 0, text.clear(), typed_ = 1, app.mixer.sfx("back"), emptied();
 }
 
 void TextEntry::erase(App& app, bool quiet) {
     if (text.empty()) return;
     const std::string was = text;
-    drop_last_letter(text), gone_ = was.substr(text.size()), erased_ = 0, typed_ = 1;
+    drop_last_letter(text), gone_ = was.substr(text.size()), erased_ = 0, typed_ = 1, emptied();
     if (!quiet) app.mixer.sfx("back");
 }
 
 void TextEntry::hold_erase(App& app, Act by) {
     erase(app);
-    erases_ = by, erase_in_ = 0.4f, erased_letters_ = 0;
+    erases_ = by, erase_in_ = 0.4f, erased_letters_ = 0, touched_ = false;
 }
 
 void TextEntry::update(App& app, double dt) {
     pressed_ += float(dt), typed_ += float(dt), refused_ += float(dt), erased_ += float(dt);
-    if (erases_ != Act::None && (text.empty() || !app.input.holding(erases_))) erases_ = Act::None;
+    if (erases_ != Act::None && (text.empty() || !(touched_ ? app.input.mouse.down : app.input.holding(erases_)))) erases_ = Act::None;
     if (erases_ != Act::None) {
         constexpr int kSlow = 12;  // Letters erased before it gets faster.
         for (erase_in_ -= float(dt); erase_in_ <= 0; erase_in_ += erased_letters_ < kSlow ? 0.06f : 0.03f) erase(app, ++erased_letters_ % 3);
@@ -1211,7 +1287,7 @@ void TextEntry::update(App& app, double dt) {
     }
     app.input.typed.clear();
     app.mixer.sfx(any ? "nav" : "back");
-    row_ = kKeyRows, column_ = Ready;
+    to_ready();
 }
 
 std::vector<Hint> TextEntry::hints(const App& app, const char* back) const {
@@ -1235,71 +1311,91 @@ int draw_password(App& app, Canvas& c, int x, int y, int room, const std::string
 
 void TextEntry::draw(App& app, Canvas& c, const Rect& r, const char* title, const char* empty, float since) {
     const Theme& t = app.theme();
-    c.text(r.x, r.y, title, t.text, Font::Big);
+    const bool fits = Canvas::text_width(title, Font::Big) <= r.w;
+    c.text(r.x, r.y + (fits ? 0 : 3), title, t.text, fits ? Font::Big : Font::Small);
     const int shake = refused_ < 0.3f ? int(std::lround(std::sin(refused_ * 50) * (1 - refused_ / 0.3f) * 4)) : 0;
     const Rect field = Rect{r.x, r.y + 18, r.w, 30}.moved(shake, 0);
     const Color inside = quick_ ? mix(t.panel, t.text, 0.1f) : mix(t.back, t.panel, 0.5f);
     if (quick_) c.fill_round(field.grown(1), mix(t.panel, t.text, 0.26f), app.look.key() + 1);
     c.fill_round(field, inside, app.look.key());
     const std::string count = quick_ && letters(text) < longest_ * 3 / 4 ? "" : std::to_string(letters(text)) + "/" + std::to_string(longest_);
-    const Font font = cased_ ? Font::Cased : Font::Big;
-    const int lead = handle_ ? Canvas::text_width("@", font) + 4 : 0, room = field.w - 24 - lead - Canvas::text_width(count) - 16;
-    std::string shown = cased_ ? text : upper(text);
+    const int beside = field.w - 24 - Canvas::text_width(count) - 16;
+    // Large only when the longest text fits, so the size never changes while typing.
+    const Font font = !secret && !quick_ && (longest_ + handle_) * 16 + 8 <= beside ? Font::CasedBig : Font::Cased;
+    const int tall = font == Font::CasedBig ? 14 : 7, y = field.y + (field.h - tall) / 2;
+    const int lead = handle_ ? Canvas::text_width("@", font) + (tall == 14 ? 8 : 4) : 0, room = beside - lead;
+    std::string shown = text;
     bool cut = false;
     while (!secret && !shown.empty() && Canvas::text_width(shown, font) > room) drop_first_letter(shown), cut = true;
     int x = field.x + 12 + lead;
-    const int y = field.y + 9;
     if (handle_) c.text(field.x + 12, y, "@", app.look.accent, font);
-    if (shown.empty()) c.text(x + 8, y + 2, ellipsis(empty, room), mix(t.dim, t.back, 0.3f));
+    if (shown.empty()) c.text(x + 8, field.cy() - 2, ellipsis(empty, room), mix(t.dim, t.back, 0.3f));
     else if (cut && !handle_) c.text(field.x + 4, y + 2, "...", t.dim);
-    x = secret ? draw_password(app, c, x, y + 1, room, text, seen, this, t.text, inside) : draw_typed(app, c, x, y + (cased_ ? 1 : 0), shown, typed_, cased_ ? gone_ : upper(gone_), erased_, t.text, inside, font);
-    if (int(app.time * 2.2) % 2 == 0) c.fill({x + 2, y - 1, 2, 12}, app.look.accent);
-    c.text(field.right() - 10 - Canvas::text_width(count), y + 2 - (typed_ < 0.09f ? 2 : 0), count, typed_ < 0.16f ? app.look.accent : t.dim);
+    x = secret ? draw_password(app, c, x, y, room, text, seen, this, t.text, inside) : draw_typed(app, c, x, y, shown, typed_, gone_, erased_, t.text, inside, font);
+    if (int(app.time * 2.2) % 2 == 0) c.fill({x + 2, y - 2, 2, tall + 4}, app.look.accent);
+    c.text(field.right() - 10 - Canvas::text_width(count), field.cy() - 2 - (typed_ < 0.09f ? 2 : 0), count, typed_ < 0.16f ? app.look.accent : t.dim);
 
     if (!on_screen(app)) {
         if (quick_) return;
         return c.text(r.x, field.bottom() + 10, ellipsis(tr("digite no teclado // enter: pronto", "type on the keyboard // enter: done"), r.w), t.dim);
     }
-    const int gap = 3, top = field.bottom() + 10, kh = std::clamp((r.bottom() - top - gap * kKeyRows) / (kKeyRows + 1), 14, 22);
-    const int kw = std::min(30, (r.w - gap * (kKeyColumns - 1)) / kKeyColumns), wide = kw * kKeyColumns + gap * (kKeyColumns - 1);
-    const int x0 = r.x + (r.w - wide) / 2;
-    const bool pad = app.input.using_gamepad();
-    auto key = [&](Rect k, int row, int column, const std::string& label, bool strong, Act button, Font font = Font::Small) {
-        const bool on = row_ == row && column_ == column;
-        const float own = std::clamp((since - 0.02f - float(k.x - x0) / 2600.f - float(k.y - top) / 1400.f) / 0.1f, 0.f, 1.f);
-        if (own <= 0) return;
-        k = k.moved(0, -int(std::lround((1 - ease_out(own)) * 6)));
-        const bool down = on && pressed_ < 0.12f;
-        const Rect at = k.moved(0, down ? 1 : 0);
-        c.fill_round(at, strong ? app.look.accent : mix(t.panel_light, t.panel, 0.4f), app.look.key());
-        const int bw = button == Act::None ? 0 : key_width(app, button), tw = Canvas::text_width(label, font), tall = font == Font::Cased ? 7 : 5;
-        if (bw && bw + 4 + tw <= at.w - 6) {
-            const int x = at.cx() - (bw + 4 + tw) / 2;
-            draw_key(app, c, button, x, at.y + (at.h - 13) / 2);
-            c.text(x + bw + 4, at.y + (at.h - tall) / 2, label, strong ? brand::ink : t.text, font);
-        } else if (bw && bw <= at.w - 4 && tw > at.w - 4) draw_key(app, c, button, at.cx() - bw / 2, at.y + (at.h - 13) / 2);
-        else c.text_center(at.cx(), at.y + (at.h - tall) / 2, ellipsis(label, at.w - 4, font), strong ? brand::ink : t.text, font);
-        if (on) draw_focus(app, c, k, app.look.key());
-        // Uses the key directly instead of Ok, which confirms the text when typing on a real
-        // keyboard.
-        app.spots.add(c, k.grown(1), [this, row, column](App&) { row_ = row, column_ = column; }, row == kKeyRows && column == Ready ? Spots::Do() : [this](App& app) { press_key(app); });
-    };
+    constexpr int kWidest = 60;  // Of a key.
+    const int wide = std::min(r.w, int(kKeyUnits) * kWidest), gap = wide < 200 ? 2 : 3, top = field.bottom() + 8, x0 = r.x + (r.w - wide) / 2;
+    const float unit = float(wide + gap) / kKeyUnits;
+    const int kh = std::clamp((r.bottom() - top - gap * (kKeyRows - 1)) / kKeyRows, 14, std::clamp(int(unit), 26, 40));
+    const bool pad = app.input.using_gamepad(), large = kh >= 22 && unit >= 24;
+    const Keys all = keys();
     for (int row = 0; row < kKeyRows; ++row)
-        for (int col = 0; col < columns_of(row); ++col)
-            key({x0 + col * (kw + gap), top + row * (kh + gap), kw, kh}, row, col, std::string(1, keys_of(row)[col]), false, Act::None, cased_ ? Font::Cased : Font::Small);
-    const char* const page = page_ == Lower ? "ABC" : page_ == Upper ? "#@!" : "abc";
-    const char* specials[kSpecials] = {secret ? page : tr("espaço", "space"), tr("apagar", "erase"), secret ? (seen ? tr("ocultar", "hide") : tr("ver", "show")) : cased_ ? page : tr("limpar", "clear"), tr("pronto", "done")};
-    const Act buttons[kSpecials] = {pad ? Act::Edit : Act::None, pad ? Act::Notices : Act::Back, pad && cased_ ? Act::PrevArea : Act::None, pad ? Act::Start : Act::Ok};
-    const int sw = (wide - gap * (kSpecials - 1)) / kSpecials;
-    for (int k = 0; k < kSpecials; ++k)
-        key({x0 + k * (sw + gap), top + kKeyRows * (kh + gap), sw, kh}, kKeyRows, k, specials[k], k == Ready && !text.empty(), buttons[k], cased_ && k == (secret ? Space : Clear) ? Font::Cased : Font::Small);
+        for (int column = 0; column < int(all[size_t(row)].size()); ++column) {
+            const Key& key = all[size_t(row)][size_t(column)];
+            const int left = x0 + int(std::lround(key.at * unit)), right = x0 + int(std::lround((key.at + key.wide) * unit)) - gap;
+            Rect k{left, top + row * (kh + gap), right - left, kh};
+            const bool on = row_ == row && column_ == column, strong = key.does == Does::Ready && !text.empty();
+            const float own = std::clamp((since - 0.02f - float(k.x - x0) / 4000.f - float(k.y - top) / 1800.f) / 0.1f, 0.f, 1.f);
+            if (own <= 0) continue;
+            k = k.moved(0, -int(std::lround((1 - ease_out(own)) * 6)));
+            const Rect at = k.moved(0, on && pressed_ < 0.12f ? 1 : 0);
+            c.fill_round(at, strong ? app.look.accent : mix(t.panel_light, t.panel, key.does == Does::Type ? 0.4f : 0.75f), app.look.key());
+
+            const char* const* icon = nullptr;
+            std::string label = key.letter;
+            Font face = large ? Font::CasedBig : Font::Cased;
+            Act button = Act::None;
+            bool lit = false;
+            switch (key.does) {
+                case Does::Type: break;
+                case Does::Shift: icon = shift_ == Off ? kShift : shift_ == Once ? kShiftOn : kShiftLock, lit = shift_ != Off, button = Act::PrevArea; break;
+                case Does::Erase: icon = kErase, button = Act::Notices; break;
+                case Does::Signs: label = page_ == Signs ? "abc" : "#+=", face = Font::Cased, button = Act::NextArea;
+                    if (Canvas::text_width(label, face) > at.w - 2) label = label.substr(0, 1);
+                    break;
+                case Does::Accents: label = page_ == Accents ? "abc" : "áé", face = Font::Cased; break;
+                case Does::Middle: label = secret ? (seen ? tr("ocultar", "hide") : tr("ver", "show")) : spaces_ ? tr("espaço", "space") : tr("limpar", "clear"), face = Font::Small, button = Act::Edit; break;
+                case Does::Ready:
+                    label = tr("pronto", "done"), face = Font::Small, button = Act::Start;
+                    if (Canvas::text_width(label, face) > at.w - 4) icon = kCheck;
+                    break;
+            }
+            const Color ink = strong ? brand::ink : lit ? app.look.accent : t.text;
+            const int times = icon && large ? 2 : 1, w = icon ? int(std::strlen(icon[0])) * times : Canvas::text_width(label, face);
+            const int bw = pad && button != Act::None ? key_width(app, button) : 0;
+            const bool both = bw && bw + 4 + w <= at.w - 6, alone = bw && !both && !icon && w > at.w - 2;
+            const int cx = at.cx() + (both ? (bw + 4) / 2 : 0);
+            if (both || alone) draw_key(app, c, button, both ? cx - w / 2 - 4 - bw : at.cx() - bw / 2, at.y + (at.h - 13) / 2);
+            if (icon) draw_mask(c, icon, cx, at.cy(), times, ink);
+            else if (!alone) c.text_center(cx, at.y + (at.h - (face == Font::CasedBig ? 14 : face == Font::Cased ? 7 : 5)) / 2, letters(label) <= 2 ? label : ellipsis(label, at.w - 2, face), ink, face);
+            if (on) draw_focus(app, c, k, app.look.key());
+            // Uses the key directly instead of Ok, which confirms the text when typing on a real
+            // keyboard.
+            app.spots.add(c, k.grown(1), [this, row, column](App&) { point(keys(), row, column); }, key.does == Does::Ready ? Spots::Do() : [this](App& app) { press_key(app), touched_ = true; });
+        }
 }
 
 std::vector<Hint> SearchField::hints(App& app) const { return entry_.hints(app, tr("voltar", "back")); }
 
 int draw_typed(App& app, Canvas& c, int x, int y, const std::string& text, float typed, const std::string& gone, float erased, Color ink, Color back,
                Font font) {
-    const int lift = font == Font::Big ? 6 : 4;
+    const int lift = font == Font::Big || font == Font::CasedBig ? 6 : 4;
     const std::string most = text.empty() ? "" : first_letters(text, letters(text) - 1), last = text.substr(most.size());
     c.text(x, y, most, ink, font);
     x += Canvas::text_width(most, font);

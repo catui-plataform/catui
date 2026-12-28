@@ -223,7 +223,7 @@ void PlayerPage::say(App& app, const std::string& text) {
     }
 }
 
-void PlayerPage::write() { typing_ = Typing::Words, typing_t_ = 0, back_to_ = 0, entry_->start("", kPartySaid, true, true), entry_->both_cases(); }
+void PlayerPage::write() { typing_ = Typing::Words, typing_t_ = 0, back_to_ = 0, entry_->start("", kPartySaid, true, true); }
 
 bool PlayerPage::sings(const App& app, const Tune*& tune, std::string& of) const {
     if (const Said* s = song_of(app, plays_)) return tune = &s->song, of = std::to_string(s->id), true;
@@ -285,7 +285,7 @@ void PlayerPage::act_typing(App& app, Act a) {
     }
     const std::string text = entry_->text.substr(0, entry_->text.find_last_not_of(' ') + 1);
     if (text.empty()) return typing_ = Typing::No, app.mixer.sfx("back");
-    say(app, text), entry_->start("", kPartySaid, true, true), entry_->both_cases(), app.mixer.sfx("ok");
+    say(app, text), entry_->start("", kPartySaid, true, true), app.mixer.sfx("ok");
 }
 
 void PlayerPage::act(App& app, Act a) {
@@ -668,7 +668,8 @@ void PlayerPage::draw(App& app, Canvas& c) {
         ask_->draw(app, c, tr("remover amigo?", "remove friend?"), who->name + tr(" sai da sua lista, e você da lista dele", " leaves your list, and you theirs"), tr("dá pra pedir amizade de novo", "you can ask to be friends again"),
                    [&](Canvas& on, const Rect& r) { draw_friend(app, on, r.cx(), r.cy(), 41, *who, false); });
     if (typing_ != Typing::Code && typing_ != Typing::Name) return;
-    const Rect box{(c.w() - std::min(360, c.w() - 20)) / 2, (c.h() - std::min(200, c.h() - 60)) / 2 - 10, std::min(360, c.w() - 20), std::min(200, c.h() - 60)};
+    const int box_w = std::min(kTypingW, c.w() - 20), box_h = std::min(kTypingH, c.h() - 60);
+    const Rect box{(c.w() - box_w) / 2, (c.h() - box_h) / 2 - 10, box_w, box_h};
     app.spots.over(c, box);
     draw_panel(app, c, box, true);
     const std::string mine = app.friends.known() ? tr("o seu é ", "yours is ") + handle_text(app.friends.name()) : std::string(tr("sem conexão com os amigos", "no connection to the friends"));
@@ -1129,7 +1130,7 @@ void PlayerPage::draw_chat(App& app, Canvas& c, const Rect& r) {
     const float up = keys ? ease_out(std::min(1.f, typing_t_ / 0.18f)) : 0.f;
     std::vector<std::string> words = writes && !keys ? wrap(entry_->text, in.w - 48, Font::Cased) : std::vector<std::string>{};
     if (words.size() > 3) words.erase(words.begin(), words.end() - 3);
-    const int high = kField + kWritten * std::max(0, int(words.size()) - 1), foot = high + 14 + int(std::lround(up * 106));
+    const int high = kField + kWritten * std::max(0, int(words.size()) - 1), foot = high + 14 + int(std::lround(up * 140));
     draw_said(app, c, {in.x, r.y + kHead + 1, in.w, r.h - kHead - 1 - foot});
     const Rect field{in.x, r.bottom() - foot + 6, in.w, high};
     if (keys) return entry_->draw(app, c, {in.x, field.y - 18, in.w, r.bottom() - 6 - field.y + 18}, "", tr("mensagem", "message"), typing_t_);

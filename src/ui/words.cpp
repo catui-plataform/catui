@@ -53,7 +53,7 @@ void WordsEdit::update(App& app, double dt) {
 
 void WordsEdit::draw(App& app, Canvas& c) {
     if (!is_seen()) return;
-    const int w = std::min(380, c.w() - 20), h = std::min(198 + popup_foot(app), c.h() - 24);
+    const int w = std::min(kTypingW, c.w() - 20), h = std::min(kTypingH + popup_foot(app), c.h() - 24);
     draw_popup(app, c, layer_, {(c.w() - w) / 2, (c.h() - h) / 2, w, h}, out_, open_, entry_.hints(app, tr("voltar", "back")), [&](Canvas& on, const Rect& r) {
         entry_.draw(app, on, r.grown(-12), tr("texto", "text"), tr("escreva algo", "write something"), since_);
     });

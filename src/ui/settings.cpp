@@ -1585,7 +1585,8 @@ public:
         if (!narrow || !inside()) entrance_.piece(c, side.grown(14), turn::panel, [&](Canvas& on) { draw_parts(app, on, side); });
         if (!narrow || inside()) entrance_.piece(c, body.grown(14), turn::clock, [&](Canvas& on) { draw_body(app, on, body); });
 
-        const Rect box{(c.w() - std::min(360, c.w() - 20)) / 2, (c.h() - std::min(200, c.h() - 60)) / 2 - 10, std::min(360, c.w() - 20), std::min(200, c.h() - 60)};
+        const int box_w = std::min(kTypingW, c.w() - 20), box_h = std::min(kTypingH, c.h() - 60);
+        const Rect box{(c.w() - box_w) / 2, (c.h() - box_h) / 2 - 10, box_w, box_h};
         if (editing_ || pad_.testing()) app.spots.over(c, editing_ && app.settings.screen_keyboard ? box : Rect{});
 
         std::vector<Hint> hints{{Act::Ok, !visuals_ ? tr("escolher", "select") : picker_.last() ? tr("pronto", "done") : tr("próxima", "next")}};

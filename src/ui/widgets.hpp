@@ -255,9 +255,7 @@ public:
     Went act(App& app, Act a);
     void update(App& app, double dt);
     void refuse() { refused_ = 0; }
-    // Keeps the case of the text, for messages. Call it after start().
-    void both_cases() { cased_ = true, page_ = Lower; }
-    void hide(bool shown) { both_cases(), secret = true, seen = shown; }
+    void hide(bool shown) { secret = true, seen = shown; }
     // Shows a fixed @ before the text and ignores any that is typed. Call it after start().
     void of_account() { handle_ = true; }
     std::vector<Hint> hints(const App& app, const char* back) const;
@@ -269,25 +267,45 @@ public:
     const std::string& gone() const { return gone_; }
 
 private:
+    // Middle: space, show the password or clear, depending on the field.
+    enum class Does { Type, Shift, Erase, Signs, Accents, Middle, Ready };
+    // The keyboard is 10 units wide.
+    struct Key {
+        Does does;
+        std::string letter;
+        float at, wide;
+    };
+    using Keys = std::vector<std::vector<Key>>;
+    Keys keys() const;
+    void point(const Keys& all, int row, int column);
+    void to_ready();
+    bool on_ready() const;
     bool type(const std::string& letter);
     void press_key(App& app);
-    const char* keys_of(int row) const;
-    int columns_of(int row) const;
+    void turn_shift(App& app);
+    void turn_page(App& app, int to);
+    void press_middle(App& app);
+    void emptied();
     void erase(App& app, bool quiet = false);
     // Erases, and goes on while the button of this action is held.
     void hold_erase(App& app, Act by);
     Act erases_ = Act::None;
+    bool touched_ = false;  // Erasing with the mouse or a finger on the key.
     float erase_in_ = 0;
     int erased_letters_ = 0;
     void clear(App& app);
     int row_ = 0, column_ = 0, longest_ = 14;
+    float aim_ = 0;  // Where up and down go, in units.
     bool spaces_ = true, quick_ = false;
     float pressed_ = 1, typed_ = 1, refused_ = 1, erased_ = 1;
     std::string gone_;
-    enum Page { Lower, Upper, Signs, kPages };
-    int page_ = Upper;  // Page of the on-screen keyboard.
-    bool cased_ = false, handle_ = false;
+    enum Page { Letters, Signs, Accents };
+    enum Shift { Off, Once, Lock };
+    int page_ = Letters, shift_ = Off;
+    bool capital_ = false, handle_ = false;  // capital_: the first letter is a capital.
 };
+// Size of a popup with only a TextEntry inside.
+constexpr int kTypingW = 440, kTypingH = 250;
 // Draws the lines of a message being typed, with its cursor. pitch: distance between lines. back:
 // color behind the text.
 void draw_written(App& app, Canvas& c, int x, int y, int pitch, const std::vector<std::string>& lines, const TextEntry& entry, Color ink, Color back);
