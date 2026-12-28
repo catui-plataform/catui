@@ -78,6 +78,7 @@ void GameEdit::open(App& app, int game, const std::filesystem::path& path, const
     runners_ = g ? int(app.library.runners(*g).size()) : 0, choice_since_ = 1e9f;
     broken_ = !g || !g->missing().empty();
     const std::string none = tr("nenhum", "none");
+    const bool several = g && g->ways.size() > 1;  // A game of Steam with more than one program.
     std::vector<Row> look;
     look.push_back({"este ícone", "this icon", "", false, set_tile_ ? kTile : kLibrary});
     look.push_back({"carregamento", "loading", "", false, kLogo});
@@ -90,7 +91,7 @@ void GameEdit::open(App& app, int game, const std::filesystem::path& path, const
     look.push_back({"nas conquistas", "in achievements", ""});
     tabs_ = {
         {"ajustes", "settings", mask::sliders,
-         {{"core", "core", core.empty() ? none : core, !g || g->pc(), -1, 0, g && !g->pc()},
+         {{several ? "programa" : "core", several ? "program" : "core", core.empty() ? none : core, !g || (g->pc() && !several), -1, 0, g && (!g->pc() || several)},
           {"tela", "screen", tr("como no catui", "as in catui")}}},
         {"saves", "saves", mask::save,
          {{"saves na nuvem", "cloud saves", tr("desligado", "off")}, {"salvar sozinho", "auto save", "5 min"}, {"saves guardados", "saves kept", "10"}}},
@@ -660,7 +661,7 @@ void GameEdit::draw(App& app, Canvas& c) {
         if (!importing && !offer && adjusts(gallery_)) hints.push_back({Act::View, tr("ajustar", "adjust")});
         hints.push_back({Act::Back, tr("voltar", "back")});
     } else {
-        if (tabs_[size_t(tab_)].rows[size_t(row_)].runner) hints = {{Act::Left, tr("trocar core", "change core")}};
+        if (tabs_[size_t(tab_)].rows[size_t(row_)].runner) hints = {{Act::Left, game_ >= 0 && app.library.games()[size_t(game_)].pc() ? tr("trocar programa", "change program") : tr("trocar core", "change core")}};
         else hints = {{Act::Ok, tr("escolher", "select")}};
         if (const int g = tabs_[size_t(tab_)].rows[size_t(row_)].gallery; adjusts(g)) hints.push_back({Act::View, tr("ajustar", "adjust")});
         hints.push_back({Act::Back, tr("fechar", "close")});

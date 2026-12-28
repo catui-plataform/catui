@@ -346,6 +346,7 @@ void Settings::load() {
     proton = j["proton"].str_or("");
     iidb_key = j["iidb_key"].str_or("");
     launchbox = j["launchbox"].as_bool(false);
+    steam = j["steam"].as_bool(false), steam_art = j["steam_art"].as_bool(true), steam_opens = j["steam_opens"].as_bool(true), steam_folder = j["steam_folder"].str_or("");
     updates = j["updates"].as_bool(true);
     discord = me["discord"].as_bool(true);
     lossless_file = j["lossless_dll"].str_or("");
@@ -594,6 +595,7 @@ void Settings::save() const {
     j["proton"] = proton;
     j["iidb_key"] = iidb_key;
     j["launchbox"] = launchbox;
+    j["steam"] = steam, j["steam_art"] = steam_art, j["steam_opens"] = steam_opens, j["steam_folder"] = steam_folder.string();
     j["updates"] = updates;
     j["lossless_dll"] = lossless_file.string();
     for (const Core& c : cores) {
@@ -620,6 +622,7 @@ App::App(bool visible) : guest(visible ? guest_name() : "guest4334"), visible(vi
     // Write the file, so the next start doesn't treat this as an install from before profiles.
     if (profiles.empty()) profiles.save();
     settings.load();
+    steam.set(settings.steam, settings.steam_folder, settings.steam_art);  // Reads beside the rest of the start.
     settings.controls(input);
     if (const Profile* p = profiles.active()) settings.player = p->name;
     guide.load("sprites/catui_pet/guide");
@@ -631,6 +634,7 @@ App::App(bool visible) : guest(visible ? guest_name() : "guest4334"), visible(vi
         mixer.set_volume(settings.volume);
         mixer.set_levels(settings.music_volume, settings.interface_volume, settings.games_volume);
     }
+    steam.wait(library.patience);
     rescan();
     // load the assets into the disk cache
     if (visible)
@@ -679,9 +683,38 @@ void App::remove_profile() {
     wear_mods();
 }
 
+static std::vector<SteamGame> steam_games(const Steam& steam) {
+    std::vector<SteamGame> out;
+    for (const SteamGame& g : steam.games())
+        if (g.opens()) out.push_back(g);
+    return out;
+}
+
+// Steam downloads and uninstalls its own games. We only ask, and it may ask the player to confirm.
+void App::ask_steam(const char* what, int64_t id, const std::string& game) {
+    const std::string link = steam_link(what, id);
+    if (visible) open_in_system(link), steam.expect();
+    else log("open %s", link.c_str());
+    mixer.sfx("ok");
+    if (std::string_view(what) != "downloads") alert(tr("veja na steam: ", "see it on steam: ") + game);
+}
+
+void App::follow_steam() {
+    // Not waited for: the first look can take a moment, and update() lists its games.
+    steam.set(settings.steam, settings.steam_folder, settings.steam_art);
+    if (!visible) steam.wait(library.patience);
+    if (!steam.reading()) list_steam();
+}
+
+void App::list_steam() {
+    library.set_steam(steam_games(steam), settings.steam_art), library.relist();
+    if (screen_) screen_->reload(*this);
+}
+
 void App::rescan() {
     protons = proton_packages();
     lossless_dll = find_lossless(settings.lossless_file);
+    library.set_steam(steam_games(steam), settings.steam_art);
     library.scan(settings.game_folders, settings.cores, settings.pc_games, proton_package(protons, settings.proton), settings.game_cores);
     if (screen_) screen_->reload(*this);
 }
@@ -1173,6 +1206,11 @@ void App::tick(double dt) {
         screen_->reload(*this);
         const size_t n = library.games().size() + library.waiting().size();
         alert(tr("pastas lidas: ", "folders read: ") + std::to_string(n) + (n == 1 ? tr(" jogo", " game") : tr(" jogos", " games")));
+    }
+    if (visible && !open_game() && !on("loading") && steam.update()) list_steam();
+    for (const std::string& name : std::exchange(steam.arrived, {})) {
+        log("steam: %s was installed", name.c_str());
+        notices.push(*this, NoticeKind::Download, "steam", name + tr(" // pronto pra jogar", " // ready to play"));
     }
     store.update();
     if (StoreItem got = std::exchange(store.installed, {}); !got.id.empty()) {

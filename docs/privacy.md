@@ -89,6 +89,15 @@ These are off until you turn them on.
 | [iiDB](https://iidb.iisu.network) | Only after you enter your key | The name, console and CRC32 of each game, and your key |
 | [LaunchBox Games Database](https://gamesdb.launchbox-app.com) | Only after you turn it on | The name and console of each game |
 
+### Steam
+
+| | |
+|---|---|
+| **When** | Only after you turn it on in Settings > System > Integrations > Steam |
+| **What is sent** | Nothing. CATui reads Steam's files on your computer: your games, when you last played them and their covers. When you ask to download or uninstall a game, CATui opens Steam, which does it. Games that need Steam are opened by it, so it knows you are playing, as always |
+
+Once in your library, these games are like any other: their names are sent to the services of game media that you turned on, and to Discord while you play.
+
 ## IP addresses
 
 As with any internet connection, each of these services can see your IP address.

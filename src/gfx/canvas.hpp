@@ -56,6 +56,7 @@ private:
     mutable int8_t clear_ = -1;
 };
 Image load_image(const std::string& path);  // Returns an empty image on failure.
+Image image_of(const std::string& bytes);  // The same, of the contents of a file.
 bool save_png(const std::string& path, const Image& image);
 std::string png_bytes(const Image& image);
 // Visible part of an image: zoom (1 to kMostCrop) and position from -1 to 1, with 0 in the center.

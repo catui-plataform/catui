@@ -78,13 +78,16 @@ public:
     fs::path sound(SoundPlace place, const Game& game);
     // Pass an empty path to restore the default.
     void set_sound(SoundPlace place, const fs::path& game, const fs::path& sound);
-    // call once per frame, images in use are never dropped
-    void update() { ++frame_; }
+    // Call once per frame. Takes the images that were read. Images in use are never dropped.
+    void update();
     // Loads an image scaled to at most `longest` pixels. Keeps up to 64 images, dropping those not
     // in use. With a window it's loaded by a thread: returns nullptr until it's ready, and
     // `arrived` changes. Without a window it loads immediately, so scripts always give the same
     // image.
     std::shared_ptr<const Image> image(const fs::path& file, int longest = kTilePicture);
+    // It was asked for and is still being read: draw something quiet until it comes, not what a game without
+    // a picture shows.
+    bool awaits(const fs::path& file) const;
     // Loads immediately. For images the player has just chosen.
     std::shared_ptr<const Image> image_now(const fs::path& file, int longest = kTilePicture);
     // Preloads an image with low priority, for a screen that is opening.

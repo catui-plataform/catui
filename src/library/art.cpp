@@ -26,6 +26,7 @@ static const std::vector<Service>& services() {
     static const std::vector<Service> all = {
         {"iidb", {"boxart", "icon", "hero", "banner", "screenshot"}, "logo"},
         {"launchbox", {std::begin(kLaunchBoxArt), std::end(kLaunchBoxArt)}, kLaunchBoxLogo},
+        {"steam", {std::begin(kSteamArt), std::end(kSteamArt)}, kSteamLogo},  // Copied by library/steam.
     };
     return all;
 }
@@ -439,25 +440,30 @@ std::shared_ptr<const Image> ArtBook::keep(const std::string& file, std::shared_
     return k.used = ++asks_, k.frame = wanted ? frame_ : 0, k.image = std::move(image);
 }
 
+void ArtBook::update() {
+    ++frame_;
+    if (!reader_) return;
+    std::lock_guard hold(reader_->lock);
+    for (auto& [name, picture] : reader_->came) {
+        const auto it = asked_.find(name);
+        // Nobody is waiting for preloaded images, so don't trigger a redraw.
+        const bool wanted = it != asked_.end() && it->second;
+        if (wanted) ++arrived_;
+        keep(name, std::move(picture), wanted);
+        if (it != asked_.end()) asked_.erase(it);
+    }
+    reader_->came.clear();
+}
+
 std::shared_ptr<const Image> ArtBook::image(const fs::path& file, int longest) {
     if (!reader_) return image_now(file, longest);
-    {
-        std::lock_guard hold(reader_->lock);
-        for (auto& [name, picture] : reader_->came) {
-            const auto it = asked_.find(name);
-            // Nobody is waiting for preloaded images, so don't trigger a redraw.
-            const bool wanted = it != asked_.end() && it->second;
-            if (wanted) ++arrived_;
-            keep(name, std::move(picture), wanted);
-            if (it != asked_.end()) asked_.erase(it);
-        }
-        reader_->came.clear();
-    }
     const std::string key = key_of(file, longest);
     if (const auto it = images_.find(key); it != images_.end()) return it->second.used = ++asks_, it->second.frame = frame_, it->second.image;
     want(key, true);
     return nullptr;
 }
+
+bool ArtBook::awaits(const fs::path& file) const { return reader_ && !file.empty() && asked_.count(key_of(file, kTilePicture)); }
 
 void ArtBook::ahead(const fs::path& file) {
     if (file.empty() || images_.count(file.string())) return;

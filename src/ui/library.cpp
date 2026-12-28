@@ -53,6 +53,7 @@ constexpr float kScatter = 95, kArtFade = 0.48f;
 
 constexpr int kPad = 10;  // Padding of cached images, for the shadow.
 constexpr int kPictureSide = 112;
+constexpr float kArtComes = 0.25f;  // A picture that was being read.
 
 class LibraryScreen final : public Screen {
 public:
@@ -81,11 +82,17 @@ public:
         for (const Game& g : app.library.games())
             app.art.ahead(g.wears(app.art.worn(ArtPlace::Library, g.path)));
         make_keys(app);
+        // All kept by the number of a game, which is another one now. The player stays at the same game.
+        const fs::path was = focus_path_;
+        forget(), rooms_.clear(), art_of_ = art_from_ = -1;
         systems_ = {nullptr};
         for (const System& s : systems())
             if (std::any_of(app.library.games().begin(), app.library.games().end(), [&](const Game& g) { return g.system == &s; })) systems_.push_back(&s);
         choose_system(app, std::min(system_, int(systems_.size()) - 1));
+        for (size_t i = 0; !was.empty() && i < list_.size(); ++i)
+            if (game_at(app, int(i)).path == was) at_ = int(i), set_art();
     }
+    void forget() { art_.clear(), pictures_.clear(), spheres_.clear(), fines_.clear(), back_.drop(); }
 
     void act(App& app, Act a) override {
         if (launching_.running()) return;
@@ -147,17 +154,23 @@ public:
         }
         if (art_dirty_) set_art(), art_dirty_ = false;
         if (!snap_) place(still() ? 1 : 1 - std::exp(-kResponse * step));
-        if (app.visible && !launching_.running() && app.library.make_covers()) art_.clear(), pictures_.clear(), spheres_.clear(), rooms_.clear(), back_.drop();
-        if (arrived_ != app.art.arrived())
-            arrived_ = app.art.arrived(), art_.clear(), pictures_.clear(), spheres_.clear(), fines_.clear(), back_.drop();
+        if (app.visible && !launching_.running() && app.library.make_covers()) forget(), rooms_.clear();
+        focus_path_ = list_.empty() ? fs::path() : game_at(app, at_).path;
+        for (auto it = fades_.begin(); it != fades_.end();) it = (it->second += float(dt)) >= kArtComes ? fades_.erase(it) : std::next(it);
+        if (arrived_ != app.art.arrived()) {
+            arrived_ = app.art.arrived();
+            for (const auto& [game, worn] : fines_)
+                if (worn.waits && !app.art.awaits(worn.art)) fades_[worn.art.string()] = 0;
+            forget();
+        }
         if (art_changes_ != app.library.art_changes())
-            art_changes_ = app.library.art_changes(), art_.clear(), pictures_.clear(), spheres_.clear(), fines_.clear(), rooms_.clear(), back_.drop(), make_keys(app);
+            art_changes_ = app.library.art_changes(), forget(), rooms_.clear(), make_keys(app);
         if (search_.update(app, dt)) refilter(app);
         launching_.update(app, dt);
         arrival_.update(app, dt);
         game_edit_.update(app, dt);
         hear(app);
-        if (game_edit_.take_changed()) art_.clear(), pictures_.clear(), spheres_.clear(), fines_.clear(), back_.drop();
+        if (game_edit_.take_changed()) forget();
     }
 
     void draw(App& app, Canvas& c) override {
@@ -541,7 +554,12 @@ private:
         const int w = std::max(2, int(std::lround(side * squash.x))), h = std::max(2, int(std::lround(side * squash.y)));
         const Rect art{int(std::lround(middle.x - float(w) / 2)), int(std::lround(middle.y - float(h) / 2)), w, h};
         if (const auto fine = fine_of(app, i)) {
-            on.fine(fine, picture(app, i), art, std::min(w, h) / 2, 1, 0, 0, alpha, worn(app, i).crop);
+            float seen = alpha;
+            if (const auto it = fades_.find(worn(app, i).art.string()); it != fades_.end()) {  // It just came.
+                on.fill_round(art, see_through(quiet_color(t), alpha), std::min(w, h) / 2);
+                seen *= sine_in_out(std::min(1.f, it->second / kArtComes));
+            }
+            on.fine(fine, picture(app, i), art, std::min(w, h) / 2, 1, 0, 0, seen, worn(app, i).crop);
             if (exact) on.blend(ball(w, h), art.x - kPad, art.y - kPad, alpha);
             else {
                 const Image& p = picture(app, i);
@@ -549,7 +567,10 @@ private:
                 on.blend(ball(p.w, p.h), Rect{art.x - pad_x, art.y - pad_y, w + 2 * pad_x, h + 2 * pad_y}, alpha);
             }
         } else if (exact) {
-            on.picture(picture(app, i), art, std::min(w, h) / 2, 1, 0, 0, alpha);
+            const Game& g = game_at(app, i);
+            // Drawn at its size, or the name would be blurred.
+            const bool plain = g.cover.empty() && g.wears(app.art.worn(ArtPlace::Library, g.path)).empty();
+            on.picture(plain ? game_picture(app, list_[size_t(i)], g.name, w, h) : picture(app, i), art, std::min(w, h) / 2, 1, 0, 0, alpha);
             on.blend(ball(w, h), art.x - kPad, art.y - kPad, alpha);
         } else on.picture(sphere(app, i), art, std::min(w, h) / 2, 1, 0, 0, alpha);
         if (const float seen = smooth(0.34f, 0.82f, mix_) * alpha; seen > 0) {
@@ -605,12 +626,13 @@ private:
         std::shared_ptr<const Image> fine;
         Crop crop;
         fs::path art;
+        bool waits = false;  // Being read.
     };
     const Worn& worn(App& app, int i) {
         auto [it, made] = fines_.try_emplace(list_[size_t(i)]);
         if (made) {
             const fs::path& game = game_at(app, i).path;
-            if (const fs::path& art = game_at(app, i).wears(app.art.worn(ArtPlace::Library, game)); !art.empty()) it->second.fine = app.art.image(art), it->second.art = art;
+            if (const fs::path& art = game_at(app, i).wears(app.art.worn(ArtPlace::Library, game)); !art.empty()) it->second.fine = app.art.image(art), it->second.art = art, it->second.waits = !it->second.fine && app.art.awaits(art);
             it->second.crop = app.art.crop(ArtPlace::Library, game);
         }
         return it->second;
@@ -643,7 +665,7 @@ private:
             const Game& g = game_at(app, i);
             const fs::path& art = g.wears(app.art.worn(ArtPlace::Library, g.path));
             auto worn = art.empty() ? nullptr : app.art.image(art);
-            if (worn || !g.cover.empty()) asks.push_back({list_[size_t(i)], worn, worn ? nullptr : &g.cover, this->worn(app, i).crop, {}});
+            if (worn || (!g.cover.empty() && !app.art.awaits(art))) asks.push_back({list_[size_t(i)], worn, worn ? nullptr : &g.cover, this->worn(app, i).crop, {}});
         }
         if (asks.size() < 4) return;  // Not worth it for a few.
         const size_t n = std::min<size_t>({asks.size() / 4, 6, std::max(1u, std::thread::hardware_concurrency() / 2)});
@@ -750,6 +772,8 @@ private:
     std::vector<int> order_;
     bool batched_ = false;
     std::map<int, Worn> fines_;
+    std::map<std::string, float> fades_;  // Pictures that just came, since when.
+    fs::path focus_path_;
     unsigned art_changes_ = 0, arrived_ = 0;
     Arrival arrival_;
     std::map<std::pair<int, int>, Image> balls_;

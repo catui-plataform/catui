@@ -70,6 +70,7 @@ struct Option {
     std::function<std::vector<Option>(App&)> page = nullptr;
     Mask icon = nullptr;
     bool soon = false;  // Not implemented yet.
+    bool idle = false;  // Can be changed, but has no effect until something else is turned on.
     bool visuals = false;
     OwnPage* own = nullptr;  // Submenu: page with its own layout instead of a list.
     bool half = false;  // Takes half of the row.
@@ -89,7 +90,7 @@ struct Option {
     std::function<void(App&, Canvas&, const Rect&)> beside = nullptr;
     // Submenu: small preview of the current value, instead of text.
     std::function<void(App&, Canvas&, const Rect&)> seen = nullptr;
-    std::string shelf;  // Source of the box art of a showcase, "iidb" or "launchbox".
+    std::string shelf;  // Source of the box art of a showcase, "iidb", "launchbox" or "steam".
     std::string glyph;  // Button image to use instead of `icon`, like "xbox:a" (Prompts).
     // Handles a file dropped on this option, or on its page for a Submenu. Returns false if it
     // doesn't support the file.
@@ -642,6 +643,12 @@ std::vector<Option> pc_game_page(App& app, const fs::path& exe) {
                },
                nullptr, nullptr, mask::trash};
     out.danger = out.leaves = true;
+    if (g->steam)
+        out = {Option::Action, "desinstalar", "uninstall", "a steam pergunta antes", "steam asks first", nullptr,
+               [id = g->steam, name = g->name](App& app, int way) {
+                   if (!way) app.ask_steam("uninstall", id, name);
+               },
+               nullptr, nullptr, mask::trash};
     return {card, out};
 }
 
@@ -964,7 +971,7 @@ std::vector<Option> lossless_page(App& app) {
     const bool here = !dll.empty(), good = here && lossless_has_shaders(dll), own = !app.settings.lossless_file.empty();
     Option card{Option::Card, "lossless scaling", "lossless scaling", "mais quadros em qualquer jogo, com a sua cópia da steam", "more frames in any game, with your own copy of steam"};
     card.icon = kLayers, card.ink = rgb(0x4fe3c1);
-    card.chips = {!here ? tr("não encontrado", "not found") : good ? tr("pronto", "ready") + std::string(lossless_has(dll, 4) ? ", lsfg 4" : ", lsfg 3.1") : tr("sem shaders do linux", "no shaders for linux")};
+    card.chips = {!here ? tr("não encontrado", "not found") : good ? tr("pronto", "ready") + std::string(lossless_has(dll, 4) ? ", lsfg 4" : ", lsfg 3.1") : tr("sem shaders do vulkan", "no shaders for vulkan")};
     if (here) card.chips.push_back(own && dll == app.settings.lossless_file ? tr("escolhido por você", "chosen by you") : "steam");
     auto choose = [](App& app, const fs::path& file) {
         app.settings.lossless_file = file, save(app);
@@ -976,7 +983,7 @@ std::vector<Option> lossless_page(App& app) {
                 },
                 nullptr, nullptr, kFolder};
     file.answer = [choose](App& app, const std::string& chosen) {
-        if (!lossless_has_shaders(chosen)) return app.mixer.sfx("back"), app.alert(tr("esta dll não tem os shaders do linux", "this dll has no shaders for linux"));
+        if (!lossless_has_shaders(chosen)) return app.mixer.sfx("back"), app.alert(tr("esta dll não tem os shaders do vulkan", "this dll has no shaders for vulkan"));
         choose(app, chosen), app.mixer.sfx("ok");
     };
     std::vector<Option> page{card, file};
@@ -988,9 +995,58 @@ std::vector<Option> lossless_page(App& app) {
                         nullptr, nullptr, kFolder});
     if (!good)
         page.push_back({Option::Info, here ? "na steam: propriedades, betas, lsfg-vk" : "instale o lossless scaling pela steam", here ? "on steam: properties, betas, lsfg-vk" : "install lossless scaling from steam",
-                        here ? "essa versão traz os shaders que o linux usa" : "depois, em propriedades, betas, escolha lsfg-vk", here ? "that version has the shaders linux uses" : "then, in properties, betas, choose lsfg-vk"});
+                        here ? "essa versão traz os shaders que o catui usa" : "depois, em propriedades, betas, escolha lsfg-vk", here ? "that version has the shaders catui uses" : "then, in properties, betas, choose lsfg-vk"});
     else
         page.push_back({Option::Info, "ligue em cada jogo", "turn it on in each game", "no menu do jogo: configurações, lossless", "in the menu of the game: settings, lossless"});
+    return page;
+}
+
+std::string steam_status(const App& app) {
+    switch (app.steam.state()) {
+        case Steam::State::Off: return tr("desligada", "off");
+        case Steam::State::Reading: return tr("lendo...", "reading...");
+        case Steam::State::Missing: return tr("não encontrada", "not found");
+        case Steam::State::Ready: return std::to_string(app.steam.installed()) + tr(app.steam.installed() == 1 ? " instalado" : " instalados", " installed");
+    }
+    return "";
+}
+
+std::vector<Option> steam_page(App& app) {
+    const Steam::State state = app.steam.state();
+    const bool ready = state == Steam::State::Ready, off = state == Steam::State::Off;
+    Option card{Option::Card, "steam", "steam", "seus jogos dela na biblioteca", "your games of it in the library"};
+    card.showcase = true, card.shelf = "steam";
+    card.chips = {steam_status(app)};
+    if (ready) card.chips.push_back(std::to_string(app.steam.games().size()) + tr(" na conta", " in the account"));
+    // The same rows whatever the state, so nothing moves when it's turned on.
+    std::vector<Option> page{card,
+                             {Option::Toggle, "sincronizar com a steam", "sync with steam", "só lê os arquivos dela, neste computador", "only reads its files, on this computer",
+                              [](App& app) { return app.settings.steam ? 1.f : 0.f; },
+                              [](App& app, int) { app.settings.steam = !app.settings.steam, save(app), app.follow_steam(); }, nullptr, nullptr, kPlug},
+                             header("quando ligada", "when it's on"),
+                             {Option::Toggle, "capas da steam", "steam covers", "as capas que a steam já baixou", "the covers steam already has",
+                              [](App& app) { return app.settings.steam_art ? 1.f : 0.f; },
+                              [](App& app, int) { app.settings.steam_art = !app.settings.steam_art, save(app), app.follow_steam(); }, nullptr, nullptr, kPicture}};
+#ifdef _WIN32
+    page.push_back({Option::Toggle, "abrir pela steam", "open with steam", "só os que precisam dela: saves na nuvem e conquistas", "only those that need it: cloud saves and achievements",
+                    [](App& app) { return app.settings.steam_opens ? 1.f : 0.f; },
+                    [](App& app, int) { app.settings.steam_opens = !app.settings.steam_opens, save(app); }, nullptr, nullptr, kPlug});
+#endif
+    const bool missing = state == Steam::State::Missing;
+    const std::string where = ready ? app.steam.root().string() : "";
+    Option folder{Option::Action, "pasta da steam", "steam folder", ready ? where : missing ? "não encontrada: escolha onde ela está" : "o catui procura sozinho",
+                  ready ? where : missing ? "not found: choose where it is" : "catui looks for it", nullptr,
+                  [](App&, int way) {
+                      if (!way) choose_folder(home_dir());
+                  },
+                  nullptr, nullptr, kFolder};
+    folder.answer = [](App& app, const std::string& file) {
+        std::error_code ec;
+        if (!fs::is_directory(fs::path(file) / "steamapps", ec)) return app.mixer.sfx("back"), app.alert(tr("a steam não está nesta pasta", "steam is not in this folder"));
+        app.settings.steam_folder = file, save(app), app.follow_steam(), app.mixer.sfx("ok");
+    };
+    page.push_back(folder);
+    for (size_t i = 3; i < page.size(); ++i) page[i].idle = off;
     return page;
 }
 
@@ -1001,6 +1057,11 @@ std::vector<Option> integrations(App& app) {
     return {header("mídias dos jogos", "media of the games"),
             half({Option::Submenu, "iidb", "iidb", iidb, iidb, nullptr, nullptr, nullptr, iidb_page, kPicture}),
             half({Option::Submenu, "launchbox", "launchbox", launchbox, launchbox, nullptr, nullptr, nullptr, launchbox_page, kPicture}),
+#ifndef __ANDROID__
+            header("lojas de jogos", "game stores"),
+            {Option::Submenu, "steam", "steam", "seus jogos dela na biblioteca", "your games of it in the library", nullptr, nullptr,
+             [](App& app) { return steam_status(app); }, steam_page, kPad},
+#endif
             header("enquanto joga", "while you play"),
             {Option::Submenu, "lossless scaling", "lossless scaling", "mais quadros por segundo em qualquer jogo", "more frames a second in any game", nullptr, nullptr,
              [](App& app) { return std::string(app.lossless_dll.empty() ? tr("não encontrado", "not found") : tr("encontrado", "found")); }, lossless_page, kLayers},
@@ -1560,12 +1621,17 @@ private:
         if (card == options.end()) return;
         if (card->shelf != boxes_of_)
             boxes_of_ = card->shelf, boxes_.clear(), boxes_seen_.clear(), boxes_to_read_.clear(), boxes_have_ = -1, shelf_strip_ = {}, box_waited_ = 0;
-        const bool launchbox = boxes_of_ == "launchbox";
-        if (const int have = (launchbox ? app.library.launchbox() : app.library.media()).have; have != boxes_have_) {
+        const bool launchbox = boxes_of_ == "launchbox", steam = boxes_of_ == "steam";
+        if (const int have = steam ? int(app.steam.changes()) : (launchbox ? app.library.launchbox() : app.library.media()).have; have != boxes_have_) {
             boxes_have_ = have;
             std::error_code ec;
+            for (const SteamGame& g : app.steam.games()) {
+                if (!steam || boxes_seen_.size() >= 12) break;
+                const fs::path& box = g.cover;
+                if (!box.empty() && boxes_seen_.insert(box.string()).second) boxes_to_read_.push_back(box), app.art.ahead(box);
+            }
             for (const Game& g : app.library.games()) {
-                if (boxes_seen_.size() >= 12) break;
+                if (steam || boxes_seen_.size() >= 12) break;
                 fs::path box = g.media_dir() / kMediaThumb;
                 if (launchbox) {
                     const std::vector<fs::path> art = art_of(g);
@@ -1982,11 +2048,11 @@ private:
                 const Glyph* g = app.prompts.glyph(o.glyph);
                 draw_prompt(app, c, o.glyph, r.x + 10 + (kGlyphW - (g ? g->w() : 13)) / 2, r.cy() - 6);
             } else if (art) c.blend(*art, r.x + 10 + (std::max(16, art->w) - art->w) / 2, r.cy() - art->h / 2);
-            else if (o.icon) c.mask(o.icon, 7, r.x + 11, r.y + r.h / 2 - 3, o.soon ? t.dim : o.ink ? o.ink : mix(parts()[size_t(part_)].color, t.text, 0.25f));
+            else if (o.icon) c.mask(o.icon, 7, r.x + 11, r.y + r.h / 2 - 3, o.soon || o.idle ? t.dim : o.ink ? o.ink : mix(parts()[size_t(part_)].color, t.text, 0.25f));
             const bool asking = o.danger && on && armed_;  // Waiting for the second press.
             const std::string about = asking                  ? tr("aperte de novo para confirmar", "press again to confirm")
                                                               : tr(o.about_pt.c_str(), o.about_en.c_str());
-            const Color ink = o.soon ? t.dim : o.danger ? notice_color(NoticeKind::Alert) : t.text;
+            const Color ink = o.soon || o.idle ? t.dim : o.danger ? notice_color(NoticeKind::Alert) : t.text;
             if (asking) c.fill_round(r.grown(-1), see_through(notice_color(NoticeKind::Alert), 0.12f), std::max(0, app.look.panel() - 1));
             if (o.danger && o.icon) c.mask(o.icon, 7, r.x + 11, r.y + r.h / 2 - 3, ink);
             const std::string name = tr(o.pt.c_str(), o.en.c_str()), value = o.kind == Option::Choice && o.text ? o.text(app) : "";
@@ -2214,7 +2280,7 @@ private:
             c.text_center(b.cx(), b.y + (b.h - 5) / 2, text, ink);
         };
         switch (o.kind) {
-            case Option::Toggle: draw_switch(app, c, right, mid, o.value(app) > 0.5f, since, o.soon); break;
+            case Option::Toggle: draw_switch(app, c, right, mid, o.value(app) > 0.5f, since, o.soon || o.idle); break;
             case Option::Choice: draw_choice(app, c, right, mid, control_width(app, o, tight), o.text(app), on, since, changed_way_, o.soon, on ? choice_held_ : -1); break;
             case Option::Slider: draw_slider(app, c, right, mid, o.value(app), o.text(app), o.soon); break;
             case Option::Action:

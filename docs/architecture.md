@@ -132,6 +132,8 @@ The full screen setting always matches the window, whichever of them changes fir
 
 Some desktops, such as Hyprland, take a window out of full screen when another window opens or takes the focus. In that case the focus is lost first, so CATui keeps the setting and asks for full screen again when the focus returns. If the window leaves full screen while it still has the focus, the player did it with a desktop shortcut, so the setting changes and is saved. Entering full screen works the same way.
 
+On Windows, full screen is always a borderless window, never exclusive. The graphics driver gives the monitor alone to an OpenGL window that covers it exactly, and an old game opened then can stay black for good. So the window has one more line, above the monitor (`share_monitor`), left out of what is drawn and of the place games are given. The taskbar is told about it, or it would come over CATui while a PC game has the focus.
+
 ## Canvas
 
 The interface is drawn on the CPU at 640x360. That is 230 thousand pixels and takes about 2 ms. In exchange, the interface needs no shaders, texture atlas or OpenGL state, looks the same on every computer, and can be tested without a graphics card. It is placed over the game as a single texture with alpha.
@@ -421,7 +423,7 @@ The editor and the options bubble grow slightly as they open, without a bounce, 
 
 In the look tab, "this icon" opens a gallery of the pictures the game can use (`library/art`): its cover, its iiDB media and files imported by the player, which are copied to `art/` in the data folder. The gallery shows only the pictures, and the tile at the left previews the focused one.
 
-If nothing is chosen, a game uses its first picture from iiDB or LaunchBox (`Game::art`), and otherwise its cover. `Game::art` is read during the scan and again when media arrives, and the screens are then redrawn. During a download (`Library::fetching`), an arc spins on the tile (`draw_loading`), and the old picture then fades into the new one (`Arrival`, which only needs the canvas of the last waiting frame).
+If nothing is chosen, a game uses its first picture from iiDB or LaunchBox (`Game::art`), and otherwise its cover. A PC game with none of them shows the icon of its program, read from the `.exe` itself (`program_icon`, no Windows needed). `Game::art` is read during the scan and again when media arrives, and the screens are then redrawn. During a download (`Library::fetching`), an arc spins on the tile (`draw_loading`), and the old picture then fades into the new one (`Arrival`, which only needs the canvas of the last waiting frame).
 
 **Framing.** The View button, from the row or the gallery, adjusts the picture. The whole picture is shown faded, with the visible part in a frame. It can be zoomed up to 4x and moved while the directions are held (`Input::holding`), smoothly and at a speed that follows the stick, instead of with repeated presses. The result is a `Crop`: a zoom and a position from -1 to 1 of the remaining area, so any tile shape stays covered. `cover_fit` and `Canvas::fine` both accept it.
 
@@ -436,7 +438,10 @@ If nothing is chosen, a game uses its first picture from iiDB or LaunchBox (`Gam
 With a window, an `ArtBook` thread reads pictures one at a time:
 
 - Screens request in advance what they will show (`ahead`): the first page for the home, everything for the library. Anything a frame needs goes first.
-- Until a picture is ready, `image` returns null and the tile shows its cover. `arrived` then increases and the screens regenerate their pictures. It increases only for pictures a frame was waiting for.
+- Until a picture is ready, `image` returns null. `arrived` then increases and the screens regenerate their pictures. It increases only for pictures a frame was waiting for.
+- What was read is taken once per frame (`ArtBook::update`), not when a screen asks for a picture: a screen keeps what it drew, and would never ask again.
+- While a picture is read (`ArtBook::awaits`) its game is a quiet colour, not what a game without a picture shows, and in the library it then fades in. Otherwise every game would flash on the way.
+- Screens that keep things by the number of a game drop them in `reload`, since a game that arrives changes the numbers.
 - The thread owns only its queue and the pictures it has read. The main thread owns the cache. Above 64 pictures, the least recently requested one that no screen is using is removed. A picture requested in this frame or the last one (`ArtBook::update`) is never removed, even above the limit. Many screens draw a copy of it, so a rescan would otherwise remove pictures that are on screen, and tiles and the wallpaper would flicker while they are read again. Media tiles also hold theirs while a popup covers them (`MediaShown::held`).
 - Pictures the player has just chosen (in the editor or for the dock) are read immediately (`image_now`). Without a window, so is everything else, so scripts always produce the same image.
 
@@ -1114,19 +1119,21 @@ Time per generated frame at 2x in 1080p, on an RX 580:
 | LSFG 4 | 9.1 ms | 4.7 ms (half the flow resolution) |
 | LSFG 3.1 | 4.7 ms | 1.2 ms (half the flow resolution and lighter shaders) |
 
+Those are of Linux. On Windows the same card takes 10.1 and 7.9 ms for LSFG 4, 5.8 and 4.2 ms for 3.1. Under a light game it stays at its lowest clock and takes longer.
+
 Only 3.1 has the lighter shaders. The performance mode of LSFG 4 is half the flow resolution, never less than a quarter.
 
 **How frames are generated:**
 
-1. The presenter draws the game into a texture shared with Vulkan. The memory and semaphores are shared between the two APIs, and the image never goes through the CPU.
-2. A compute-only queue does the work.
+1. The presenter draws the game into a texture shared with Vulkan. The memory and semaphores are shared between the two APIs (file descriptors on Linux, handles on Windows), and the image never goes through the CPU.
+2. A compute-only queue does the work. In the queue of OpenGL a generated frame is often ready just after Windows composes the screen, and the next one covers it unseen.
 3. The result is shown in place of the game, below its filter.
 
-A frame is generated just before the monitor shows it, for that exact moment, so nothing is generated without being seen. `FrameGenPace` chooses the moment from the time each game frame was really produced (`Frame::at`), one game frame later. In fixed mode, each game frame has the same number of generated frames, one per monitor frame. In adaptive mode, or when the total is more than the monitor can show, it can be any moment. A repeated image, such as a 30 fps game in a 60 fps core, does not count as a new frame.
+A frame is generated just before the monitor shows it, for that exact moment, so nothing is generated without being seen. `FrameGenPace` chooses the moment from the time each game frame was really produced (`Frame::at`), one game frame later. Windows dates a frame with the moment the monitor will show it, up to a refresh after it arrives. That is measured and removed (`came`), otherwise the frames between are always due too late and never made. In fixed mode, each game frame has the same number of generated frames, one per monitor frame. In adaptive mode, or when the total is more than the monitor can show, it can be any moment. A repeated image, such as a 30 fps game in a 60 fps core, does not count as a new frame.
 
 Shaders compile on a separate thread, and the game continues without frame generation until they are ready. Small images are first enlarged by whole pixels, up to 720 lines. Compared with the real intermediate frame, this improves the result from 31 to 34 dB.
 
-**Limits.** The result never exceeds the monitor's refresh rate, so at 60 Hz it is useful for games at 30 or 40 fps. Windows games can be held at such a rate (`limit`), using settings that DXVK and VKD3D read when they start. The stats show both rates ("30 > 60"). The Lossless Scaling upscaler (LS1) exists only for Windows, and the FSR filter takes its place.
+**Limits.** The result never exceeds the monitor's refresh rate, so at 60 Hz it is useful for games at 30 or 40 fps. On Linux, Windows games can be held at such a rate (`limit`), using settings that DXVK and VKD3D read when they start. On Windows nothing holds them, so the row is not there: the limit has to be set in the game. The stats show both rates ("30 > 60"). The Lossless Scaling upscaler (LS1) exists only for Windows, and the FSR filter takes its place.
 
 ## Performance stats
 
@@ -1151,7 +1158,9 @@ A `Sensors` thread reads the computer twice per second, because some sensors are
 
 On Linux it uses `/proc` and, for the graphics card, `/sys` (complete for AMD; the clock and any available sensors for Intel) or the NVIDIA library when its driver includes it. Files in those folders do not report a size, so never read them with `read_text`. The processes of the game come from its session (`Session::processes`).
 
-Values that the computer does not provide are hidden, and their switches say so. Other systems have no sensors yet, only the frame rate. Without a window, the values are made up (`Reading::made_up`), so scripts always produce the same image.
+On Windows the use of the graphics card, its memory and the clock of the processor are the counters of the Task Manager (PDH), and the temperature and the fan come from `D3DKMTQueryAdapterInfo`: the same for any brand. The clock and the power come from the library of the driver, ADL for AMD and the NVIDIA one of Linux. Windows tells no program the temperature of the processor. Reading it takes a driver, which CATui does not install.
+
+Values that the computer does not provide are hidden, and their switches say so. Android has only what its zones and `/proc` let an app read. Without a window, the values are made up (`Reading::made_up`), so scripts always produce the same image.
 
 ## Seamless: standalone emulators
 
@@ -1263,9 +1272,43 @@ There are volume settings for everything, interface sounds, music and game sound
 
 `catui cover core game out.png` runs a game by itself, as fast as possible, and saves the image with the most content. The app runs it for one game at a time in a separate process, so a core that crashes affects nothing else, and stops it when a game opens. It never touches the player's saves.
 
+## Steam
+
+The games of the player's Steam (`library/steam`) can be in CATui, on Windows and Linux. It is off until turned on in settings > system > integrations > steam.
+
+Everything comes from Steam's own files, without an account, a key or the network. CATui never writes in its folder, except in the game's Windows on Linux (below): downloading and uninstalling are asked with its links (`steam_link`).
+
+| What | File |
+|---|---|
+| Installed games and downloads | `steamapps/appmanifest_<id>.acf` of each library |
+| Games in the account | The licenses in `appcache/packageinfo.vdf` |
+| Name, type and programs of each game | `appcache/appinfo/appinfo_XX.vdf`, or the single `appcache/appinfo.vdf` of older versions |
+| Last time played | `localconfig.vdf` of the account used last |
+| Pictures | `appcache/librarycache` |
+
+The files in `appcache` are not documented by Valve. Reading them checks every size, and if they change, only the games that are not installed disappear: the installed ones use their manifest and the largest program in their folder (`guess_program`).
+
+- **Reading.** `Steam` reads in a thread, beside the rest of the start. It then compares the dates and sizes of the files every 10 seconds, or every 2 while something is downloading or was just asked for, and reads again only what changed. It stops while a game is open. A game that finishes installing appears in the library with a notification.
+- **Library.** Only installed games are listed (`Library::set_steam`), and the others are in the [store](#games-of-steam). A game the player had already added by hand stays as it was. There is no way to hide one: the player uninstalls it, or turns Steam off.
+- **Page.** Its rows are the same whether Steam is on or not (`Option::idle` dims them), so nothing moves under the player as it's turned on.
+- **Program.** The one Steam would open, with its arguments and folder. On Linux, the native one if installed, and otherwise the Windows one with Proton. If a game has several (another edition), the player chooses in its editor, in the place of the core. The choice is `Game::way`. `Game::path` stays the first program, because everything about a game is kept by its path.
+- **Media folder.** Named after the game's folder and ID (`Game::folder`), because many games have a `game.exe`. The pictures are copied there, and are used by default unless "steam covers" is off. Steam makes a cover for the games that have none, their header over a blur, which looks broken in a circle. It's recognized by comparing the two (`made_up`), and replaced by the header or the large picture, the one with the most contrast in its middle.
+
+### Opening a game of Steam
+
+`start_steam` decides on the loading thread. A game needs Steam if its folder has the Steam library (`steam_api`) or its program has Steam's protection (a `.bind` section). Any other opens directly, without waiting for Steam. If Steam is needed and closed, it's opened with `-silent`, and the game waits up to a minute for it to sign in.
+
+**Windows.** Games that need Steam, or that have Steam Cloud (`ufs/savefiles`), are opened by Steam (`steam.exe -applaunch`). Steam only syncs the saves of the games it opens itself: opened directly, the progress stays on this computer and conflicts with the cloud later. The player can turn this off ("open with steam"). A program that is not the main one always opens directly, because Steam can't be told which to open.
+
+- The game is then not a child of CATui. `Adopting` finds the new processes from the game's folder and adds them to the session's job, so everything else works as usual. It also follows a game opened directly that closes to be opened again by Steam: the session waits 10 seconds for another process before it ends.
+- Steam's own windows (which saves to keep, an update) can't take the focus from CATui. One that stays open for 3 seconds before the game is brought to the front (`SteamAsks`).
+- Steam can't be told to stop. If the player leaves the loading screen, the game is closed as it appears, unless another one was opened since.
+
+**Linux.** Games always open directly, because one opened by Steam would be outside our session. So Steam Cloud doesn't sync the games played in CATui there. With Proton, a game uses the same Windows as in Steam (`steamapps/compatdata/<id>`), with the same saves, unless CATui already had one for it.
+
 ## Game media
 
-Pictures and sounds come from two services, both queried by `catui_media`, a separate program:
+Pictures and sounds come from two services, both queried by `catui_media`, a separate program (the pictures of [Steam](#steam) are copied from its own folder, and count as a third service):
 
 - **iiDB** (iidb.iisu.network), with the player's own key (settings > system > integrations). It is queried first, for every console it knows, because it has the most content.
 - **LaunchBox Games Database**, without a key. It is off until the player turns it on. It provides clear logos, and pictures for games that have none on iiDB.
@@ -1384,6 +1427,14 @@ Installed cores appear in the settings like those the player imports. `store/ins
 
 `Store` downloads one item at a time. Others wait in a queue, and the next starts when the current one is installed, fails or is cancelled. The speed is calculated from the size of the downloaded file, four times per second (`speed`, `peak`).
 
+### Games of Steam
+
+If the [integration](#steam) is on and Steam was found, the store has a tab with the player's games: those available, by name or last played (View), and those installed. They are not from the catalog. `StoreScreen` makes a `StoreItem` of kind `Steam` for each game, kept until `Steam::changes()`, the search or the order changes, since there can be hundreds. `Store` never sees them.
+
+- Ok asks Steam to download a game, or plays an installed one. View asks Steam to uninstall it. CATui never confirms anything by itself, because Steam does.
+- Each game is its portrait cover, with its name if Steam has no picture of it. Only the covers on the screen are read. They are fine pictures, so the page turns by stretching its layer as a canvas.
+- A game opened here returns here (`make_back`).
+
 ### The store screen
 
 The screen (`ui/store`) is laid out like the settings, with a column of tabs at the left: cores, tools, demos, saves, wallpapers, themes, icons and sounds, meaning first what runs games, then games to try, then what customizes CATui. Any other `category` in the catalog becomes a tab after them, named by its ID, and is listed only if `Store` knows how to install it.
@@ -1409,6 +1460,7 @@ Earlier designs, a column of shelves with a large showcase and a strip describin
 - In the queue, each item has its position in a circle. Ok removes it, and the shoulder buttons move it, with the focus following.
 - View adds every update to the queue.
 - The history shows what the store installed (`installed.json`). X clears it. The items stay installed, and appear again if they are reinstalled.
+- Games that Steam is downloading have a list of their own, first. Their queue belongs to Steam, so Ok opens its downloads.
 - Ok on a line does the same as on its card. On an installed item it asks whether to uninstall it. There is no separate button for this, because Y changes pages.
 
 ## Updates
@@ -1501,14 +1553,30 @@ This runs the script words of `catui window` with separate folders. `adb logcat 
 
 A PC game (`seamless_windows.cpp`) keeps its own real window, without a frame, exactly where CATui's is, and has the focus. It receives the keyboard, mouse and controllers directly. Nothing is injected into it, because anti-cheat software would reject it, which is not a concern on Linux.
 
-While CATui has nothing to draw over the game, the game's own window is what the player sees (`Session::show_alone`). CATui waits right below it, without capturing or drawing, so the game runs as it does outside CATui. `game_alone` in `main.cpp` decides this from the canvas, so anything drawn over a game is covered without being listed anywhere. The window of the game must also be exactly the size of CATui's.
+While CATui has nothing to draw over the game, the game's own window is what the player sees (`Session::show_alone`). CATui waits right below it, without capturing or presenting, and only looks 10 times per second if there is something to draw, so the game runs as it does outside CATui. `game_alone` in `main.cpp` decides this from the canvas, so anything drawn over a game is covered without being listed anywhere. The window of the game must also be exactly the size of CATui's.
 
 When something appears over the game (the dock, a notice, a screen filter, the stats), CATui's window goes above it and lets clicks through (`WS_EX_TRANSPARENT`). It shows the image of the game as Windows composes it: `Windows.Graphics.Capture` provides a Direct3D 11 texture, which OpenGL uses directly (`WGL_NV_DX_interop`, in `present.cpp`). The image does not go through the CPU unless the driver lacks this extension, and the log then says "copied". This is expensive on any computer, because the game is copied and composed again at each refresh of the monitor, so never keep something small always visible over a game. CATui's keys are read while the game has the focus and are passed to SDL as events.
 
 - **Going above the game.** CATui first captures a frame and draws it while still below, then goes above. In the opposite order, the last picture it drew would flash. The dock pauses the game only after this.
 - **Changes of size.** The capture starts again when the game's window changes size. With only a new pool, a window that lost its frame was still cropped to its old size.
 - **The taskbar.** The button of the game is removed, and Windows 10 refuses to capture a window without one. The capture item is created while the button is there and kept for the whole game, because it still works after that. It only works outside the main thread, so `Capture::from` uses a thread of its own.
-- **Windows out of place.** The player should never see the game's window outside CATui, or CATui over another program. A session thread (`keep`) is notified by Windows of each new window and focus change. CATui stays on top only while it or the game has the focus, and takes the focus only while the player is there. A window that opens before its game responds can be visible for a moment outside a CATui that is not in full screen, because Windows does not let other programs move it.
+- **Windows out of place.** The player should never see the game's window outside CATui, or CATui over another program. A session thread (`keep`) is notified by Windows of each new window, of each focus change, and when CATui's window moves, is resized or is minimized, which the game follows. CATui stays on top only while it or the game has the focus, and takes the focus only while the player is there. Windows does not let other programs move a window whose program is not responding, and games often stop responding for seconds after opening one. So the first window opens minimized (`STARTUPINFO`) and is restored once it is in place, unless CATui covers the whole screen. This only works for the first window of the first process. Later ones, and games that change to full screen by themselves, are thrown off the screen (`throw_far`) and come back once they answer and can be resized: Windows moves a busy window at once if the call neither resizes it nor announces the change (`SWP_NOSIZE`, `SWP_NOSENDCHANGING`), any other call waits for the game. At most a frame is seen outside.
+- **Games that take the monitor.** Older games enter exclusive full screen by themselves, whatever their arguments say. Moved, they take the monitor again, so moving them never ends. They have to leave it themselves: `Placed::leave_full` sends them Alt+Enter, only once they refuse their place, because the shortcut also enters full screen. If CATui is in full screen too, the game is already in its place and is left alone. Windows may then give no picture of it (`Session::shows_itself`), so the loading card stops waiting for one, and the dock can open the first time over black.
+- **Clickteam Fusion games** (Five Nights at Freddy's and many others, `is_fusion` by the class name inside the program) change the resolution, go over everything and draw nothing if moved before they leave full screen. The job of the game forbids changing the resolution (`JOB_OBJECT_UILIMIT_DISPLAYSETTINGS`, not for other games, which may close when they can't), Alt+Enter is sent until they have a title bar, and meanwhile they are out of the screen and transparent (`veil`), with the loading card over them.
+- **Games that keep their title bar.** Some put it back each time it's taken (`Placed::insists`). They are placed by what is inside of them, which leaves the frame under that of CATui or out of the monitor, and the capture is cut to the inside (`Capture::inner`). They are only shown by their own window when the frame can't be seen (`shows_frame`).
+- **Games that don't scale** (the first Five Nights at Freddy's, not the fourth) draw in a window inside of their own, and it keeps its size when theirs grows. That is how they are told apart (`Placed::own`). They are left at that size below CATui, which captures and draws them larger. They read the mouse by its place on the screen, so `follow` moves their hidden window along with the cursor, to have under it the same point the picture shows there (`Desktop::left` and the others say where the picture is). Nothing is put into the game for that. In a CATui smaller than the game the picture is still cut.
+- **A paused game** is suspended and can't follow CATui. If CATui gets smaller or moves with the dock open, the game is thrown off the screen, and is placed again when it goes on.
+- **Unreal games** get their place in the command line (`unreal_place`), so their window is created inside CATui instead of as large as the screen.
+- **The loading card stays until the game's window is in place without its title bar.** The title bar counted as a picture, and the card gave way to seconds of black.
+- **What a program asks first.** Message boxes and launchers (`Seen`) are not the game. They are kept off the screen and answered there (`Behind`), each by a thread of its own, while the loading card stays:
+  - a message with a single button (ok, close, continue) is closed. If the game then ends, its text is what CATui says.
+  - Unreal's warning about old graphics drivers, a box of its own or the one of Windows, is answered with no, which only declines to open a web page.
+  - in a launcher, the button that plays is pressed, found by its exact text through UI Automation. That works for every toolkit with accessibility, off the screen, and puts nothing into the program.
+  - a message with a real choice is shown at once, since it could be about the player's saves. So is a launcher whose button isn't found in 15 seconds, or that opens nothing 20 seconds after it (a login, an update). They are shown by their own window, in the middle of CATui, not captured: stretching their image made clicks miss the buttons. A message that comes when the game is already open is shown too.
+  Only launchers smaller than CATui are recognized, and those made with Chromium or Qt only if they can't be resized, since games are made with them too.
+- **Errors of Windows.** Games inherit an error mode without message boxes, so one that crashes or lacks a DLL just ends, and CATui says it. Console windows are not created.
+- **CATui's title bar.** Clicks go through the whole window while it covers a game, so this is turned off while the cursor is on the title bar or the borders.
+- **Another program in front.** The game is still shown by its own window, with CATui below it. Otherwise it would be captured and drawn all the time behind that program.
 - **Pausing.** When the dock opens, CATui takes the focus first and then suspends the processes (`NtSuspendProcess`). In the opposite order, the suspended window kept the focus.
 - **Closing.** All the processes of a game are in a Windows job, which closes with CATui. Closing a game first asks it to close (`WM_CLOSE`) and ends it after three seconds, on that same thread, so the app never waits.
 
@@ -1538,6 +1606,6 @@ Screens can hide it with `pointer()`. Using a controller also hides it until the
 
 - **Seamless**: more than one player and their order, controllers in Cemu and RPCS3, and the PS3 firmware (RPCS3).
 - **Cores**: those that render on the graphics card (3DS and others), and the two screens of the DS and their layouts.
-- **Windows**: standalone emulators, frame generation, the graphics card and temperatures in the stats, and PC games that are started by another program, such as a launcher that is already running.
+- **Windows**: standalone emulators, the temperature of the processor in the stats, and PC games that are started by another program, such as a launcher that is already running.
 
 **CATui Runtime** is the name chosen for the part that runs games without the interface, for other frontends and the terminal: `src/session`, `src/library`, `src/input` and `src/audio`, without `src/ui`. Its library will be `libcatui`, and the terminal command will still be `catui`. "Core" was avoided because it means the emulator in Libretro, and "framework" was avoided too. It is not separate yet, but screens already know only `Session`, and `Host` runs without a window.

@@ -83,6 +83,8 @@ std::shared_ptr<const Image> moving_frame(App& app, std::map<std::string, Showin
 bool moves(const fs::path& file);
 // Image for a game, scaled to fill the area: the chosen one, the default one, the cover, or a cat
 // in the color of the console.
+// What is shown while the picture of a game is read (ArtBook::awaits).
+Color quiet_color(const Theme& t);
 Image game_picture(App& app, int game, const std::string& name, int w, int h, const fs::path& art = {}, const Crop& crop = {});
 void draw_divider(App& app, Canvas& c, const Rect& r, bool upright);
 const char* detail_name(Detail d);

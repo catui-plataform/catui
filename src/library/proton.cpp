@@ -6,9 +6,9 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
-#include <regex>
 
 #include "core/json.hpp"
+#include "library/steam.hpp"
 #include "library/store.hpp"
 
 namespace catui {
@@ -21,37 +21,11 @@ static fs::path real(const fs::path& p) {
     return ec ? p : out;
 }
 
-// Steam folder and its libraries (libraryfolders.vdf), without duplicates.
-static std::vector<fs::path> steam_roots() {
-    std::vector<fs::path> out;
-    std::error_code ec;
-    for (const char* place : {".local/share/Steam", ".steam/root", ".steam/steam", ".var/app/com.valvesoftware.Steam/.local/share/Steam"}) {
-        const fs::path p = home_dir() / place;
-        if (fs::is_directory(p, ec) && std::find(out.begin(), out.end(), real(p)) == out.end()) out.push_back(real(p));
-    }
-    return out;
-}
-static std::vector<fs::path> steam_libraries() {
-    std::vector<fs::path> out = steam_roots();
-    static const std::regex path_line("\"path\"\\s+\"([^\"]+)\"");
-    for (const fs::path& root : steam_roots()) {
-        const std::string text = read_text(root / "steamapps/libraryfolders.vdf");
-        for (auto it = std::sregex_iterator(text.begin(), text.end(), path_line); it != std::sregex_iterator(); ++it) {
-            std::error_code ec;
-            const fs::path library = (*it)[1].str();
-            if (fs::is_directory(library, ec) && std::find(out.begin(), out.end(), real(library)) == out.end()) out.push_back(real(library));
-        }
-    }
-    return out;
-}
-
-fs::path find_lossless([[maybe_unused]] const fs::path& chosen) {
-#ifndef _WIN32  // Frame generation only works on Linux for now (gfx/frame_gen).
+fs::path find_lossless(const fs::path& chosen) {
     std::error_code ec;
     if (!chosen.empty() && fs::is_regular_file(chosen, ec)) return chosen;
     for (const fs::path& library : steam_libraries())
         if (const fs::path dll = library / "steamapps/common/Lossless Scaling/Lossless.dll"; fs::is_regular_file(dll, ec)) return dll;
-#endif
     return {};
 }
 
@@ -93,8 +67,10 @@ std::vector<ProtonPackage> proton_packages() {
         }
     };
     look(proton_folder() / "packages", true);
+#ifndef _WIN32  // Only used on Linux.
     for (const fs::path& root : steam_roots()) look(root / "compatibilitytools.d", false);
     for (const fs::path& library : steam_libraries()) look(library / "steamapps/common", false);
+#endif
     auto by_name = [](const ProtonPackage& a, const ProtonPackage& b) { return newer(a.name, b.name); };
     std::sort(ours.begin(), ours.end(), by_name), std::sort(steam.begin(), steam.end(), by_name);
     ours.insert(ours.end(), steam.begin(), steam.end());
@@ -116,38 +92,6 @@ static fs::path prefix_of(const fs::path& exe) {
     return proton_folder() / "prefixes" / name;
 }
 
-static std::string value_of(const std::string& text, const std::string& key) {
-    const std::regex pattern("\"" + key + "\"\\s*\"([^\"\\r\\n]+)\"");
-    std::smatch m;
-    return std::regex_search(text, m, pattern) ? m[1].str() : "";
-}
-// Finds the Steam manifest of the game that contains this file.
-static std::pair<std::string, fs::path> steam_manifest(const fs::path& exe) {
-    for (fs::path dir = exe.parent_path(); dir.has_relative_path(); dir = dir.parent_path()) {
-        if (dir.filename() != "steamapps") continue;
-        std::error_code ec;
-        for (auto it = fs::directory_iterator(dir, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
-            const std::string file = it->path().filename().string();
-            if (file.rfind("appmanifest_", 0) != 0 || it->path().extension() != ".acf") continue;
-            const std::string text = read_text(it->path()), install = value_of(text, "installdir"), id = value_of(text, "appid");
-            if (install.empty() || install == "." || install == ".." || install.find_first_of("/\\") != std::string::npos) continue;
-            if (id.empty() || id.find_first_not_of("0123456789") != std::string::npos || file != "appmanifest_" + id + ".acf") continue;
-            const fs::path root = dir / "common" / install;
-            if (exe.generic_string().rfind(root.generic_string() + "/", 0) == 0) return {text, root};
-        }
-        return {};
-    }
-    return {};
-}
-
-std::vector<std::pair<std::string, std::string>> steam_environment(const fs::path& exe) {
-    const auto [text, root] = steam_manifest(exe);
-    if (text.empty()) return {};
-    const std::string id = value_of(text, "appid");
-    return {{"SteamAppId", id}, {"SteamGameId", id}, {"STEAM_COMPAT_APP_ID", id}, {"STEAM_COMPAT_INSTALL_PATH", root.string()}};
-}
-std::string steam_title(const fs::path& exe) { return value_of(steam_manifest(exe).first, "name"); }
-
 // Fullscreen games stop rendering when they lose focus, and ours never have it.
 std::vector<std::string> windowed(const fs::path& exe) {
     std::error_code ec;
@@ -157,7 +101,7 @@ std::vector<std::string> windowed(const fs::path& exe) {
     return {};
 }
 
-Launch proton_launch(const fs::path& exe, const fs::path& package, std::vector<std::string> args) {
+Launch proton_launch(const fs::path& exe, const fs::path& package, std::vector<std::string> args, bool steam) {
     Launch l;
     l.game = exe, l.wine = true, l.wait = 180;
     l.program = "/usr/bin/python3";
@@ -165,8 +109,10 @@ Launch proton_launch(const fs::path& exe, const fs::path& package, std::vector<s
     if (args.empty()) args = windowed(exe);
     l.args = {(package / "proton").string(), "waitforexitandrun", exe.string()};
     l.args.insert(l.args.end(), args.begin(), args.end());
-    const fs::path prefix = prefix_of(exe);
+    fs::path prefix = prefix_of(exe);
     std::error_code ec;
+    if (steam && !fs::exists(prefix / "pfx", ec))
+        if (const fs::path theirs = steam_compat_data(exe); !theirs.empty()) prefix = theirs;
     fs::create_directories(prefix, ec);
     const auto roots = steam_roots();
     std::string disabled = std::getenv("VKD3D_DISABLE_EXTENSIONS") ? std::getenv("VKD3D_DISABLE_EXTENSIONS") : "";

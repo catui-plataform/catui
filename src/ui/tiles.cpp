@@ -75,15 +75,27 @@ std::shared_ptr<const Image> moving_frame(App& app, std::map<std::string, Showin
     return app.animations.show(s, art, app.time, Motion{}, kTilePicture, kTilePicture, back) ? s.fine : nullptr;
 }
 
+Color quiet_color(const Theme& t) { return mix(t.panel, t.panel_light, 0.5f); }
+
 Image game_picture(App& app, int game, const std::string& name, int w, int h, const fs::path& chosen, const Crop& crop) {
     const Game* g = game < 0 ? nullptr : &app.library.games()[size_t(game)];
-    if (const fs::path& art = g ? g->wears(chosen) : chosen; !art.empty())
+    if (const fs::path& art = g ? g->wears(chosen) : chosen; !art.empty()) {
         if (const auto worn = app.art.image(art)) return cover_fit(*worn, w, h, crop);
+        if (app.art.awaits(art)) return Image(w, h, 0xff000000u | quiet_color(app.theme()));
+    }
     if (g && !g->cover.empty()) return cover_fit(g->cover, w, h, crop);
     const Theme& t = app.theme();
     const Color color = g ? mix(rgb(g->system->color), t.panel, !g->missing().empty() ? 0.7f : 0.2f) : t.panel_light;
     Canvas one;
     one.resize(w, h), one.clear(color);
+    if (g && !g->icon.empty()) {
+        if (!g->icon.see_through()) return cover_fit(g->icon, w, h);
+        // As large as it fits in a circle too.
+        const int side = std::max(8, std::min(w, h) * 5 / 8);
+        const Image icon = fit_inside(g->icon, side, side);
+        one.blend(icon, (w - icon.w) / 2, (h - icon.h) / 2);
+        return one.image();
+    }
     draw_head(one, w / 2 - 7, h / 2 - (h > 60 ? 12 : 6), mix(color, brand::black, 0.35f));
     if (h > 60) one.text_center(w / 2, h / 2 + 8, ellipsis(name, w - 24), brand::cream);
     return one.image();
@@ -244,7 +256,8 @@ void Tiles::draw(App& app, Canvas& c, int game, const std::string& name, const R
     if (fine && fine->see_through()) return draw_bare(app, c, game, art, *fine, r, near);
     if (fine)
         if (auto frame = moving_frame(app, moving_, art)) fine = std::move(frame);
-    const std::string key = art.string() + "|" + std::to_string(crop.zoom) + "," + std::to_string(crop.x) + "," + std::to_string(crop.y) + (fine ? "" : "|-");
+    // Without a picture it's what is drawn of the game itself, whose number changes with the library.
+    const std::string key = (art.empty() && game >= 0 ? app.library.games()[size_t(game)].path : art).string() + "|" + std::to_string(crop.zoom) + "," + std::to_string(crop.x) + "," + std::to_string(crop.y) + (fine ? "" : "|-");
     auto frame = [&]() -> const Image& { return kept(app, kFinish, r, radius, [&] { return finish(app.theme(), app.look, app.settings.dark, r.w, r.h, radius); }); };
     // The canvas only needs a low resolution copy, the presenter draws the full image.
     if (near > 0) {

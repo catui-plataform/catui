@@ -28,14 +28,11 @@ fs::path find_lossless(const fs::path& chosen);
 
 // Arguments that make Unity and Unreal games start in a window.
 std::vector<std::string> windowed(const std::filesystem::path& exe);
-Launch proton_launch(const fs::path& exe, const fs::path& package, std::vector<std::string> args);
+// steam: keep the game's Windows where Steam does, so both have the same saves. One we already made stays.
+Launch proton_launch(const fs::path& exe, const fs::path& package, std::vector<std::string> args, bool steam = false);
 // Installs the Visual C++ runtime needed by most games, from the game's folder or Steam's. Only
 // runs once per prefix, but takes seconds, so call it from the loading thread.
 void prepare_prefix(const Launch& launch);
-
-// Steam app id variables and name of a game, if it's in a Steam library.
-std::vector<std::pair<std::string, std::string>> steam_environment(const fs::path& exe);
-std::string steam_title(const fs::path& exe);
 
 // Lists and installs GE-Proton releases from GitHub, checking their SHA-512. Everything runs in
 // child processes, so nothing here blocks. Call update() every frame.

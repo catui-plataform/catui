@@ -60,14 +60,22 @@ Rect intersect(const Rect& a, const Rect& b) {
     return {x, y, std::max(0, std::min(a.right(), b.right()) - x), std::max(0, std::min(a.bottom(), b.bottom()) - y)};
 }
 
-Image load_image(const std::string& path) {
-    int w, h, n;
-    uint8_t* data = stbi_load(path.c_str(), &w, &h, &n, 4);
+static Image taken(uint8_t* data, int w, int h) {
     if (!data) return {};
     Image out(w, h);
     std::memcpy(out.px.data(), data, out.px.size() * 4);
     stbi_image_free(data);
     return out;
+}
+Image load_image(const std::string& path) {
+    int w = 0, h = 0, n;
+    uint8_t* const data = stbi_load(path.c_str(), &w, &h, &n, 4);
+    return taken(data, w, h);
+}
+Image image_of(const std::string& bytes) {
+    int w = 0, h = 0, n;
+    uint8_t* const data = stbi_load_from_memory(reinterpret_cast<const uint8_t*>(bytes.data()), int(bytes.size()), &w, &h, &n, 4);
+    return taken(data, w, h);
 }
 
 bool save_png(const std::string& path, const Image& image) {

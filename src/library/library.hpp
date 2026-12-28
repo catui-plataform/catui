@@ -12,6 +12,7 @@
 
 #include "core/platform.hpp"
 #include "gfx/canvas.hpp"
+#include "library/steam.hpp"
 #include "session/session.hpp"
 
 struct SDL_Process;
@@ -49,7 +50,14 @@ struct Game {
     // Standalone emulator (Seamless). Empty if the game uses a core, or none is installed.
     fs::path emulator;
     std::string emulator_id;  // Store id, like "pcsx2_standalone".
+    int64_t steam = 0;  // App id, for games that came from the integration with Steam.
+    // Programs of a game of Steam, and the one chosen (Library::run_with). `path` is always the first, since
+    // everything about a game is kept by it. folder: see SteamGame.
+    std::vector<SteamWay> ways;
+    size_t way = 0;
+    std::string folder;
     Image cover;  // Empty until generated.
+    Image icon;  // Of the program of a PC game, shown if there is no picture of it.
     // Default image, the first one from iiDB or LaunchBox (art_of). Empty to use the cover.
     fs::path art;
     bool media = false;  // iiDB has already been searched, whether or not it found something.
@@ -69,7 +77,7 @@ struct Game {
     fs::path wears(const fs::path& chosen) const { return chosen.empty() ? art : chosen == kCoverChosen ? fs::path() : chosen; }
     static inline const fs::path kCoverChosen = ":cover";
     // Name used in CATui's folders: the file name without extension, or the folder name for games
-    // stored as loose files (eboot.bin).
+    // stored as loose files (eboot.bin), or `folder` if set.
     std::string stem() const;
     fs::path cover_path() const;
     fs::path media_dir() const;
@@ -139,13 +147,17 @@ public:
     void scan(const std::vector<fs::path>& folders, const std::vector<Core>& installed, const std::vector<fs::path>& pc_games, const fs::path& proton,
               const std::map<std::string, std::string>& chosen = {});
     std::chrono::milliseconds patience = std::chrono::hours(1);
+    // Installed games of Steam to list with the others, except those the player already added. art:
+    // use their pictures by default. Takes effect on the next scan or relist().
+    void set_steam(std::vector<SteamGame> games, bool art) { steam_ = std::move(games), steam_art_ = art; }
+    void relist();  // Without reading the folders again.
     // true when the scan ended, call every frame outside games
     bool update();
     bool scanning() const { return walk_.valid(); }
     // Ids of everything installed that can run the game, cores first. run_with() selects one, but
     // doesn't save it (see Settings::game_cores).
     std::vector<std::string> runners(const Game& game) const;
-    std::string runner(const Game& game) const { return game.emulator.empty() ? game.core_id : game.emulator_id; }
+    std::string runner(const Game& game) const { return game.ways.size() > 1 ? game.ways[game.way].name : game.emulator.empty() ? game.core_id : game.emulator_id; }
     bool run_with(Game& game, const std::string& id) const;
     static std::string runner_name(const std::string& id);  // Display name, like "Eglantine".
     std::vector<Game>& games() { return games_; }
@@ -222,6 +234,8 @@ private:
         fs::path proton;
         std::map<std::string, std::string> chosen;
     } wanted_;
+    std::vector<SteamGame> steam_;
+    bool steam_art_ = true;
     std::vector<Game> games_, waiting_;
     std::vector<Core> cores_;
     // Installed standalone emulators by id, updated on every scan.

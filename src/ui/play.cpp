@@ -251,6 +251,7 @@ public:
                 next_look_ = waited_ + 0.25;
                 seen_ = shows_something(session_->grab());
             }
+            seen_ = seen_ || session_->shows_itself();
             if (seen_ || waited_ >= kWaitMost) seen_ = true, session_->pause(true), frame_ = session_->frame();
             else if (session_->fps() <= 0) std::this_thread::sleep_for(std::chrono::milliseconds(5));  // Without a window, app time runs faster than the program.
         }
@@ -404,6 +405,8 @@ private:
         const Mouse m = app.mouse();
         if (at_.w > 0 && at_.h > 0 && m.x >= float(at_.x) && m.y >= float(at_.y) && m.x < float(at_.right()) && m.y < float(at_.bottom()))
             d.x = (m.x - float(at_.x)) / float(at_.w), d.y = (m.y - float(at_.y)) / float(at_.h);
+        if (const float w = float(app.canvas.w()), h = float(app.canvas.h()); at_.w > 0 && w > 0 && h > 0)
+            d.left = float(at_.x) / w, d.top = float(at_.y) / h, d.right = float(at_.right()) / w, d.bottom = float(at_.bottom()) / h;
         d.buttons = app.input.buttons;
         d.wheel = int(std::lround(m.wheel));
         return d;

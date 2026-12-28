@@ -1,22 +1,28 @@
 // Store screen (app.store): a column of categories, and a grid with the items of the selected one
-// next to the details of the focused item. Each category can show available or installed items. A
+// next to the details of the focused item. Each category can show available or installed items. The
+// games of the player's Steam (library/steam) are one of them, if the integration is on. A
 // second page (Y) has the download queue and history. Opened from the settings.
 #include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <ctime>
 #include <map>
 #include <tuple>
 
 #include "ui/entrance.hpp"
 #include "ui/media_thing.hpp"
+#include "ui/tiles.hpp"
 #include "ui/widgets.hpp"
 
 namespace catui {
 namespace {
 
 constexpr int kCartW = 72, kCartH = 84, kName = 24, kState = 13, kGap = 10, kMinGap = 8;
-constexpr Color kStoreColor = rgb(0xf08a24);
+constexpr Color kStoreColor = rgb(0xf08a24), kSteamColor = rgb(0x2a6f9e);
+constexpr const char* kSteam = "steam";  // Its category and tab.
+constexpr int kFieldH = 18;
 
 // Uses the colors of our own systems, with a fallback list for consoles that aren't in the library
 // yet.
@@ -113,7 +119,7 @@ struct Kind {
 };
 constexpr Kind kKinds[] = {{"available", "disponíveis", "available"}, {"", "instalados", "installed"}};
 constexpr int kTight = 200;  // Below this width there's only room for a single column.
-constexpr int kSide = 144, kTabPitch = 24, kHead = 14, kFoot = 30, kDetail = 168;
+constexpr int kSide = 144, kTabPitch = 22, kHead = 14, kFoot = 30, kDetail = 168;
 
 constexpr const char* const kArrow[] = {"...###...", "...###...", ".#######.", "..#####..", "....#....", ".........", "........."};
 constexpr const char* const kTray[] = {".........", ".........", ".........", ".........", "#.......#", "#.......#", "#########"};
@@ -125,18 +131,28 @@ public:
     const char* music() const override { return "home"; }
     bool backdrop() const override { return true; }
 
-    explicit StoreScreen(App& app) {
-        app.store.load();
+    StoreScreen(App& app, const char* tab, const fs::path& game) {
+        app.store.load(), list_steam(app);
+        if (tab) tab_ = tab, moved_ = true;
+        for (const SteamGame& g : app.steam.games())
+            if (!game.empty() && g.state == SteamGame::Installed && game.generic_string().starts_with(g.root.generic_string() + "/"))
+                kind_ = "", focus_id_ = std::string(kSteam) + ":" + std::to_string(g.id), on_tabs_ = false;
         if (app.visible) app.store.refresh();  // Tests have no network and use the cached catalog.
     }
 
     // Works like the settings: up and down select a category and right enters it.
     bool busy() const override { return asking_; }
+    bool typing() const override { return search_.focused; }
+    bool views() const override { return true; }
 
     void act(App& app, Act a) override {
         if (asking_) {
             if (a == Act::Ok) return asking_ = false, uninstall(app), app.mixer.sfx("back");
             if (a == Act::Back || a == Act::Menu) return asking_ = false, app.mixer.sfx("back");
+            return;
+        }
+        if (search_.focused) {
+            if (search_.act(app, a)) searched(app);
             return;
         }
         if (a == Act::Menu) return app.dock.open(app);
@@ -154,6 +170,12 @@ public:
             return;
         }
         const std::vector<const StoreItem*> all = items(app);
+        if (is_steam(tab) && a == Act::Notices) return on_tabs_ = false, search_.focus(app);
+        if (is_steam(tab) && a == Act::View) {
+            if (kind_at(tab) == 0) return recent_ = !recent_, list_steam(app), reset(), app.mixer.sfx("page");
+            if (!on_tabs_ && !all.empty()) ask_steam(app, "uninstall", *all[size_t(focused(all))]);
+            return;
+        }
         if (on_tabs_) {
             if (a == Act::Up || a == Act::Down) {
                 const int to = std::clamp(tab_at(tabs) + (a == Act::Down ? 1 : -1), 0, int(tabs.size()) - 1);
@@ -190,6 +212,7 @@ public:
     // Ok on an item: cancels it if it's downloading, asks to uninstall it if it's up to date, or
     // installs it otherwise.
     void press(App& app, const StoreItem& it) {
+        if (it.kind == StoreItem::Steam) return press_steam(app, it);
         Store& store = app.store;
         if (store.bringing() == it.id) {
             if (store.placing()) return app.alert(tr("já está instalando: um instante", "it is installing: a moment")), app.mixer.sfx("nav");
@@ -203,16 +226,30 @@ public:
         if (waits) app.alert(tr("na fila: ", "queued: ") + it.title);
     }
 
+    void ask_steam(App& app, const char* what, const StoreItem& it) { app.ask_steam(what, steam_id(it), it.title); }
+    void press_steam(App& app, const StoreItem& it) {
+        const SteamGame* g = app.steam.find(steam_id(it));
+        if (!g) return;
+        if (g->state == SteamGame::Coming) return ask_steam(app, "downloads", it);
+        if (g->state == SteamGame::Owned) return ask_steam(app, "install", it);
+        // It can also be in the library because the player added it by hand.
+        const std::string root = g->root.generic_string() + "/";
+        for (const Game& game : app.library.games())
+            if (game.steam == g->id || (game.pc() && game.path.generic_string().starts_with(root))) return Launching::go(app, &game);
+        app.mixer.sfx("back"), app.alert(!g->opens() ? tr("o catui não achou o programa dele", "catui did not find its program") : tr("o catui ainda está lendo a steam", "catui is still reading steam"));
+    }
+
     // Rows of the download page: current download, queue, updates and history.
     struct Line {
         const StoreItem* it;
-        int part;  // 0 downloading, 1 queued, 2 update available, 3 history
+        int part;  // 0 downloading, 1 queued, 2 update available, 3 history, 4 downloading by Steam
     };
     using Screen::lines;
     std::vector<Line> lines(const App& app) const {
         std::vector<Line> out;
         const Store& store = app.store;
         if (const StoreItem* coming = store.bringing().empty() ? nullptr : store.find(store.bringing())) out.push_back({coming, 0});
+        for (const StoreItem& it : steam_coming_) out.push_back({&it, 4});
         for (const StoreItem& q : store.queue())
             if (const StoreItem* it = store.find(q.id)) out.push_back({it, 1});
         for (int part : {2, 3})
@@ -250,6 +287,8 @@ public:
 
     void update(App& app, double dt) override {
         entrance_.update(app.look, dt);
+        if (steam_seen_ != app.steam.changes()) list_steam(app);
+        if (search_.update(app, dt)) searched(app);
         ask_out_ = std::clamp(ask_out_ + float(dt) / (asking_ ? 0.26f : -0.18f), 0.f, 1.f);
         time_ += float(dt), changed_ += float(dt);
         for (auto it = things_.begin(); it != things_.end();) {
@@ -299,7 +338,7 @@ public:
             const Tab& tab = tabs[size_t(tab_at(tabs))];
             const int high = hints_height(app), foot = main.bottom() - high;
             std::vector<Hint> buttons = hints(app);
-            add_menu_hint(app, buttons, main.w + 4);
+            if (!search_.focused) add_menu_hint(app, buttons, main.w + 4);
             const Color line = mix(app.theme().panel, app.theme().text, 0.12f);
             on.fill({main.x + 8, foot - 1, main.w - 16, 1}, line);
             draw_hint_row(app, on, buttons, main.right() - hints_width(app, buttons), foot, high);
@@ -308,6 +347,10 @@ public:
             const float lit = downloads_ ? 1.f : content_lit_;
             if (page_t_ < kPageTurn || lit < 0.999f) {
                 const float k = std::min(1.f, page_t_ / kPageTurn);
+                if (is_steam(tab) && !downloads_) {  // Its covers are fine pictures, which only a stretched layer keeps.
+                    page_layer_.layer_of(on, body), draw_page(app, page_layer_, tab, body, line, narrow);
+                    return on.stretch(page_layer_, body, 1, 1, 0, ease_out(std::min(1.f, k * 1.8f)) * lit);
+                }
                 page_layer_.resize(on.w(), on.h()), page_layer_.clear(0);
                 draw_page(app, page_layer_, tab, body, line, narrow);
                 const int dx = int(std::lround((1 - ease_back(k, app.look.bounce)) * 22 * (downloads_ ? 1 : -1)));
@@ -327,14 +370,16 @@ private:
     void draw_page(App& app, Canvas& on, const Tab& tab, const Rect& body, Color line, bool narrow) {
             if (downloads_) return draw_downloads(app, on, body);
             if (tab.soon) return draw_soon(app, on, tab, body);
+            if (is_steam(tab) && search_.on_screen(app)) return search_.draw_typing(app, on, body.grown(-8));
             const bool kinds = kinds_of(tab).size() > 1;
-            const int over = kinds ? draw_kinds(app, on, Rect{body.x, body.y + 7, body.w, 25}) + 14 : 0;
+            int over = kinds ? draw_kinds(app, on, Rect{body.x, body.y + 7, body.w, 25}) + 14 : 0;
             const bool detail = !narrow && body.w >= kDetail + 3 * kCartW + 60 && !items(app).empty();
             under_ = detail ? kState : kName;
+            if (is_steam(tab)) draw_search(app, on, {body.x + 11, body.y + over, body.w - 22 - (detail ? kDetail + 1 : 0), kFieldH}), over += kFieldH + 4;
             const Rect shelf{body.x, body.y + over, body.w - (detail ? kDetail + 1 : 0), body.h - over};
             if (detail) {
                 on.fill({shelf.right(), shelf.y + 6, 1, shelf.h - 12}, line);
-                draw_detail(app, on, {shelf.right() + 1, shelf.y, kDetail, shelf.h});
+                is_steam(tab) ? draw_steam_detail(app, on, {shelf.right() + 1, shelf.y, kDetail, shelf.h}) : draw_detail(app, on, {shelf.right() + 1, shelf.y, kDetail, shelf.h});
             }
             const Rect area = shelf;
             draw_grid(app, on, Rect{area.x + 11, area.y + 6, area.w - 22, area.h - 12}, area);
@@ -358,8 +403,105 @@ private:
         for (const StoreItem& it : app.store.items)
             if (std::none_of(out.begin(), out.end(), [&](const Tab& t) { return std::find(t.kinds.begin(), t.kinds.end(), it.category) != t.kinds.end(); }))
                 out.push_back({{it.category}, nullptr, nullptr, mask::store});
+        if (app.steam.state() == Steam::State::Ready) out.insert(out.begin() + 1, {{kSteam}, kSteam, kSteam, mask::pad});
         std::stable_partition(out.begin(), out.end(), [](const Tab& t) { return !t.soon; });
         return out;
+    }
+    static bool is_steam(const Tab& tab) { return tab.kinds.front() == kSteam; }
+    static int64_t steam_id(const StoreItem& it) { return std::atoll(it.id.c_str() + std::string_view(kSteam).size() + 1); }
+
+    // Makes the items of the games of Steam, those with the text of the search. Kept, since there can
+    // be hundreds.
+    void list_steam(App& app) {
+        steam_seen_ = app.steam.changes();
+        const std::string want = search_key(search_.query);
+        for (auto& list : steam_) list.clear();
+        steam_coming_.clear();
+        std::vector<const SteamGame*> all;
+        for (const SteamGame& g : app.steam.games()) all.push_back(&g);
+        if (recent_) std::stable_sort(all.begin(), all.end(), [](const SteamGame* a, const SteamGame* b) { return a->played > b->played; });
+        for (const SteamGame* g : all) {
+            StoreItem it;
+            it.kind = StoreItem::Steam, it.category = kSteam, it.id = std::string(kSteam) + ":" + std::to_string(g->id), it.title = g->name, it.size = g->size;
+            if (g->state == SteamGame::Coming) steam_coming_.push_back(it);
+            if (search_key(g->name).find(want) != std::string::npos) steam_[g->state == SteamGame::Installed].push_back(std::move(it));
+        }
+    }
+    void searched(App& app) { list_steam(app), reset(); }
+
+    void draw_search(App& app, Canvas& c, const Rect& r) {
+        const std::vector<Tab> tabs = tabs_of(app);
+        const bool sorts = kind_at(tabs[size_t(tab_at(tabs))]) == 0;
+        const std::string order = recent_ ? tr("recentes", "recent") : "a - z";
+        const int key = key_width(app, Act::Notices), view = key_width(app, Act::View), sort_w = sorts ? view + 5 + Canvas::text_width(tr("recentes", "recent")) : 0;
+        const bool room = r.w - key - 5 - sort_w - 10 >= 90;
+        const Rect field{r.x + key + 5, r.y, r.w - key - 5 - (sorts && room ? sort_w + 10 : 0), r.h};
+        search_.draw(app, c, {r.x, r.y, key, r.h}, field, items(app).size(), Act::Notices);
+        if (!sorts || !room) return;
+        const int x = r.right() - sort_w;
+        app.spots.button(c, {x, r.y, sort_w, r.h}, Act::View);
+        draw_key(app, c, Act::View, x, r.y + (r.h - 13) / 2);
+        c.text(x + view + 5, r.y + 7, order, app.theme().dim);
+    }
+
+    // The cover of a game of Steam, by a thread. Wide pictures are laid on a label, and so is the name
+    // of a game without any.
+    void draw_cover(App& app, Canvas& c, const StoreItem& it, const Rect& r, float zoom = 1, bool fine = true) {
+        const SteamGame* g = app.steam.find(steam_id(it));
+        const std::shared_ptr<const Image> picture = g && !g->cover.empty() ? app.art.image(g->cover) : nullptr;
+        const int round = std::min(app.look.tile(), r.w / 6);
+        const bool wide = !picture || picture->empty() || picture->w > picture->h;
+        if (wide) c.blend(label(r.w, r.h, kSteamColor, round), r.x, r.y);
+        if (!picture || picture->empty()) {
+            if (g && g->cover.empty() && r.h >= 40) {
+                const std::vector<std::string> lines = wrap(it.title, r.w - 6, Font::Thin);
+                const int n = std::min(int(lines.size()), (r.h - 8) / 9);
+                for (int i = 0; i < n; ++i) c.text_center(r.cx(), r.cy() - n * 9 / 2 + i * 9 + 2, ellipsis(lines[size_t(i)], r.w - 4, Font::Thin), brand::cream, Font::Thin);
+            }
+            return;
+        }
+        const int high = wide ? std::max(1, std::min(r.h, r.w * picture->h / picture->w)) : r.h;
+        const Rect at{r.x, r.y + (r.h - high) / 2, r.w, high};
+        if (small_covers_.size() > 96) small_covers_.clear();
+        auto [small, fresh] = small_covers_.try_emplace(it.id + "/" + std::to_string(at.w) + "x" + std::to_string(at.h));
+        if (fresh) small->second = cover_fit(*picture, at.w, at.h);
+        if (fine) c.fine(picture, small->second, at, wide ? 0 : round, zoom, 0, 0);
+        else c.picture(small->second, at, wide ? 0 : round, zoom, 0, 0);
+    }
+
+    void draw_steam_detail(App& app, Canvas& c, const Rect& r) {
+        const Theme& t = app.theme();
+        const std::vector<const StoreItem*> all = items(app);
+        const StoreItem& it = *all[size_t(focused(all))];
+        const SteamGame* g = app.steam.find(steam_id(it));
+        if (!g) return;
+        const int x = r.x + 12, w = r.w - 24, state_y = r.bottom() - 16, high = std::clamp(r.h - 82, 60, 132);
+        const Rect cover{r.cx() - high / 3, r.y + 4, high * 2 / 3, high};
+        draw_cover(app, c, it, cover);
+        int y = cover.bottom() + 9;
+        for (const std::string& line : wrap(it.title, w)) {
+            if (y > cover.bottom() + 18) break;
+            c.text(x, y, line, t.text), y += 9;
+        }
+        y += 2;
+        std::string facts;
+        if (g->size > 0) facts = megabytes(g->size);
+        if (g->played > 0) {
+            const int days = int(std::max<int64_t>(0, (int64_t(std::time(nullptr)) - g->played) / 86400));
+            const std::string when = days < 1 ? tr("jogado hoje", "played today") : days < 60 ? tr("jogado há ", "played ") + std::to_string(days) + tr(days == 1 ? " dia" : " dias", days == 1 ? " day ago" : " days ago")
+                                     : days < 730 ? tr("jogado há ", "played ") + std::to_string(days / 30) + tr(" meses", " months ago") : tr("jogado há ", "played ") + std::to_string(days / 365) + tr(" anos", " years ago");
+            facts += (facts.empty() ? "" : "  //  ") + when;
+        }
+        for (const std::string& line : wrap(facts, w, Font::Thin))
+            if (y + 7 < state_y) c.text(x, y, line, t.dim, Font::Thin), y += 9;
+        if (g->state == SteamGame::Coming) return draw_steam_bar(app, c, {x, state_y + 1, w, 5}, *g);
+        const bool there = g->state == SteamGame::Installed;
+        c.text(x, state_y, there ? tr("instalado", "installed") : tr("pronto para baixar", "ready to download"), there ? app.look.accent : t.dim);
+    }
+    void draw_steam_bar(App& app, Canvas& c, const Rect& bar, const SteamGame& g) const {
+        c.fill_round(bar, app.theme().panel_light, 2);
+        if (g.progress > 0) c.fill_round({bar.x, bar.y, std::max(4, int(std::lround(g.progress * float(bar.w)))), bar.h}, app.look.accent, 2);
+        else draw_running(c, bar);
     }
     static int tab_y(const std::vector<Tab>& tabs, int i, bool narrow, int pitch) {
         const int head = narrow ? 4 : kHead;
@@ -411,6 +553,10 @@ private:
         if (tab.soon) return out;
         const std::vector<const Kind*> kinds = kinds_of(tab);
         const bool installed = kinds[size_t(kind_at(tab))]->id[0] == 0;
+        if (is_steam(tab)) {
+            for (const StoreItem& it : steam_[installed]) out.push_back(&it);
+            return out;
+        }
         // Items with an update are listed as available until they are updated.
         for (const StoreItem& it : app.store.items)
             if (std::find(tab.kinds.begin(), tab.kinds.end(), it.category) != tab.kinds.end() &&
@@ -430,6 +576,10 @@ private:
     }
 
     std::vector<Hint> ok_of(const App& app, const StoreItem& it) const {
+        if (it.kind == StoreItem::Steam) {
+            const SteamGame* g = app.steam.find(steam_id(it));
+            return {{Act::Ok, !g || g->state == SteamGame::Owned ? tr("baixar", "download") : g->state == SteamGame::Coming ? tr("ver na steam", "see on steam") : tr("jogar", "play")}};
+        }
         const Store& store = app.store;
         if (store.bringing() == it.id) return {{Act::Ok, tr("cancelar", "cancel")}};
         if (store.queued(it.id)) return {{Act::Ok, tr("tirar da fila", "unqueue")}};
@@ -440,6 +590,7 @@ private:
     }
     std::vector<Hint> hints(App& app) const {
         std::vector<Hint> out;
+        if (search_.focused) return search_.hints(app);
         if (downloads_) {
             const std::vector<Line> all = lines(app);
             const int at = all.empty() ? -1 : std::clamp(row_, 0, int(all.size()) - 1);
@@ -452,10 +603,14 @@ private:
             return out;
         }
         const std::vector<const StoreItem*> all = items(app);
+        const std::vector<Tab> tabs = tabs_of(app);
+        const Tab& tab = tabs[size_t(tab_at(tabs))];
+        const bool steam = is_steam(tab);
         if (on_tabs_ || all.empty()) {
             if (!all.empty()) out.push_back({Act::Ok, tr("entrar", "enter")});
-            else if (!app.store.busy() && !app.store.read) out.push_back({Act::Ok, tr("tentar de novo", "try again")});
+            else if (!steam && !app.store.busy() && !app.store.read) out.push_back({Act::Ok, tr("tentar de novo", "try again")});
         } else out = ok_of(app, *all[size_t(focused(all))]);
+        if (steam && kind_at(tab) == 1 && !on_tabs_ && !all.empty()) out.push_back({Act::View, tr("desinstalar", "uninstall")});
         out.push_back({Act::Edit, "downloads"}), out.push_back({Act::Back, tr("voltar", "back")});
         return out;
     }
@@ -500,6 +655,7 @@ private:
                 for (const StoreItem& it : app.store.items)
                     if (std::find(tab.kinds.begin(), tab.kinds.end(), it.category) != tab.kinds.end())
                         bring += !app.store.on_disk(it), newer += fresh(app.store, it);
+                if (is_steam(tab)) bring = int(app.steam.games().size()) - app.steam.installed();
                 if (const std::string n = std::to_string(newer ? newer : bring); bring || newer) {
                     c.text(right - Canvas::text_width(n), b.y + (b.h - 5) / 2, n, newer ? kStoreColor : t.dim);
                     right -= Canvas::text_width(n) + 6;
@@ -540,6 +696,7 @@ private:
             loads = store.placing() ? tr("instalando", "installing") : std::to_string(int(std::max(0.f, store.progress) * 100)) + "%";
             if (!store.queue().empty()) loads += "  +" + std::to_string(store.queue().size());
         } else if (landed_ < 2.4f) loads = tr("pronto!", "done!");
+        else if (!steam_coming_.empty()) loads = "steam" + steam_percent(app, steam_coming_.front());
         else if (newer) loads = std::to_string(newer) + tr(newer == 1 ? " nova" : " novas", " new");
         draw_page_card(app, c, {r.x, r.y, first, r.h}, false, 1 - k, shelves, 0);
         draw_page_card(app, c, {r.x + first + kBetween, r.y, r.w - first - kBetween, r.h}, true, k, loads, coming_.empty() ? newer : 0);
@@ -597,6 +754,11 @@ private:
             c.fill_round(b, kStoreColor, 5);
             c.text(b.x + 4, b.y + 3, n, brand::ink);
         }
+    }
+
+    static std::string steam_percent(const App& app, const StoreItem& it) {
+        const SteamGame* g = app.steam.find(steam_id(it));
+        return g && g->progress > 0 ? " " + std::to_string(int(g->progress * 100)) + "%" : "...";
     }
 
     static void draw_capsule(const StoreItem& it, Canvas& c, const Rect& r) {
@@ -715,7 +877,7 @@ private:
             else draw_mask(c, kCheck, plate.cx(), plate.cy() + 1 + lift, 2, color);
             const int x = plate.right() + 12;
             const std::string news = newer ? std::to_string(newer) + tr(newer == 1 ? " nova versão" : " novas versões", newer == 1 ? " new version" : " new versions") : tr("tudo em dia", "all up to date");
-            const char* const quiet = tr("nada baixando agora", "nothing downloading now");
+            const char* const quiet = steam_coming_.empty() ? tr("nada baixando agora", "nothing downloading now") : tr("a steam está baixando", "steam is downloading");
             if (tight) centered(c, now, centered(c, now, plate.bottom() + 8, news.c_str(), t.text) + 1, quiet, t.dim, Font::Thin);
             else c.text(x, now.cy() - 9, news, t.text), c.text(x, now.cy() + 4, quiet, t.dim, Font::Thin);
         }
@@ -747,10 +909,10 @@ private:
                 last = l.part;
                 int n = 0;
                 for (const Line& o : all) n += o.part == l.part;
-                const std::string title = l.part == 1 ? tr("na fila", "queued") : l.part == 2 ? tr("atualizações", "updates") : tr("concluídos", "completed");
+                const std::string title = l.part == 1 ? tr("na fila", "queued") : l.part == 4 ? tr("pela steam", "by steam") : l.part == 2 ? tr("atualizações", "updates") : tr("concluídos", "completed");
                 const std::string count = "(" + std::to_string(n) + ")";
                 const int ty = top - kTitle + 6, tx = list.x + 12;
-                c.text(tx, ty, title, l.part == 1 ? app.look.accent : l.part == 2 ? kStoreColor : t.text);
+                c.text(tx, ty, title, l.part == 1 || l.part == 4 ? app.look.accent : l.part == 2 ? kStoreColor : t.text);
                 c.text(tx + Canvas::text_width(title) + 5, ty, count, t.dim);
                 const int lx = tx + Canvas::text_width(title) + 5 + Canvas::text_width(count) + 8;
                 c.fill({lx, ty + 2, list.right() - 12 - lx, 1}, mix(t.panel, t.text, 0.12f));
@@ -765,12 +927,13 @@ private:
                 c.text(x + 7 - Canvas::text_width(n) / 2, row.cy() - 2, n, t.text);
                 x += 18;
             }
-            draw_capsule(*l.it, c, {x, row.y + 3, tight ? 24 : 40, row.h - 6});
+            if (l.part == 4) draw_cover(app, c, *l.it, {x + (tight ? 4 : 12), row.y + 3, 16, row.h - 6}, 1, false);
+            else draw_capsule(*l.it, c, {x, row.y + 3, tight ? 24 : 40, row.h - 6});
             x += tight ? 30 : 50;
             const int room = row.right() - (tight ? 5 : 10) - x;
             c.text(x, row.y + 8, ellipsis(l.it->title, tight ? room : room - 60), int(i) == at ? t.text : mix(t.text, t.dim, 0.3f));
             // Show it only next to items that don't already mention it.
-            const std::string sub = megabytes(l.it->size) + (tight ? "" : l.part == 1 ? tr("  //  esperando", "  //  waiting") : l.part == 2 ? tr("  //  nova versão", "  //  new version") : "");
+            const std::string sub = l.part == 4 ? (l.it->size ? megabytes(l.it->size) + "  //  " : "") + tr("baixando", "downloading") + steam_percent(app, *l.it) : megabytes(l.it->size) + (tight ? "" : l.part == 1 ? tr("  //  esperando", "  //  waiting") : l.part == 2 ? tr("  //  nova versão", "  //  new version") : "");
             c.text(x, row.y + 18, sub, l.part == 2 ? kStoreColor : t.dim, Font::Thin);
             const std::string tag = console_tag(l.it->system);
             if (!tag.empty() && !tight) draw_tag(c, row.right() - 8 - tag_width(tag), row.y + (row.h - 9) / 2, tag, mix(console_color(l.it->system), brand::ink, 0.2f));
@@ -869,6 +1032,7 @@ private:
                 const bool update = fresh(app.store, it);
                 ++count[app.store.on_disk(it) && !update ? "" : "available"], newer["available"] += update;
             }
+        if (is_steam(tab)) count[""] = int(steam_[1].size()), count["available"] = int(steam_[0].size());
         const auto number_of = [&](const Kind* k) { return std::to_string(count[k->id]); };
         const int pad = 9, kl = key_width(app, Act::PrevPage), kr = key_width(app, Act::NextPage), chosen = kind_at(tab);
         std::vector<int> widths;
@@ -917,8 +1081,11 @@ private:
         grid_h_ = r.h;
         const std::vector<const StoreItem*> all = items(app);
         const Store& store = app.store;
+        const std::vector<Tab> tabs = tabs_of(app);
+        const bool steam = is_steam(tabs[size_t(tab_at(tabs))]);
         if (all.empty()) {
-            if (store.listing() || (!store.read && !store.failed)) {
+            if (steam) c.text_center(r.cx(), r.cy() - 2, search_.query.empty() ? tr("nada aqui ainda", "nothing here yet") : tr("nenhum jogo com esse nome", "no game by that name"), t.dim);
+            else if (store.listing() || (!store.read && !store.failed)) {
                 for (int d = 0; d < 3; ++d) {
                     const float k = 0.5f + 0.5f * std::sin(time_ * 5 - float(d) * 0.9f);
                     c.circle(r.cx() - 10 + d * 10, r.cy() - 6, 2 + int(std::lround(k)), see_through(t.dim, 0.4f + 0.6f * k));
@@ -926,7 +1093,6 @@ private:
                 c.text_center(r.cx(), r.cy() + 6, tr("abrindo a loja...", "opening the store..."), t.dim);
             } else if (store.failed && !store.read) c.text_center(r.cx(), r.cy() - 2, ellipsis(store.status, r.w - 20), notice_color(NoticeKind::Alert));
             else {
-                const std::vector<Tab> tabs = tabs_of(app);
                 c.text_center(r.cx(), r.cy() - 2, tabs[size_t(tab_at(tabs))].soon ? tr("em breve na loja", "soon in the store") : tr("nada aqui ainda", "nothing here yet"), t.dim);
             }
             return;
@@ -944,6 +1110,17 @@ private:
                 if (on_tabs_ || i != focused(items(app))) changed_ = 0, app.mixer.sfx("nav");
                 on_tabs_ = false, focus_ = i, focus_id_ = id;
             });
+            if (steam) {
+                const bool on = i == at && !on_tabs_;
+                const Rect cover{cart.cx() - kCartH / 3, cart.y, kCartH * 2 / 3, kCartH};
+                draw_cover(app, c, it, cover, on ? 1 + app.look.zoom * std::min(1.f, changed_ * 5) : 1);
+                if (on) draw_focus(app, c, cover, std::min(app.look.tile(), cover.w / 6), 0.35f + 0.65f * std::min(1.f, changed_ * 6));
+                if (under_ == kName) c.text_center(cart.cx(), cart.bottom() + 7, ellipsis(it.title, cart.w), on ? t.text : t.dim);
+                const int y = under_ == kName ? cart.bottom() + 17 : cart.bottom() + 4;
+                if (const SteamGame* g = app.steam.find(steam_id(it)); g && g->state == SteamGame::Coming) draw_steam_bar(app, c, {cover.x, y + 1, cover.w, 4}, *g);
+                else if (under_ != kName) c.text_center(cart.cx(), y, ellipsis(it.title, cart.w, Font::Thin), on ? t.text : t.dim, Font::Thin);
+                continue;
+            }
             draw_card(app, c, it, cart, i == at && !on_tabs_);
             const bool coming = store.bringing() == it.id, there = store.on_disk(it), newer = there && fresh(store, it);
             const int name_y = cart.bottom() + 7, state_y = under_ == kName ? name_y + 10 : cart.bottom() + 4;
@@ -1014,6 +1191,11 @@ private:
         float seen = 0;  // Time of the last draw, to remove unused ones.
     };
     std::map<std::string, Thing> things_;
+    std::vector<StoreItem> steam_[2], steam_coming_;  // steam_: available, installed.
+    unsigned steam_seen_ = 0;
+    bool recent_ = false;  // Order of the games of Steam: last played, or by name.
+    SearchField search_;
+    std::map<std::string, Image> small_covers_;
     Entrance entrance_;
     EdgeMelt melt_;
     Canvas layer_;
@@ -1045,6 +1227,6 @@ private:
 
 }  // namespace
 
-std::unique_ptr<Screen> make_store(App& app) { return std::make_unique<StoreScreen>(app); }
+std::unique_ptr<Screen> make_store(App& app, const char* tab, const fs::path& game) { return std::make_unique<StoreScreen>(app, tab, game); }
 
 }  // namespace catui

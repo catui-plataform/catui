@@ -75,6 +75,8 @@ static int run(First first, std::vector<std::string> script = {}, const std::str
                 double script_at = 0;
                 size_t script_next = 0;
                 int drawn = 0;
+                bool alone = false;  // See game_alone.
+                uint64_t looked = 0;
                 // Time spent on update, drawing, upload and swap, since the last delay of the
                 // script.
                 double spent[4] = {}, since = 0;
@@ -126,10 +128,20 @@ static int run(First first, std::vector<std::string> script = {}, const std::str
                     if (const bool want = app.typing(); want != app.input.typing)
                         app.input.typing = want, want ? SDL_StartTextInput(window) : SDL_StopTextInput(window);
                     int w, h;
-                    SDL_GetWindowSizeInPixels(window, &w, &h);
-                    app.draw(w, h);
-                    if (picture.empty() && game_alone(app)) {
-                        constexpr uint64_t kTurn = 16'000'000;
+#ifdef _WIN32
+                    // OpenGL counts from the bottom, so the line left out is the one at the top.
+                    const int hidden = share_monitor(SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr), fullscreen);
+#else
+                    const int hidden = 0;
+#endif
+                    SDL_GetWindowSizeInPixels(window, &w, &h), h -= hidden;
+                    // While the game is alone the canvas isn't shown, it only tells if there is something
+                    // to show. Working less often leaves the processor to the game. Short presses of the
+                    // keys read by the session still last longer than a turn.
+                    constexpr uint64_t kTurn = 33'000'000, kLook = 100'000'000;
+                    const bool look = !alone || app.dock.is_open() || now - looked >= kLook;
+                    if (look) looked = now, app.draw(w, h), alone = picture.empty() && game_alone(app);
+                    if (alone) {
                         if (const uint64_t spent_ns = SDL_GetTicksNS() - now; spent_ns < kTurn) SDL_DelayNS(kTurn - spent_ns);
                         continue;
                     }

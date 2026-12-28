@@ -25,6 +25,7 @@ struct Job {
     bool done = false;
     // Also checked by external programs while waiting for their first frame.
     std::atomic<bool> abandoned = false;
+    std::atomic<bool> steam = false, through = false;  // Waiting for Steam to open, and then for it to open the game.
     std::unique_ptr<Session> session;
     std::string error;
 };
@@ -35,7 +36,7 @@ public:
     bool busy() const override { return true; }
     bool pointer() const override { return false; }
     Loading(App& app, const Game& game, Handoff from)
-        : game_(game), from_(std::move(from)), card_(app, game, !from_.icon.empty()), back_to_(app.on("library") ? "library" : "home"), job_(std::make_shared<Job>()) {
+        : game_(game), from_(std::move(from)), card_(app, game, !from_.icon.empty()), back_to_(app.on("library") ? "library" : app.on("store") ? "store" : "home"), job_(std::make_shared<Job>()) {
         app.drop_kept_game();
         const Emulator* own = game.emulator.empty() ? nullptr : emulator(game.emulator_id);
         const auto chosen = app.settings.options(game, game.emulator.empty() ? game.core_id : game.emulator_id);
@@ -47,7 +48,7 @@ public:
             launch.options = app.net->start().options;
             if (!app.net->hosts()) launch.save.clear();
         }
-        std::thread([job = job_, launch, own] {
+        std::thread([job = job_, launch, own, steam = app.steam.start_of(launch.game, app.settings.steam_opens)]() mutable {
             std::string error;
             std::unique_ptr<Session> session;
             auto emulator = std::make_shared<Hold>();
@@ -58,6 +59,8 @@ public:
             else {
                 if (own) settle_saves(*own);
                 prepare_prefix(launch);
+                start_steam(launch, steam, job->abandoned, job->steam);
+                job->through = launch.through;
                 session = launch.seamless() ? open_seamless(launch, error, job->abandoned) : open_libretro(launch, error);
                 if (session) session->holds = emulator;
             }
@@ -99,7 +102,7 @@ public:
         }
         // Fake progress that slows down over time, so it never reaches the end before the game
         // appears.
-        status_ = time_ < 0.5 ? tr("iniciando o jogo", "starting the game") : tr("carregando...", "loading...");
+        status_ = job_->steam ? tr("abrindo a steam...", "opening steam...") : job_->through && !ready_ ? tr("a steam está abrindo o jogo...", "steam is opening the game...") : time_ < 0.5 ? tr("iniciando o jogo", "starting the game") : tr("carregando...", "loading...");
         card_.update(dt, 0.04f + 0.8f * (1 - float(std::exp(-time_ / 1.5))), 10.f);
         if (ready_ && time_ >= kHand) {
             if (!gone_) gone_ = true, app.show(make_play(app, game_, std::move(session_), card_, back_to_, time_));
@@ -149,6 +152,7 @@ private:
 }  // namespace
 
 std::unique_ptr<Screen> make_back(App& app, const std::string& from, const fs::path& game) {
+    if (from == "store") return make_store(app, "steam", game);  // The only games opened from there.
     return from == "library" ? make_library(app, game) : make_home(app, game);
 }
 

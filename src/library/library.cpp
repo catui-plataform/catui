@@ -5,6 +5,7 @@
 #include "library/art.hpp"
 #include "library/emulators.hpp"
 #include "library/media.hpp"
+#include "library/program_icon.hpp"
 #include "library/proton.hpp"
 #include "library/saves.hpp"
 
@@ -87,7 +88,7 @@ static std::string lower(std::string s) {
 }
 
 static fs::path game_folder(fs::path at);
-std::string Game::stem() const { return lower(path.filename().string()) == "eboot.bin" ? game_folder(path).filename().string() : path.stem().string(); }
+std::string Game::stem() const { return !folder.empty() ? folder : lower(path.filename().string()) == "eboot.bin" ? game_folder(path).filename().string() : path.stem().string(); }
 fs::path Game::cover_path() const { return data_dir() / "covers" / system->id / (stem() + ".png"); }
 fs::path Game::media_dir() const { return data_dir() / "media" / system->id / stem(); }
 std::map<std::string, std::string> Game::web_addresses() const {
@@ -131,12 +132,22 @@ std::string Game::missing() const {
 
 Launch Game::launch(const std::map<std::string, std::string>& options) const {
     if (pc()) {
+        const SteamWay how = ways.empty() ? SteamWay{"", path, {}, {}} : ways[way];
+        const fs::path& exe = how.program;
 #ifndef _WIN32
-        if (std::string(system->id) == "windows") return proton_launch(path, proton, {});
+        if (std::string(system->id) == "windows") {
+            std::vector<std::string> all = how.args;
+            if (!all.empty())
+                for (std::string& a : windowed(exe)) all.push_back(std::move(a));
+            Launch l = proton_launch(exe, proton, all, steam != 0);
+            if (!how.workdir.empty()) l.workdir = how.workdir;
+            return l;
+        }
 #endif
         Launch l;
-        l.game = l.program = path, l.workdir = path.parent_path(), l.env = steam_environment(path);
-        if (std::string(system->id) == "windows") l.args = windowed(path);
+        l.game = l.program = exe, l.workdir = how.workdir.empty() ? exe.parent_path() : how.workdir, l.env = steam_environment(exe), l.args = how.args;
+        if (std::string(system->id) == "windows")
+            for (std::string& a : windowed(exe)) l.args.push_back(std::move(a));
         return l;
     }
     if (emulated()) {
@@ -149,6 +160,8 @@ Launch Game::launch(const std::map<std::string, std::string>& options) const {
 
 std::vector<std::string> Library::runners(const Game& game) const {
     std::vector<std::string> all;
+    if (game.ways.size() > 1)
+        for (const SteamWay& w : game.ways) all.push_back(w.name);
     if (!game.system || game.pc()) return all;
     for (const char* id : game.system->cores)
         if (std::any_of(cores_.begin(), cores_.end(), [&](const Core& c) { return c.id == id; })) all.push_back(id);
@@ -159,6 +172,11 @@ std::vector<std::string> Library::runners(const Game& game) const {
 }
 
 bool Library::run_with(Game& game, const std::string& id) const {
+    if (game.pc()) {
+        const auto w = std::find_if(game.ways.begin(), game.ways.end(), [&](const SteamWay& w) { return w.name == id; });
+        if (w != game.ways.end()) game.way = size_t(w - game.ways.begin());
+        return w != game.ways.end();
+    }
     if (const auto p = programs_.find(id); p != programs_.end() && game.system &&
                                          std::find_if(game.system->emulators.begin(), game.system->emulators.end(), [&](const char* e) { return id == e; }) != game.system->emulators.end()) {
         game.emulator = p->second, game.emulator_id = id, game.core.clear(), game.core_id.clear();
@@ -516,9 +534,10 @@ static void know(Game& g) {
     g.launchbox = looked_for(launchbox, kLaunchBoxVersion, kLaunchBoxFound) && launchbox["asked"].str_or(g.named) == g.name;
 }
 
-// First image from iiDB or LaunchBox. Imported ones are only used if chosen.
-static fs::path first_art(const Game& g) {
-    const std::vector<fs::path> art = art_of(g);
+// First image from a service. Imported ones are only used if chosen.
+static fs::path first_art(const Game& g, bool steam) {
+    std::vector<fs::path> art = art_of(g);
+    if (!steam) std::erase_if(art, [](const fs::path& p) { return p.filename().string().starts_with("steam_"); });
     return art.empty() || art.front().parent_path() != g.media_dir() ? fs::path() : art.front();
 }
 
@@ -674,6 +693,10 @@ bool Library::update() {
     return true;
 }
 
+void Library::relist() {
+    if (!walk_.valid()) list_games();  // Otherwise update() does it.
+}
+
 void Library::list_games() {
     const auto& [folders, installed, pc_games, proton, chosen] = wanted_;
     pause();
@@ -727,20 +750,29 @@ void Library::list_games() {
             }
             g.cover = load_image(g.cover_path().string());
             know(g);
-            note_arrivals(g), g.art = first_art(g);
+            note_arrivals(g), g.art = first_art(g, steam_art_);
             games_.push_back(std::move(g));
         }
-    for (const fs::path& exe : pc_games) {
-        if (!fs::is_regular_file(exe, ec) || !seen.insert(exe.string()).second) continue;
+    const auto add_pc = [&](const fs::path& exe, const SteamGame* steam) {
+        if (!fs::is_regular_file(exe, ec) || !seen.insert(exe.string()).second) return;
         const bool windows = is_windows(head_of(exe));
         Game g;
-        g.name = g.named = pc_name(exe), g.path = exe;
+        g.name = g.named = steam ? steam->name : pc_name(exe), g.path = exe;
+        if (steam) g.steam = steam->id, g.ways = steam->ways, g.folder = steam->folder;
         g.system = &*std::find_if(systems().begin(), systems().end(), [&](const System& s) { return std::string(s.id) == (windows ? "windows" : "linux"); });
         if (windows) g.proton = proton;
+        if (const auto c = chosen.find(exe.string()); c != chosen.end()) run_with(g, c->second);
         g.cover = load_image(g.cover_path().string());
         know(g);
-        note_arrivals(g), g.art = first_art(g);
+        note_arrivals(g), g.art = first_art(g, steam_art_);
+        if (windows) g.icon = program_icon(exe);
         games_.push_back(std::move(g));
+    };
+    for (const fs::path& exe : pc_games) add_pc(exe, nullptr);
+    for (const SteamGame& s : steam_) {
+        // A game added by hand keeps its media and settings, even if the player chose another program.
+        const std::string root = s.root.generic_string() + "/";
+        if (std::none_of(pc_games.begin(), pc_games.end(), [&](const fs::path& exe) { return exe.generic_string().starts_with(root); })) add_pc(s.ways.front().program, &s);
     }
     std::sort(games_.begin(), games_.end(), [](const Game& a, const Game& b) { return lower(a.name) < lower(b.name); });
 }
@@ -915,7 +947,7 @@ void Library::fetch_media() {
         if (choosing(g) && !asking_launchbox_) {
             choice_ = {}, media_next_ = 0, ++art_changes_, ++changes_;
             if (code != int(Fetched::Done)) return log("iidb: %s is not another game now (code %d)", g.name.c_str(), code);
-            return know(g), note_arrivals(g), void(g.art = first_art(g));
+            return know(g), note_arrivals(g), void(g.art = first_art(g, steam_art_));
         }
         if (code == int(Fetched::Refused)) return media_stop_ = MediaState::Refused, log("iidb: the key was refused");
         if (code == int(Fetched::Offline)) {
@@ -927,7 +959,7 @@ void Library::fetch_media() {
         if (asking_launchbox_) g.launchbox = true;
         else know(g), g.media = true;
         note_arrivals(g);
-        if (fs::path art = first_art(g); art != g.art) g.art = std::move(art), ++art_changes_;
+        if (fs::path art = first_art(g, steam_art_); art != g.art) g.art = std::move(art), ++art_changes_;
         ++changes_;
         return;
     }

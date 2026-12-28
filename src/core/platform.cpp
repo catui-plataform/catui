@@ -22,6 +22,7 @@
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <shobjidl.h>
 #undef near
 #undef far
 #else
@@ -471,6 +472,48 @@ int exit_code(int64_t process) {
     DWORD code = DWORD(-1);
     if (const HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, DWORD(process))) GetExitCodeProcess(h, &code), CloseHandle(h);
     return int(code);
+}
+
+std::string registry_text(const char* key, const char* name) {
+    wchar_t text[1024];
+    DWORD size = sizeof text;
+    if (RegGetValueW(HKEY_CURRENT_USER, fs::path(key).c_str(), fs::path(name).c_str(), RRF_RT_REG_SZ, nullptr, text, &size) != ERROR_SUCCESS) return "";
+    return fs::path(text).string();
+}
+
+uint32_t registry_number(const char* key, const char* name) {
+    DWORD number = 0, size = sizeof number;
+    return RegGetValueW(HKEY_CURRENT_USER, fs::path(key).c_str(), fs::path(name).c_str(), RRF_RT_REG_DWORD, nullptr, &number, &size) == ERROR_SUCCESS ? number : 0;
+}
+
+int share_monitor(void* window, bool whole) {
+    const HWND w = static_cast<HWND>(window);
+    MONITORINFO on{};
+    on.cbSize = sizeof on;
+    RECT at{};
+    if (!w || IsIconic(w) || !GetWindowRect(w, &at) || !GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &on)) return 0;
+    RECT full = on.rcMonitor;
+    if (whole && EqualRect(&at, &full)) SetWindowPos(w, nullptr, full.left, full.top - 1, full.right - full.left, full.bottom - full.top + 1, SWP_NOZORDER | SWP_NOACTIVATE), GetWindowRect(w, &at);
+    --full.top;
+    const bool hidden = EqualRect(&at, &full);
+    // The taskbar would come over it while a PC game shown in it has the focus.
+    static bool marked = false;
+    static ITaskbarList2* bar = [] {
+        ITaskbarList2* made = nullptr;
+        if (SUCCEEDED(CoCreateInstance(CLSID_TaskbarList, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&made))) && FAILED(made->HrInit())) made->Release(), made = nullptr;
+        return made;
+    }();
+    if (bar && hidden != marked) bar->MarkFullscreenWindow(w, marked = hidden);
+    return hidden;
+}
+bool is_running(int64_t process, const std::string& program) {
+    const HANDLE h = process > 0 ? OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, DWORD(process)) : nullptr;
+    if (!h) return false;
+    wchar_t file[MAX_PATH * 2];
+    DWORD size = DWORD(std::size(file));
+    const bool same = WaitForSingleObject(h, 0) == WAIT_TIMEOUT && QueryFullProcessImageNameW(h, 0, file, &size) && _wcsicmp(fs::path(file).stem().c_str(), fs::path(program).c_str()) == 0;
+    CloseHandle(h);
+    return same;
 }
 #endif
 

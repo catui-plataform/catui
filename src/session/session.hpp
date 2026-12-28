@@ -70,6 +70,7 @@ struct Desktop {
     float x = -1, y = -1;  // Relative to the image, from 0 to 1. Negative when outside.
     uint8_t buttons = 0;  // 1 left, 2 middle, 4 right
     int wheel = 0;  // Notches since the last frame, positive is away from the user.
+    float left = 0, top = 0, right = 0, bottom = 0;  // Where the image is in the window, from 0 to 1. Empty if not drawn yet.
 };
 
 // Option declared by the core or emulator itself, so we don't need a list for each one.
@@ -104,6 +105,10 @@ struct Launch {
     // Number of virtual controllers (session/guard/sdl_pads.hpp) and the SDL version of the
     // program, 2 or 3. With 0 pads it reads the real controllers.
     int pads = 0, sdl = 0;
+    // Windows: folder of a game that may be opened by Steam, not by us: its new processes are part of the
+    // session. through: always, `program` is Steam (library/steam).
+    std::filesystem::path within;
+    bool through = false;
     double wait = 90;
     double refresh = 60;  // Refresh rate of the monitor, used to limit Proton games.
     bool seamless() const { return !program.empty(); }
@@ -146,6 +151,8 @@ public:
     virtual bool alone() const { return false; }
     // show_alone works here, so avoid drawing something small over the game all the time.
     virtual bool goes_alone() const { return false; }
+    // The game draws straight to the screen in full screen, so no frame will come: only show_alone shows it.
+    virtual bool shows_itself() const { return false; }
     // The window is rendered for the full screen, so only show it at that size (Fit::Whole).
     virtual bool fills() const { return false; }
     virtual Frame grab() { return frame(); }  // Image as pixels, even if it lives on the GPU. Slow.
