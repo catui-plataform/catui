@@ -423,7 +423,7 @@ The editor and the options bubble grow slightly as they open, without a bounce, 
 
 In the look tab, "this icon" opens a gallery of the pictures the game can use (`library/art`): its cover, its iiDB media and files imported by the player, which are copied to `art/` in the data folder. The gallery shows only the pictures, and the tile at the left previews the focused one.
 
-If nothing is chosen, a game uses its first picture from iiDB or LaunchBox (`Game::art`), and otherwise its cover. A PC game with none of them shows the icon of its program, read from the `.exe` itself (`program_icon`, no Windows needed). `Game::art` is read during the scan and again when media arrives, and the screens are then redrawn. During a download (`Library::fetching`), an arc spins on the tile (`draw_loading`), and the old picture then fades into the new one (`Arrival`, which only needs the canvas of the last waiting frame).
+If nothing is chosen, a game uses its first picture from iiDB or LaunchBox (`Game::art`), and otherwise its cover. A PC game with none of them shows the icon of its program, read from the `.exe` itself (`program_icon`, no Windows needed; `core/windows_program` also reads the shaders of Lossless Scaling). `Game::art` is read during the scan and again when media arrives, and the screens are then redrawn. During a download (`Library::fetching`), an arc spins on the tile (`draw_loading`), and the old picture then fades into the new one (`Arrival`, which only needs the canvas of the last waiting frame).
 
 **Framing.** The View button, from the row or the gallery, adjusts the picture. The whole picture is shown faded, with the visible part in a frame. It can be zoomed up to 4x and moved while the directions are held (`Input::holding`), smoothly and at a speed that follows the stick, instead of with repeated presses. The result is a `Crop`: a zoom and a position from -1 to 1 of the remaining area, so any tile shape stays covered. `cover_fit` and `Canvas::fine` both accept it.
 
@@ -1296,7 +1296,7 @@ The files in `appcache` are not documented by Valve. Reading them checks every s
 
 ### Opening a game of Steam
 
-`start_steam` decides on the loading thread. A game needs Steam if its folder has the Steam library (`steam_api`) or its program has Steam's protection (a `.bind` section). Any other opens directly, without waiting for Steam. If Steam is needed and closed, it's opened with `-silent`, and the game waits up to a minute for it to sign in.
+`start_steam` (`library/steam_client`) decides on the loading thread. A game needs Steam if its folder has the Steam library (`steam_api`) or its program has Steam's protection (a `.bind` section). Any other opens directly, without waiting for Steam. If Steam is needed and closed, it's opened with `-silent`, and the game waits up to a minute for it to sign in.
 
 **Windows.** Games that need Steam, or that have Steam Cloud (`ufs/savefiles`), are opened by Steam (`steam.exe -applaunch`). Steam only syncs the saves of the games it opens itself: opened directly, the progress stays on this computer and conflicts with the cloud later. The player can turn this off ("open with steam"). A program that is not the main one always opens directly, because Steam can't be told which to open.
 

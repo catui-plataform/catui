@@ -2,68 +2,15 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <cstring>
-#include <fstream>
 #include <string>
+
+#include "core/windows_program.hpp"
 
 namespace catui {
 namespace {
 
-// Numbers of a file, which can say anything. Out of it they are 0.
-struct Bytes {
-    std::string all;
-    uint32_t number(size_t at, size_t size) const {
-        uint32_t n = 0;
-        if (at > all.size() || size > all.size() - at) return 0;
-        for (size_t i = 0; i < size; ++i) n |= uint32_t(uint8_t(all[at + i])) << (8 * i);
-        return n;
-    }
-    uint32_t u16(size_t at) const { return number(at, 2); }
-    uint32_t u32(size_t at) const { return number(at, 4); }
-};
-
-// The section of a program with its resources: folders inside of folders, by kind, name and language.
-class Resources {
-public:
-    explicit Resources(const std::filesystem::path& program) : file_(program, std::ios::binary) {
-        const Bytes head = read(0, 4096);
-        const size_t pe = head.u32(60), sections = pe + 24 + head.u16(pe + 20);
-        if (head.all.compare(0, 2, "MZ") != 0 || pe > head.all.size() || head.all.compare(pe, 4, std::string("PE\0\0", 4)) != 0) return;
-        for (size_t i = 0; i < head.u16(pe + 6); ++i)
-            if (const size_t at = sections + i * 40; at + 40 <= head.all.size() && head.all.compare(at, 6, std::string(".rsrc\0", 6)) == 0)
-                memory_ = head.u32(at + 12), size_ = head.u32(at + 16), begins_ = head.u32(at + 20);
-    }
-    // The one with that number, or the first of its kind if it's 0.
-    Bytes get(uint32_t kind, uint32_t id) {
-        uint32_t at = 0;
-        for (const uint32_t want : {kind, id, 0u})
-            if (!inside(at, want)) return {};
-        const Bytes where = part(at, 8);
-        return part(where.u32(0) - memory_, where.u32(4));
-    }
-
-private:
-    static constexpr uint32_t kFolder = 0x80000000, kMost = 4 << 20;
-    Bytes read(uint64_t at, size_t size) {
-        Bytes out{std::string(size, '\0')};
-        file_.clear(), file_.seekg(std::streamoff(at)), file_.read(out.all.data(), std::streamsize(size));
-        return out.all.resize(size_t(std::max<std::streamsize>(0, file_.gcount()))), out;
-    }
-    Bytes part(uint32_t at, uint32_t size) { return at < size_ && size <= std::min(kMost, size_ - at) ? read(uint64_t(begins_) + at, size) : Bytes{}; }
-    bool inside(uint32_t& at, uint32_t want) {
-        const Bytes head = part(at, 16);
-        const uint32_t many = head.u16(12) + head.u16(14);
-        const Bytes all = part(at + 16, many * 8);
-        for (uint32_t i = 0; i < many && !all.all.empty(); ++i)
-            if (!want || all.u32(i * 8) == want) return at = all.u32(i * 8 + 4) & ~kFolder, true;
-        return false;
-    }
-    std::ifstream file_;
-    uint32_t memory_ = 0, size_ = 0, begins_ = 0;
-};
-
 // A picture of an icon without the header of a file: the colours from the bottom up, then a mask.
-Image plain(const Bytes& b) {
+Image plain(const ProgramBytes& b) {
     constexpr int kLargest = 512;
     const size_t head = b.u32(0);
     const int w = int(b.u32(4)), h = int(b.u32(8)) / 2, bits = int(b.u16(14));
@@ -88,9 +35,9 @@ Image plain(const Bytes& b) {
 }  // namespace
 
 Image program_icon(const std::filesystem::path& program) {
-    constexpr uint32_t kIcon = 3, kGroup = 14, kEnough = 128, kLeast = 32;
-    Resources all(program);
-    const Bytes group = all.get(kGroup, 0);
+    constexpr uint32_t kEnough = 128, kLeast = 32;
+    ProgramResources all(program);
+    const ProgramBytes group = all.get(ProgramResources::kIconGroup, 0);
     uint32_t best = 0, id = 0, depth = 0;
     for (uint32_t i = 0; i < group.u16(4); ++i) {
         const size_t at = 6 + size_t(i) * 14;
@@ -100,7 +47,7 @@ Image program_icon(const std::filesystem::path& program) {
         if (wide >= kLeast && (better || (wide == best && bits > depth))) best = wide, id = group.u16(at + 12), depth = bits;
     }
     if (!id) return {};
-    const Bytes one = all.get(kIcon, id);
+    const ProgramBytes one = all.get(ProgramResources::kIcon, id);
     return one.all.starts_with("\x89PNG") ? image_of(one.all) : plain(one);
 }
 

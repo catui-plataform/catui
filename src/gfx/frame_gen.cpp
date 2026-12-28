@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "core/platform.hpp"
+#include "core/windows_program.hpp"
 
 #ifndef __ANDROID__
 #include <SDL3/SDL_loadso.h>
@@ -68,59 +69,18 @@ constexpr uint32_t kMagic = 0x07230203;
 // Resource ids of the Windows shaders, and offsets of the Vulkan ones: 16 bit and 32 bit.
 constexpr int kFirst = 255, kLast = 302, kHalf = 49, kWhole = 98;
 
-// Finds the resources of a PE file by id. Returns their offset and size.
-std::map<uint32_t, std::pair<size_t, size_t>> resources(const std::vector<uint8_t>& d) {
-    std::map<uint32_t, std::pair<size_t, size_t>> out;
-    bool good = true;
-    auto u16 = [&](size_t at) -> uint32_t { return at + 2 <= d.size() ? uint32_t(d[at] | d[at + 1] << 8) : (good = false, 0u); };
-    auto u32 = [&](size_t at) -> uint32_t { return at + 4 <= d.size() ? u16(at) | u16(at + 2) << 16 : (good = false, 0u); };
-    if (u16(0) != 0x5a4d) return out;
-    const size_t pe = u32(0x3c), optional = pe + 24;
-    if (u32(pe) != 0x4550) return out;
-    const uint32_t sections = u16(pe + 6), root_at = u32(optional + (u16(optional) == 0x20b ? 112 : 96) + 16);
-    const size_t table = optional + u16(pe + 20);
-    auto place = [&](uint32_t address) -> size_t {
-        for (uint32_t i = 0; i < sections; ++i) {
-            const size_t s = table + 40 * size_t(i);
-            const uint32_t from = u32(s + 12), size = std::max(u32(s + 8), u32(s + 16));
-            if (address >= from && address - from < size) return size_t(u32(s + 20)) + (address - from);
-        }
-        return good = false, 0;
-    };
-    const size_t root = place(root_at);
-    auto each = [&](size_t folder, auto use) {
-        const uint32_t n = std::min(4096u, u16(root + folder + 12) + u16(root + folder + 14));
-        for (uint32_t i = 0; i < n && good; ++i) use(u32(root + folder + 16 + 8 * size_t(i)), u32(root + folder + 20 + 8 * size_t(i)));
-    };
-    constexpr uint32_t kFolder = 0x80000000u;
-    each(0, [&](uint32_t type, uint32_t names) {
-        if (type != 10 || !(names & kFolder)) return;  // 10: RT_RCDATA
-        each(names & ~kFolder, [&](uint32_t id, uint32_t languages) {
-            if ((id & kFolder) || !(languages & kFolder)) return;
-            each(languages & ~kFolder, [&](uint32_t, uint32_t leaf) {
-                if (leaf & kFolder) return;
-                const size_t at = place(u32(root + leaf)), size = u32(root + leaf + 4);
-                if (good && at + size <= d.size()) out[id] = {at, size};
-            });
-        });
-    });
-    return good ? out : decltype(out){};
-}
-
 using Shaders = std::map<uint32_t, std::vector<uint32_t>>;
 
 // Loads the shaders with ids first to last, plus `offset`. Returns nothing if any of them is
 // missing.
 Shaders shaders_of(const fs::path& dll, int first, int last, int offset) {
     Shaders out;
-    const auto file = read_file(dll);
-    if (!file) return out;
-    const auto all = resources(*file);
+    ProgramResources all(dll);
     for (int id = first; id <= last; ++id) {
-        const auto it = all.find(uint32_t(id + offset));
-        if (it == all.end() || it->second.second < 20 || it->second.second % 4) return {};
-        std::vector<uint32_t> words(it->second.second / 4);
-        std::memcpy(words.data(), file->data() + it->second.first, it->second.second);
+        const std::string code = all.get(ProgramResources::kData, uint32_t(id + offset)).all;
+        if (code.size() < 20 || code.size() % 4) return {};
+        std::vector<uint32_t> words(code.size() / 4);
+        std::memcpy(words.data(), code.data(), code.size());
         if (words[0] != kMagic) return {};
         out[uint32_t(id)] = std::move(words);
     }

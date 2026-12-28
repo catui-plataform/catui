@@ -2,6 +2,7 @@
 
 #include "core/json.hpp"
 #include "core/profiles.hpp"
+#include "core/windows_program.hpp"
 #include "library/art.hpp"
 #include "library/emulators.hpp"
 #include "library/media.hpp"
@@ -80,11 +81,6 @@ std::string clean_name(std::string s) {
                                               std::isdigit(uint8_t(out[space + 2])) && out.find_first_not_of("0123456789.", space + 2) == std::string::npos)
         out.erase(out.find_last_not_of(' ', space) + 1);
     return out;
-}
-
-static std::string lower(std::string s) {
-    for (char& c : s) c = char(std::tolower(uint8_t(c)));
-    return s;
 }
 
 static fs::path game_folder(fs::path at);
@@ -468,12 +464,11 @@ static std::string head_of(const fs::path& file) {
     head.resize(size_t(in.gcount()));
     return head;
 }
-static bool is_windows(const std::string& head) { return head.size() >= 2 && head[0] == 'M' && head[1] == 'Z'; }
 
 bool is_pc_program(const fs::path& file) {
     const std::string h = head_of(file);
     if (h.size() < 64) return false;
-    if (is_windows(h)) return true;
+    if (is_windows_program(file)) return true;
 #ifdef _WIN32
     return false;
 #else
@@ -755,7 +750,7 @@ void Library::list_games() {
         }
     const auto add_pc = [&](const fs::path& exe, const SteamGame* steam) {
         if (!fs::is_regular_file(exe, ec) || !seen.insert(exe.string()).second) return;
-        const bool windows = is_windows(head_of(exe));
+        const bool windows = is_windows_program(exe);
         Game g;
         g.name = g.named = steam ? steam->name : pc_name(exe), g.path = exe;
         if (steam) g.steam = steam->id, g.ways = steam->ways, g.folder = steam->folder;

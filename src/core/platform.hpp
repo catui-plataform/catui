@@ -92,6 +92,12 @@ std::string take_chosen_file();
 bool choosing_file();
 void open_in_system(const std::string& url);
 void open_folder(const fs::path& folder);
+std::string lower(std::string s);  // ASCII only.
+fs::path real_path(const fs::path& p);  // Without links, or as it is if that fails.
+// On Windows, full screen is always a borderless window: one that covers the monitor exactly is given
+// the monitor alone by the graphics card, so this one (an HWND, `whole` in full screen) also has a line
+// above it, out of sight. Returns how many lines that is, 0 on other systems. Called in each frame.
+int share_monitor(void* window, bool whole);
 #ifdef _WIN32
 // Exit code of a finished process whose handle is still open, or -1 if unknown.
 int exit_code(int64_t process);
@@ -100,10 +106,8 @@ std::string registry_text(const char* key, const char* name);
 uint32_t registry_number(const char* key, const char* name);  // 0 if there is none.
 // Checks that a process id still belongs to a program of this name (without .exe).
 bool is_running(int64_t process, const std::string& program);
-// Full screen is always a borderless window: one that covers the monitor exactly is given the monitor
-// alone by the graphics card, so this one (an HWND, `whole` in full screen) also has a line above it, out
-// of sight. Returns how many lines that is. Called in each frame.
-int share_monitor(void* window, bool whole);
+#else
+bool is_running(const std::string& program);  // Any process with this name, of up to 15 characters.
 #endif
 
 // Non-blocking connection to another local program, like Discord's "discord-ipc-0". Uses a Unix

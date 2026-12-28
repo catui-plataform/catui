@@ -1,25 +1,20 @@
 #include "library/steam.hpp"
 
-#include <SDL3/SDL_process.h>
 #include <SDL3/SDL_timer.h>
 
 #include <algorithm>
 #include <cctype>
 #include <cstring>
-#include <fstream>
 #include <map>
 #include <string_view>
 
+#include "core/windows_program.hpp"
 #include "gfx/canvas.hpp"
 
 namespace catui {
 
 namespace {
 
-std::string lower(std::string s) {
-    for (char& c : s) c = char(std::tolower(uint8_t(c)));
-    return s;
-}
 bool same(std::string_view a, std::string_view b) {
     return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) { return std::tolower(uint8_t(x)) == std::tolower(uint8_t(y)); });
 }
@@ -142,11 +137,6 @@ void share(size_t count, F do_one) {
     for (std::future<void>& f : all) f.get();
 }
 
-fs::path real(const fs::path& p) {
-    std::error_code ec;
-    const fs::path out = fs::canonical(p, ec);
-    return ec ? p : out;
-}
 bool is_steam(const fs::path& root) {
     std::error_code ec;
     return fs::is_directory(root / "steamapps", ec);
@@ -374,9 +364,7 @@ double contrast(const Image& picture) {
 // Copies the pictures of a game that are missing or different. In place of a cover made up by Steam goes
 // the picture it has with the most to see, which is then not copied twice.
 void copy_pictures(const fs::path& steam, const SteamGame& g) {
-    std::string head(2, '\0');
-    if (std::ifstream in(g.ways.front().program, std::ios::binary); !in.read(head.data(), 2)) return;
-    const fs::path to = data_dir() / "media" / (head == "MZ" ? "windows" : "linux") / g.folder;
+    const fs::path to = data_dir() / "media" / (is_windows_program(g.ways.front().program) ? "windows" : "linux") / g.folder;
     const std::pair<SteamPicture, const char*> all[] = {
         {SteamPicture::Cover, kSteamArt[0]}, {SteamPicture::Hero, kSteamArt[1]}, {SteamPicture::Header, kSteamArt[2]}, {SteamPicture::Logo, kSteamLogo}};
     const fs::path cover = steam_picture(steam, g.id, SteamPicture::Cover), hero = steam_picture(steam, g.id, SteamPicture::Hero), header = steam_picture(steam, g.id, SteamPicture::Header);
@@ -418,7 +406,7 @@ std::vector<fs::path> steam_roots() {
 #endif
     std::error_code ec;
     for (const fs::path& p : places)
-        if (fs::is_directory(p, ec) && std::find(out.begin(), out.end(), real(p)) == out.end()) out.push_back(real(p));
+        if (fs::is_directory(p, ec) && std::find(out.begin(), out.end(), real_path(p)) == out.end()) out.push_back(real_path(p));
     return out;
 }
 
@@ -429,7 +417,7 @@ std::vector<fs::path> steam_libraries(const std::vector<fs::path>& roots) {
         for (const auto& [_, one] : folders["libraryfolders"].in) {
             const fs::path library = one["path"].text;
             std::error_code ec;
-            if (!library.empty() && fs::is_directory(library, ec) && std::find(out.begin(), out.end(), real(library)) == out.end()) out.push_back(real(library));
+            if (!library.empty() && fs::is_directory(library, ec) && std::find(out.begin(), out.end(), real_path(library)) == out.end()) out.push_back(real_path(library));
         }
     }
     return out;
@@ -461,92 +449,6 @@ fs::path steam_picture(const fs::path& steam, int64_t id, SteamPicture which) {
     return {};
 }
 
-// The game talks to Steam: it has its library, or its protection (a section of its program).
-static bool needs_steam(const fs::path& root, const fs::path& program) {
-    std::string head(4096, '\0');
-    std::ifstream(program, std::ios::binary).read(head.data(), std::streamsize(head.size()));
-    if (head.starts_with("MZ") && head.find(".bind") != std::string::npos) return true;
-    std::error_code ec;
-    int left = 20'000;
-    for (auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec); !ec && it != fs::recursive_directory_iterator() && left-- > 0; it.increment(ec))
-        if (const std::string name = lower(it->path().filename().string()); name == "steam_api.dll" || name == "steam_api64.dll" || name == "libsteam_api.so") return true;
-    return false;
-}
-
-namespace {
-enum class Client { Closed, Opening, In };
-// Steam of the folder. log_from: size of its log of connections before we opened it, or negative.
-Client client_of(const fs::path& steam, [[maybe_unused]] int64_t log_from) {
-#ifdef _WIN32
-    static constexpr const char* kKey = "Software\\Valve\\Steam\\ActiveProcess";
-    // Windows only knows one Steam. Another folder can't be asked, so it's taken as open.
-    if (const auto roots = steam_roots(); std::find(roots.begin(), roots.end(), real(steam)) == roots.end()) return Client::In;
-    if (!is_running(registry_number(kKey, "pid"), "steam")) return Client::Closed;
-    return registry_number(kKey, "ActiveUser") ? Client::In : Client::Opening;
-#else
-    if (log_from < 0) {
-        // Its own steam.pid is of another namespace in the Flatpak. Files of /proc have no size, so they are read
-        // by line.
-        std::error_code ec;
-        for (auto it = fs::directory_iterator("/proc", ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
-            std::ifstream comm(it->path() / "comm");
-            if (std::string name; std::getline(comm, name) && name == "steam") return Client::In;
-        }
-        return Client::Closed;
-    }
-    const std::string said = read_text(steam / "logs/connection_log.txt");
-    return said.find("[Logged On", int64_t(said.size()) >= log_from ? size_t(log_from) : 0) == std::string::npos ? Client::Opening : Client::In;
-#endif
-}
-bool open_client([[maybe_unused]] const fs::path& steam) {
-#ifdef _WIN32
-    const std::vector<std::string> args = {(steam / "steam.exe").string(), "-silent"};
-#else
-    std::vector<std::string> args = {"steam", "-silent"};
-    if (steam.string().find("com.valvesoftware.Steam") != std::string::npos) args = {"flatpak", "run", "com.valvesoftware.Steam", "-silent"};
-#endif
-    std::vector<const char*> argv;
-    for (const std::string& a : args) argv.push_back(a.c_str());
-    argv.push_back(nullptr);
-    const SDL_PropertiesID props = SDL_CreateProperties();
-    SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, argv.data());
-    SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN, true);  // It stays open after us.
-    SDL_Process* p = SDL_CreateProcessWithProperties(props);
-    SDL_DestroyProperties(props);
-    if (!p) return log("steam: could not open it: %s", SDL_GetError()), false;
-    return SDL_DestroyProcess(p), true;
-}
-}  // namespace
-
-void start_steam(Launch& launch, const SteamStart& how, const std::atomic<bool>& abandoned, std::atomic<bool>& waiting) {
-    if (!how.id || !launch.seamless()) return;
-    const bool needs = needs_steam(how.root, launch.game);
-#ifdef _WIN32
-    const bool through = how.allowed && (needs || how.cloud) && launch.game == how.main;
-#else
-    const bool through = false;  // It would open outside of our session, with another Proton.
-#endif
-    if (!needs && !through) return;
-    if (client_of(how.steam, -1) != Client::In) {
-        std::error_code ec;
-        const auto size = fs::file_size(how.steam / "logs/connection_log.txt", ec);
-        const int64_t log_from = ec ? 0 : int64_t(size);
-        // It may ask for a password or update itself. Then the game is opened anyway, and says what it needs.
-        constexpr uint64_t kMost = 60'000;
-        const uint64_t until = SDL_GetTicks() + kMost;
-        waiting = true;
-        if (client_of(how.steam, -1) == Client::Opening || open_client(how.steam))
-            while (!abandoned && SDL_GetTicks() < until && client_of(how.steam, log_from) != Client::In) SDL_Delay(200);
-        waiting = false;
-    }
-#ifdef _WIN32
-    launch.within = how.root;
-    if (!through) return;
-    launch.args.insert(launch.args.begin(), {"-applaunch", std::to_string(how.id)});
-    launch.program = how.steam / "steam.exe", launch.workdir = how.steam, launch.through = true;
-#endif
-}
-
 SteamStart Steam::start_of(const fs::path& program, bool allowed) const {
     for (const SteamGame& g : games_)
         if (program.generic_string().starts_with(g.root.generic_string() + "/")) return {g.id, root_, g.root, g.ways.front().program, g.cloud, allowed};
@@ -564,7 +466,7 @@ Steam::Read Steam::read(const fs::path& chosen, bool art, Known& known) {
     if (chosen.empty()) {
         for (const fs::path& root : steam_roots())
             if (out.root.empty() && is_steam(root)) out.root = root;
-    } else if (is_steam(chosen)) out.root = real(chosen);
+    } else if (is_steam(chosen)) out.root = real_path(chosen);
     if (out.root.empty()) return known.stamp.clear(), out;
 
     const fs::path cache = out.root / "appcache";

@@ -15,12 +15,6 @@ namespace catui {
 
 fs::path proton_folder() { return data_dir() / "proton"; }
 
-static fs::path real(const fs::path& p) {
-    std::error_code ec;
-    const fs::path out = fs::canonical(p, ec);
-    return ec ? p : out;
-}
-
 fs::path find_lossless(const fs::path& chosen) {
     std::error_code ec;
     if (!chosen.empty() && fs::is_regular_file(chosen, ec)) return chosen;
@@ -59,7 +53,7 @@ std::vector<ProtonPackage> proton_packages() {
     auto look = [&](const fs::path& folder, bool mine) {
         std::error_code ec;
         for (auto it = fs::directory_iterator(folder, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
-            const fs::path root = real(it->path());
+            const fs::path root = real_path(it->path());
             const std::string name = it->path().filename().string();
             if (name.empty() || name[0] == '.' || !is_package(root) || std::find(seen.begin(), seen.end(), root) != seen.end()) continue;
             seen.push_back(root);

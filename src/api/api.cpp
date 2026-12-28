@@ -1,7 +1,6 @@
 #include "api/api.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -12,11 +11,6 @@
 #include "gfx/present.hpp"
 
 namespace catui {
-
-static std::string lower(std::string s) {
-    for (char& c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
 
 const Game* find_game(const Library& library, const std::string& query) {
     if (query.empty()) return nullptr;

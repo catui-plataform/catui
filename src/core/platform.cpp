@@ -7,6 +7,7 @@
 #include <SDL3/SDL_version.h>
 
 #include <atomic>
+#include <cctype>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -459,6 +460,17 @@ void open_in_system(const std::string& url) {
     if (!SDL_OpenURL(url.c_str())) log("%s: %s", url.c_str(), SDL_GetError());
 }
 
+std::string lower(std::string s) {
+    for (char& c : s) c = char(std::tolower(uint8_t(c)));
+    return s;
+}
+
+fs::path real_path(const fs::path& p) {
+    std::error_code ec;
+    const fs::path out = fs::canonical(p, ec);
+    return ec ? p : out;
+}
+
 void open_folder(const fs::path& folder) {
 #ifdef _WIN32
     open_in_system("file:///" + folder.generic_string());
@@ -514,6 +526,17 @@ bool is_running(int64_t process, const std::string& program) {
     const bool same = WaitForSingleObject(h, 0) == WAIT_TIMEOUT && QueryFullProcessImageNameW(h, 0, file, &size) && _wcsicmp(fs::path(file).stem().c_str(), fs::path(program).c_str()) == 0;
     CloseHandle(h);
     return same;
+}
+#else
+int share_monitor(void*, bool) { return 0; }
+bool is_running(const std::string& program) {
+    std::error_code ec;
+    // These files report no size, so read them by line.
+    for (auto it = fs::directory_iterator("/proc", ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
+        std::ifstream comm(it->path() / "comm");
+        if (std::string name; std::getline(comm, name) && name == program) return true;
+    }
+    return false;
 }
 #endif
 

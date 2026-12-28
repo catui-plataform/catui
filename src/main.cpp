@@ -22,7 +22,7 @@ using First = std::unique_ptr<Screen> (*)(App&);
 // True while an external program is shown by its own window, because CATui has nothing to add to it.
 static bool game_alone(App& app) {
     Screen& s = app.screen();
-    if (!s.own_program()) return false;
+    if (!s.goes_alone()) return false;
     const Frame* game = s.game();
     const FrameGenLook made = s.frame_gen(app);
     return s.show_alone(game && game->seen() && !app.canvas.colorblind && app.canvas.fines().empty() && app.canvas.glasses().empty() && s.game_filter(app).id.empty() &&
@@ -128,12 +128,8 @@ static int run(First first, std::vector<std::string> script = {}, const std::str
                     if (const bool want = app.typing(); want != app.input.typing)
                         app.input.typing = want, want ? SDL_StartTextInput(window) : SDL_StopTextInput(window);
                     int w, h;
-#ifdef _WIN32
                     // OpenGL counts from the bottom, so the line left out is the one at the top.
                     const int hidden = share_monitor(SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr), fullscreen);
-#else
-                    const int hidden = 0;
-#endif
                     SDL_GetWindowSizeInPixels(window, &w, &h), h -= hidden;
                     // While the game is alone the canvas isn't shown, it only tells if there is something
                     // to show. Working less often leaves the processor to the game. Short presses of the
