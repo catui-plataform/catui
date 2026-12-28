@@ -28,8 +28,19 @@
 
 namespace catui {
 
+static std::vector<System> with_emulators(std::vector<System> all) {
+#ifdef __ANDROID__  // The emulators there are apps, and each one says its systems.
+    for (System& s : all) {
+        s.emulators.clear();
+        for (const Emulator& e : emulators())
+            if (std::any_of(e.app->systems.begin(), e.app->systems.end(), [&](const char* id) { return std::string_view(id) == s.id; })) s.emulators.push_back(e.id);
+    }
+#endif
+    return all;
+}
+
 const std::vector<System>& systems() {
-    static const std::vector<System> all = {
+    static const std::vector<System> all = with_emulators({
         {"snes", "Super Nintendo", "SNES", {".sfc", ".smc"}, {"snes9x", "snes9x2010"}, 0x8f7ad6, "snes", "Super Nintendo Entertainment System"},
         {"gba", "Game Boy Advance", "GBA", {".gba"}, {"mgba", "gpsp"}, 0x5c6bd0, "gba", "Nintendo Game Boy Advance"},
         {"gb", "Game Boy", "GB", {".gb", ".gbc"}, {"mgba"}, 0x86a11f, "gb", "Nintendo Game Boy|Nintendo Game Boy Color"},
@@ -55,7 +66,7 @@ const std::vector<System>& systems() {
         // PC games are added by hand, so there are no extensions.
         {"linux", "Linux", "SEAMLESS", {}, {}, 0xe8a33d, "pc", "Windows|Linux"},
         {"windows", "Windows", "SEAMLESS", {}, {}, 0x3c8ce6, "pc", "Windows"},
-    };
+    });
     return all;
 }
 
@@ -119,6 +130,9 @@ std::string Game::missing() const {
 #endif
     if (pc()) return std::string(system->id) == "windows" && proton.empty() ? tr("falta o Proton: veja em Emulação // Linux", "Proton is missing: see Emulation // Linux") : "";
     if (emulated()) {
+#ifdef __ANDROID__
+        if (emulator.empty()) return tr("instale o app ", "install the app ") + Library::runner_name(system->emulators.front());
+#endif
         if (emulator.empty()) return std::string(tr("falta o emulador de ", "no emulator for ")) + system->name + tr(": baixe na loja", ": get it in the store");
         const Emulator* e = catui::emulator(emulator_id);
         return e ? emulator_missing(*e) : "";
@@ -688,6 +702,15 @@ bool Library::update() {
     return true;
 }
 
+static std::map<std::string, fs::path> installed_programs() {
+    std::map<std::string, fs::path> out;
+    for (const Emulator& e : emulators())
+        if (fs::path p = emulator_program(e); !p.empty()) out[e.id] = std::move(p);
+    return out;
+}
+
+bool Library::programs_changed() const { return programs_ != installed_programs(); }
+
 void Library::relist() {
     if (!walk_.valid()) list_games();  // Otherwise update() does it.
 }
@@ -717,9 +740,7 @@ void Library::list_games() {
     for (size_t c = 0; c < cores_.size(); ++c)
         if (!cores_[c].games.empty()) places.push_back({cores_[c].games, int(c)});
 
-    programs_.clear();
-    for (const Emulator& e : emulators())
-        if (fs::path p = emulator_program(e); !p.empty()) programs_[e.id] = std::move(p);
+    programs_ = installed_programs();
     std::unordered_set<std::string> seen;
     for (const auto& [folder, own] : places)
         for (const auto& [file, s] : found_[folder]) {

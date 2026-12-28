@@ -14,6 +14,48 @@
 
 namespace catui {
 
+#ifdef __ANDROID__
+const std::vector<Emulator>& emulators() {
+    // Same activities and intents as ES-DE (es_find_rules.xml and es_systems.xml).
+    static const char* const view = "android.intent.action.VIEW";
+    static const char* const main = "android.intent.action.MAIN";
+    static const char* const nfc = "android.nfc.action.TECH_DISCOVERED";  // What yuzu and its forks declare.
+    static const EmulatorApp armsx2{{"ps2"}, {"com.armsx2/.MainActivity", "com.armsx2.nightly/com.armsx2.MainActivity", "come.nanodata.armsx2/com.armsx2.MainActivity", "come.nanodata.armsx2/kr.co.iefriends.pcsx2.MainActivity"}, {.action = view}};
+    static const EmulatorApp nethersx2{{"ps2"}, {"xyz.aethersx2.android/.EmulationActivity", "xyz.aethersx2.tturnip/xyz.aethersx2.android.EmulationActivity", "xyz.aethersx2.cturnip/xyz.aethersx2.android.EmulationActivity"}, {.action = main, .extra = "bootPath", .fresh = true}};
+    static const EmulatorApp eden{{"switch"}, {"dev.eden.eden_emulator/org.yuzu.yuzu_emu.activities.EmulationActivity", "dev.legacy.eden_emulator/org.yuzu.yuzu_emu.activities.EmulationActivity",
+                                               "dev.eden.eden_emulator.nightly/org.yuzu.yuzu_emu.activities.EmulationActivity", "dev.legacy.eden_emulator.nightly/org.yuzu.yuzu_emu.activities.EmulationActivity",
+                                               "com.miHoYo.Yuanshen/org.yuzu.yuzu_emu.activities.EmulationActivity"}, {.action = nfc}};
+    static const EmulatorApp suyu{{"switch"}, {"org.suyu.suyu_emu/org.yuzu.yuzu_emu.activities.EmulationActivity", "org.suyu.suyu_emu.nightly/org.yuzu.yuzu_emu.activities.EmulationActivity",
+                                               "org.suyu.suyu_legacy/org.yuzu.yuzu_emu.activities.EmulationActivity"}, {.action = nfc}};
+    static const EmulatorApp kenji{{"switch"}, {"org.kenjinx.android/.MainActivity"}, {.action = "org.kenjinx.android.LAUNCH_GAME", .extra = "bootPath"}};
+    static const EmulatorApp dolphin{{"gamecube", "wii"}, {"org.dolphinemu.dolphinemu/.ui.main.TvMainActivity"}, {.action = main, .category = "android.intent.category.LEANBACK_LAUNCHER", .extra = "AutoStartFile"}};
+    static const EmulatorApp cemu{{"wiiu"}, {"info.cemu.cemu/.emulation.EmulationActivity", "info.cemu.Cemu/.emulation.EmulationActivity"}, {}};
+    static const EmulatorApp azahar{{"3ds"}, {"org.azahar_emu.azahar/org.citra.citra_emu.activities.EmulationActivity", "io.github.lime3ds.android/org.citra.citra_emu.activities.EmulationActivity",
+                                              "io.github.azaharplus.android/org.citra.citra_emu.activities.EmulationActivity"}, {.fresh = true}};
+    static const EmulatorApp melonds{{"nds"}, {"me.magnum.melonds/.ui.emulator.EmulatorActivity"}, {.action = "me.magnum.melonds.LAUNCH_ROM", .extra = "uri"}};
+    static const EmulatorApp ppsspp{{"psp"}, {"org.ppsspp.ppssppgold/org.ppsspp.ppsspp.PpssppActivity", "org.ppsspp.ppsspp/.PpssppActivity"}, {.action = view, .category = "android.intent.category.DEFAULT"}};
+    static const EmulatorApp duckstation{{"ps1"}, {"com.github.stenzek.duckstation/.EmulationActivity"}, {.extra = "bootPath", .fresh = true}};
+    static const EmulatorApp flycast{{"dreamcast"}, {"com.flycast.emulator/.MainActivity", "com.flycast.emulator/com.reicast.emulator.MainActivity"}, {.action = view}};
+    static const EmulatorApp m64plus{{"n64"}, {"org.mupen64plusae.v3.fzurita/paulscode.android.mupen64plusae.SplashActivity", "org.mupen64plusae.v3.fzurita.pro/paulscode.android.mupen64plusae.SplashActivity",
+                                               "org.mupen64plusae.v3.fzurita.amazon/paulscode.android.mupen64plusae.SplashActivity"}, {.action = view}};
+    static const std::vector<Emulator> all = {
+        {"armsx2_app", "pcsx2", "ARMSX2", "armsx2", Emulator::None, &armsx2},
+        {"nethersx2_app", "nethersx2", "NetherSX2", "nethersx2", Emulator::None, &nethersx2},
+        {"eden_app", "eden", "Eden", "eden", Emulator::None, &eden},
+        {"suyu_app", "suyu", "Suyu (app)", "suyu", Emulator::None, &suyu},
+        {"kenji_app", "kenji", "Kenji-NX", "kenji", Emulator::None, &kenji},
+        {"dolphin_app", "dolphin", "Dolphin", "dolphin", Emulator::None, &dolphin},
+        {"cemu_app", "cemu", "Cemu", "cemu", Emulator::None, &cemu},
+        {"azahar_app", "citra", "Azahar", "azahar", Emulator::None, &azahar},
+        {"melonds_app", "melonds", "melonDS", "melonds", Emulator::None, &melonds},
+        {"ppsspp_app", "ppsspp", "PPSSPP", "ppsspp", Emulator::None, &ppsspp},
+        {"duckstation_app", "duckstation", "DuckStation", "duckstation", Emulator::None, &duckstation},
+        {"flycast_app", "flycast", "Flycast", "flycast", Emulator::None, &flycast},
+        {"m64plus_app", "mupen64plus_next", "M64Plus FZ", "m64plus", Emulator::None, &m64plus},
+    };
+    return all;
+}
+#else
 const std::vector<Emulator>& emulators() {
     // Same setup as the Godot version. Switch emulators share a folder, so keys and firmware are
     // only installed once.
@@ -28,6 +70,7 @@ const std::vector<Emulator>& emulators() {
     };
     return all;
 }
+#endif
 
 const Emulator* emulator(std::string_view id) {
     for (const Emulator& e : emulators())
@@ -36,6 +79,11 @@ const Emulator* emulator(std::string_view id) {
 }
 
 fs::path emulator_program(const Emulator& e) {
+    if (e.app) {
+        const auto& all = e.app->activities;
+        const auto it = std::find_if(all.begin(), all.end(), [](const char* a) { return launcher::installed(a); });
+        return it == all.end() ? fs::path() : fs::path(*it);
+    }
     const std::string entry = installed_entry(e.id);
     std::error_code ec;
     if (entry.empty() || !fs::is_regular_file(seamless_folder(e.id) / entry, ec)) return {};
@@ -313,6 +361,7 @@ std::string chosen_of(const GameOptions& all, const std::map<std::string, std::s
 
 GameOptions emulator_options(const Emulator& e) {
     GameOptions out;
+    if (e.app) return out;
     const Values on_off = {{"true", tr("ligado", "on")}, {"false", tr("desligado", "off")}};
     if (switch_family(e)) {
         out.all.push_back(option("language", "idioma do console", "console language", "o idioma em que os jogos abrem", "the language games open in",
@@ -410,7 +459,7 @@ static void apply_options(const Emulator& e, const std::map<std::string, std::st
 }
 
 // Only emulators with player 1 bound to our controllers. Cemu and RPCS3 read the real ones for now.
-bool emulator_pads(const Emulator& e) { return !is(e, "cemu") && !is(e, "rpcs3"); }
+bool emulator_pads(const Emulator& e) { return !e.app && !is(e, "cemu") && !is(e, "rpcs3"); }
 
 Launch emulator_launch(const Emulator& e, const fs::path& program, const fs::path& game, const std::map<std::string, std::string>& chosen) {
     Launch l;

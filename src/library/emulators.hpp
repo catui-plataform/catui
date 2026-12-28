@@ -6,12 +6,20 @@
 #include <string_view>
 #include <vector>
 
+#include "core/launcher.hpp"
 #include "library/library.hpp"
 #include "session/session.hpp"
 
 namespace catui {
 
 namespace fs = std::filesystem;
+
+// On Android the emulators are apps the player installs. They have their own settings, saves and system files.
+struct EmulatorApp {
+    std::vector<const char*> systems;
+    std::vector<const char*> activities;  // One for each edition of the app, the first one installed is used.
+    launcher::Handover how;
+};
 
 struct Emulator {
     enum Needs { None = 0, Bios = 1, Keys = 2, Firmware = 4 };
@@ -22,11 +30,12 @@ struct Emulator {
     // the keys and firmware.
     const char* home;
     int needs = None;
+    const EmulatorApp* app = nullptr;
 };
 const std::vector<Emulator>& emulators();
 const Emulator* emulator(std::string_view id);
 
-fs::path emulator_program(const Emulator& e);  // Empty if not installed.
+fs::path emulator_program(const Emulator& e);  // Empty if not installed. The activity of an EmulatorApp.
 fs::path emulator_home(const Emulator& e);  // data_dir()/emulators/<home>
 // Creates the launch info. chosen has the options changed by the player (emulator_options), which
 // are written to the emulator's config. Everything else uses our defaults.

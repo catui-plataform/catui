@@ -152,6 +152,7 @@ public:
     // use their pictures by default. Takes effect on the next scan or relist().
     void set_steam(std::vector<SteamGame> games, bool art) { steam_ = std::move(games), steam_art_ = art; }
     void relist();  // Without reading the folders again.
+    bool programs_changed() const;  // An emulator was installed or removed since the last list.
     // true when the scan ended, call every frame outside games
     bool update();
     bool scanning() const { return walk_.valid(); }

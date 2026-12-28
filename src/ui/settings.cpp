@@ -737,8 +737,15 @@ std::vector<Option> emulator_page(App& app, const std::string& id) {
     const auto games = std::count_if(app.library.games().begin(), app.library.games().end(), [&](const Game& g) { return g.emulator_id == id; });
     Option card{Option::Card, e->name, e->name, plays, plays};
     card.art = e->mark;
-    card.chips = {std::to_string(games) + tr(games == 1 ? " jogo" : " jogos", games == 1 ? " game" : " games"), "seamless"};
+    card.chips = {std::to_string(games) + tr(games == 1 ? " jogo" : " jogos", games == 1 ? " game" : " games"), e->app ? "app" : "seamless"};
     std::vector<Option> page{card};
+    if (e->app)
+        page.push_back({Option::Action, "abrir o emulador", "open the emulator", "bios, chaves, controles e saves ficam nele", "its bios, keys, controls and saves are kept there", nullptr,
+                        [id](App& app, int way) {
+                            const Emulator* e = emulator(id);
+                            if (!way && e && !launcher::open_app(emulator_program(*e).string())) app.mixer.sfx("back"), app.alert(tr("esse app não abriu", "that app did not open"));
+                        },
+                        nullptr, nullptr, kPlay});
     if (e->needs & Emulator::Bios) {
         page.push_back(header("bios", "bios"));
         page.push_back(console_file(id, Placing::Bios, "instalar bios", "install bios", "um zip de bios, ou o arquivo .bin de uma",

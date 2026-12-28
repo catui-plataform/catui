@@ -1214,6 +1214,11 @@ void App::tick(double dt) {
         if (settings.inside == screen_->outside()) settings.wear(!screen_->outside());
     }
     if (launcher::take_home_press()) go_home();
+    // Emulators are installed and removed while CATui is in the background.
+    if (returns_ != launcher::returns() && !open_game() && !on("loading")) {
+        returns_ = launcher::returns();
+        if (library.programs_changed()) library.relist(), screen_->reload(*this);
+    }
     together();
     if (on("profile") && !account.in()) show(make_home(*this));  // The session ended.
     input.update(dt);

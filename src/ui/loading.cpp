@@ -8,6 +8,7 @@
 #include <mutex>
 #include <thread>
 
+#include "core/launcher.hpp"
 #include "core/platform.hpp"
 #include "library/proton.hpp"
 #include "library/emulators.hpp"
@@ -39,6 +40,10 @@ public:
         : game_(game), from_(std::move(from)), card_(app, game, !from_.icon.empty()), back_to_(app.on("library") ? "library" : "home"), job_(std::make_shared<Job>()) {
         app.drop_kept_game();
         const Emulator* own = game.emulator.empty() ? nullptr : emulator(game.emulator_id);
+        if (own && own->app) {
+            app_ = own;
+            return;
+        }
         const auto chosen = app.settings.options(game, game.emulator.empty() ? game.core_id : game.emulator_id);
         Launch launch = game.launch(game.emulator.empty() ? std::map<std::string, std::string>{} : chosen);
         launch.refresh = app.refresh;
@@ -90,6 +95,7 @@ public:
     void update(App& app, double dt) override {
         time_ += dt;
         if (time_ > kCover) from_.under = {};
+        if (app_) return hand_over(app, dt);
         if (!ready_) {
             std::unique_lock hold(job_->lock);
             if (job_->done) ready_ = true, session_ = std::move(job_->session), error_ = std::move(job_->error);
@@ -131,17 +137,31 @@ public:
     }
 
 private:
+    // The game runs in the app of the emulator, so the player finds the screen they came from when they return.
+    void hand_over(App& app, double dt) {
+        status_ = tr("abrindo no ", "opening in ") + std::string(app_->name);
+        card_.update(dt, 1, 10.f);
+        if (gone_ || time_ < kOpening) return;
+        if (!launcher::play(game_.emulator.string(), app_->app->how, game_.path)) {
+            log("%s: %s did not open", game_.path.string().c_str(), game_.emulator.string().c_str());
+            app.mixer.sfx("back"), app.alert(app_->name + std::string(tr(" não abriu", " did not open")));
+        }
+        back(app);
+    }
+
     void back(App& app) {
         if (gone_) return;
         gone_ = true, app.end_net();
         app.show(make_back(app, back_to_, game_.path));
     }
 
+    static constexpr double kOpening = 0.9;
     static constexpr double kCover = 0.36;  // backdrop_reveal_seconds in the Godot version.
     Game game_;
     Handoff from_;
     LoadCard card_;
     std::string back_to_;
+    const Emulator* app_ = nullptr;  // Set if its app opens the game.
     std::shared_ptr<Job> job_;
     std::unique_ptr<Session> session_;
     std::string error_, status_;

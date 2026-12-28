@@ -478,6 +478,7 @@ private:
     double friends_next_ = 0;
     void with_friends(const Friend& me);
     void presence();
+    unsigned returns_ = 0;  // launcher::returns
     const Game* presence_game_ = nullptr;
     int64_t presence_since_ = 0;
     unsigned presence_changes_ = 0;

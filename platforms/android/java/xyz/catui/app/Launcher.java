@@ -86,6 +86,38 @@ final class Launcher {
         start(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", name, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
+    boolean installed(String id) {
+        try {
+            packages.getActivityInfo(ComponentName.unflattenFromString(id), 0);
+            return true;
+        } catch (PackageManager.NameNotFoundException e) {
+            return false;
+        }
+    }
+
+    // Opens a game in the app of an emulator. Since Android 13 the intent has to match a filter of
+    // the app, so it only has what that emulator asks for (library/emulators).
+    boolean play(String id, String action, String category, String extra, boolean fresh, String file) {
+        final ComponentName emulator = ComponentName.unflattenFromString(id);
+        final Uri game = GameFiles.uri(activity.getPackageName(), new File(file));
+        activity.grantUriPermission(emulator.getPackageName(), game, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        final Intent intent = new Intent().setComponent(emulator).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        if (!action.isEmpty()) intent.setAction(action);
+        if (!category.isEmpty()) intent.addCategory(category);
+        if (extra.isEmpty()) intent.setData(game);
+        else intent.putExtra(extra, game.toString());
+        if (fresh) intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        return start(intent);
+    }
+
+    // Opens the app itself, not one of its activities.
+    boolean openApp(String id) {
+        final String name = ComponentName.unflattenFromString(id).getPackageName();
+        Intent intent = packages.getLaunchIntentForPackage(name);
+        if (intent == null) intent = packages.getLeanbackLaunchIntentForPackage(name);
+        return intent != null && start(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    }
+
     private boolean start(Intent intent) {
         try {
             activity.startActivity(intent);
