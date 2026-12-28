@@ -3,11 +3,12 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 "$root/platforms/linux/build.sh"
+program="${CATUI_OUT:-$root/dist/CATui-linux}/catui"  # updates itself, unlike the one in build
 apps="$HOME/.local/share/applications"
 icons="$HOME/.local/share/icons/hicolor"
 mkdir -p "$apps" "$HOME/.local/bin"
 rm -f "$HOME/.local/bin/catui2" "$apps/catui2.desktop"  # old names
-ln -sf "$root/build/catui" "$HOME/.local/bin/catui"
+ln -sf "$program" "$HOME/.local/bin/catui"
 rm -f "$icons"/*/apps/catui-*.png  # old icons
 name="catui-$(md5sum < "$root/assets/icon/catui-512.png" | head -c 8)"  # use a new name when the icon changes, since docks cache them by name
 for n in 16 24 32 48 64 128 256 512; do
@@ -19,7 +20,7 @@ Type=Application
 Name=CATui
 GenericName=Game Library
 Comment=All your games in one place
-Exec=$root/build/catui
+Exec=$program
 Icon=$name
 Terminal=false
 StartupNotify=true
@@ -31,7 +32,7 @@ Actions=other;
 [Desktop Action other]
 Name=Another window
 Name[pt_BR]=Outra janela
-Exec=$root/build/catui other
+Exec=$program other
 EOF
 # Launchers focus the existing window, so the second one needs its own entry.
 cat > "$apps/catui-other.desktop" <<EOF
@@ -41,7 +42,7 @@ Name=CATui (another window)
 Name[pt_BR]=CATui (outra janela)
 Comment=Another profile at the same time
 Comment[pt_BR]=Outro perfil ao mesmo tempo
-Exec=$root/build/catui other
+Exec=$program other
 Icon=$name
 Terminal=false
 StartupNotify=true

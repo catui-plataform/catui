@@ -1474,7 +1474,9 @@ CATui updates itself (`library/updates`, `app.updates`). It reads the releases o
 
 The new files are first copied beside the old ones, and then each name is swapped with a rename. If one fails, those already swapped go back, the old version opens and the page says so. Only the names in the package are replaced: anything else in the folder stays.
 
-Only the packages of the releases are installed like this: Windows, and Linux since 1.0.1 (`CATUI_PORTABLE`). On Android, and for a CATui built from source (without `assets` beside it), the page and the notification still say that there is a new version, and the button opens its page on GitHub.
+On Linux, the new program is run once before it is offered (`catui help`, `Step::Try`), because a CATui built from source may be on a system older than the ones the releases run on. If it does not run, nothing is replaced and the button opens the page of the release.
+
+This works for the packages of the releases and for what `build.sh` puts in `dist`, which the package of the release then replaces. On Android, on other processors, and for the program in `build` (without `assets` beside it), the page and the notification still say that there is a new version, and the button opens its page on GitHub.
 
 ## Mods
 

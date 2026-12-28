@@ -55,7 +55,7 @@ To also add CATui to the app launcher:
 platforms/linux/install.sh
 ```
 
-The launcher entry points to the source folder, so do not move or delete it after installing.
+The launcher entry points to `dist/CATui-linux`, so do not move or delete the source folder after installing. New versions are installed there from inside CATui, on x86-64.
 
 ### Package for other distributions
 

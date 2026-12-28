@@ -222,7 +222,7 @@ static int help() {
         for (const Param& p : c.params) params += std::string(" ") + (p.required ? "" : "[") + p.name + (p.required ? "" : "]");
         std::fprintf(stderr, "  %-8s%-22s %s\n", c.name, params.c_str(), c.about);
     }
-    return 2;
+    return kHelpExit;
 }
 
 }  // namespace catui

@@ -18,7 +18,7 @@ namespace {
 // Platform name used in release packages, e.g. CATui-1.1.0-windows.zip
 #if defined(_WIN32) && (defined(__x86_64__) || defined(_M_X64))
 constexpr const char* kPackage = "windows";
-#elif defined(CATUI_PORTABLE) && defined(__x86_64__)
+#elif defined(__linux__) && !defined(__ANDROID__) && defined(__x86_64__)
 constexpr const char* kPackage = "linux";
 #else
 constexpr const char* kPackage = "";
@@ -97,7 +97,7 @@ void Updates::fail(const std::string& why) {
 
 void Updates::cancel() {
     // Let the extraction finish, it only takes a few seconds.
-    if (step_ == Step::Place) return;
+    if (placing()) return;
     job_.stop();
     step_ = Step::Idle, asked_ = false, progress = 0;
     std::error_code ec;
@@ -212,16 +212,31 @@ void Updates::update() {
         case Step::Place: {
             step_ = Step::Idle;
             if (code != 0) return fail(code == 3 ? tr("o arquivo baixado veio errado: tente de novo", "the download came wrong: try again") : tr("não deu pra abrir o pacote", "could not open the package"));
-            Json kept = Json::object();
-            kept["version"] = newer->version, kept["page"] = newer->page;
-            const std::string text = kept.dump(2);
-            if (!write_file(marker(), text.data(), text.size())) return fail(tr("não deu pra guardar o download", "the download could not be kept"));
-            ready = true, news = newer->version;
-            return;
+#ifdef _WIN32
+            return keep();
+#else
+            // Releases need a recent glibc, which the system of a source build may not have.
+            return run(Step::Try, {"/bin/sh", "-c", "exec \"$0\" help 2>/dev/null", (opened() / program_inside()).string()});
+#endif
         }
+        case Step::Try: step_ = Step::Idle; return code == kHelpExit ? keep() : refuse();
         case Step::Clean:
         case Step::Idle: step_ = Step::Idle; return;
     }
+}
+
+void Updates::keep() {
+    Json kept = Json::object();
+    kept["version"] = newer->version, kept["page"] = newer->page;
+    const std::string text = kept.dump(2);
+    if (!write_file(marker(), text.data(), text.size())) return fail(tr("não deu pra guardar o download", "the download could not be kept"));
+    ready = true, news = newer->version;
+}
+
+void Updates::refuse() {
+    // The page offers the release on GitHub when there is no package.
+    newer->url.clear(), newer->size = 0, stale_ = true;
+    fail(tr("a versão nova não roda neste sistema", "the new version does not run on this system"));
 }
 
 bool Updates::restart() {

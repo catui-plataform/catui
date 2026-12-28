@@ -15,11 +15,14 @@ inline constexpr const char* kReleases = "https://api.github.com/repos/catui-pla
 inline constexpr const char* kLatestRelease = "https://github.com/catui-plataform/catui/releases/latest";
 inline constexpr const char* kReleasePages = "https://github.com/catui-plataform/catui/releases/";
 
+// Exit code of `catui help`, which checks that a downloaded version runs on this system.
+inline constexpr int kHelpExit = 2;
+
 class Updates {
 public:
     struct Release {
         std::string version, page;
-        // Empty when there is no package for this platform, or when running from a source build.
+        // Empty when there is no package for this platform, or when running from the build folder.
         std::string url, sha256;
         int64_t size = 0;
     };
@@ -41,7 +44,7 @@ public:
     bool ready = false;
     bool looking() const { return step_ == Step::Look; }
     bool coming() const { return step_ == Step::Package || placing(); }
-    bool placing() const { return step_ == Step::Place; }
+    bool placing() const { return step_ == Step::Place || step_ == Step::Try; }
     float progress = 0;
 
     // One-shot messages for the UI, which clears them after showing.
@@ -52,9 +55,11 @@ public:
     std::string said;
 
 private:
-    enum class Step { Idle, Peek, Look, Package, Place, Clean } step_ = Step::Idle;
+    enum class Step { Idle, Peek, Look, Package, Place, Try, Clean } step_ = Step::Idle;
     void run(Step step, const std::vector<std::string>& args);
     void fail(const std::string& why);
+    void keep();
+    void refuse();
     void read_releases(const std::string& text);
     Job job_;
     // Set when the downloaded copy is already installed and can be deleted.

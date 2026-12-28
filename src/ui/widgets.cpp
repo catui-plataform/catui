@@ -587,6 +587,16 @@ void draw_button(App& app, Canvas& c, const Rect& r, std::string_view text, bool
     c.text_center(r.cx(), r.y + (r.h - 5) / 2, text, chosen ? brand::ink : app.theme().panel);
 }
 
+int row_button_width(std::string_view text) { return text.empty() ? 25 : std::max(64, Canvas::text_width(text) + 30); }
+
+void draw_row_button(App& app, Canvas& c, const Rect& r, const char* const* icon, std::string_view text, bool chosen, bool pressed) {
+    draw_button(app, c, pressed ? Rect{r.x, r.y + 1, r.w, r.h - 1} : r, "", chosen);
+    const Color ink = chosen ? brand::ink : app.theme().panel;
+    const int w = text.empty() ? 7 : 7 + 6 + Canvas::text_width(text), x = r.cx() - w / 2;
+    c.mask(icon, 7, x, r.y + 5 + pressed, ink);
+    c.text(x + 13, r.y + 6 + pressed, text, ink);
+}
+
 int draw_key(App& app, Canvas& c, Act act, int x, int y) {
     const bool under = app.spots.button(c, {x, y - 1, key_width(app, act), 15}, act);
     return draw_prompt(app, c, app.input.prompt(act), x, y - under, app.input.since(act) < 0.14f);

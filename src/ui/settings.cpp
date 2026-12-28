@@ -56,6 +56,7 @@ const char* const kGlobe[] = {"..#####..", ".#..#..#.", "#########", "#...#...#"
 // pixels stay sharp.
 const char* const kAgain[2][7] = {{"..###.#", ".#...##", "#...###", "#......", "#.....#", ".#...#.", "..###.."},
                                   {"..###..", ".#...#.", "#.....#", "#...###", "#....#.", ".#.....", "..###.."}};
+const char* const kDown[] = {"..###..", "..###..", "..###..", "#######", ".#####.", "..###..", "...#..."};
 constexpr float kAgainPace = 12;  // Steps of 45 degrees per second.
 
 struct Option {
@@ -100,6 +101,11 @@ struct Option {
     bool roomy = false;  // Choice: use a wide control, for long values.
     // Action: shows a refresh button that spins while this returns true, or at least once.
     std::function<bool(App&)> again = nullptr;
+    // Action: shown instead of the arrow, which looks like it opens another page.
+    struct Button {
+        Mask icon = nullptr;  // 7 x 7
+        const char *pt = "", *en = "";
+    } button = {};
     bool chosen() const { return kind != Header && kind != Card && kind != Pad; }
 };
 Option header(const char* pt, const char* en) { return {Option::Header, pt, en}; }
@@ -1152,13 +1158,14 @@ std::vector<Option> updates_page(App& app) {
                 [](App& app) { return std::string(app.updates.looking() ? tr("procurando...", "looking...") : ""); }, nullptr, kGlobe};
     next.again = [](App& app) { return app.updates.looking(); };
     if (u.coming()) {
-        next = {Option::Action, "cancelar", "cancel", "o download para, nada muda", "the download stops, nothing changes", nullptr,
+        next = {Option::Action, "baixando a nova versão", "downloading the new version", "dá pra cancelar, nada muda", "you can cancel it, nothing changes", nullptr,
                 [](App& app, int way) {
                     if (!way) app.updates.cancel();
                 },
-                nullptr, nullptr, mask::trash};
+                nullptr, nullptr, mask::import};
+        next.button = {mask::stop, "cancelar", "cancel"};
     } else if (u.ready) {
-        next = {Option::Action, "reiniciar agora", "restart now", "o catui fecha, se atualiza e abre de novo", "catui closes, updates and opens again", nullptr,
+        next = {Option::Action, "pronta para instalar", "ready to install", "o catui fecha, se atualiza e abre de novo", "catui closes, updates and opens again", nullptr,
                 [](App& app, int way) {
                     if (way) return;
                     if (app.open_game()) return app.alert(tr("feche o jogo antes", "close the game first"));
@@ -1168,6 +1175,7 @@ std::vector<Option> updates_page(App& app) {
                     if (app.updates.restart()) app.quit = true;
                 },
                 nullptr, nullptr, kPlay};
+        next.button = {kAgain[0], "reiniciar", "restart"};
     } else if (none) {
         next = {Option::Action, "abrir a página", "open its page", "no github, com o que mudou", "on github, with what changed", nullptr,
                 [](App& app, int way) {
@@ -1175,11 +1183,12 @@ std::vector<Option> updates_page(App& app) {
                 },
                 nullptr, nullptr, kGlobe};
     } else if (u.newer) {
-        next = {Option::Action, "baixar", "download", "você continua usando enquanto vem", "you go on using it while it comes", nullptr,
+        next = {Option::Action, "atualizar para a " + u.newer->version, "update to " + u.newer->version, "você continua usando enquanto vem", "you go on using it while it comes", nullptr,
                 [](App& app, int way) {
                     if (!way) app.updates.bring();
                 },
                 nullptr, nullptr, mask::import};
+        next.button = {kDown, "baixar", "download"};
     }
     std::vector<Option> page{card, next,
                              {Option::Toggle, "procurar sozinho", "look by itself", "e avisar quando sair uma versão nova", "and say when a new version is out",
@@ -2079,6 +2088,8 @@ private:
             case Option::Choice: return tight ? 86 : 132;
             case Option::Slider: return 24 + 8 + 76;
             case Option::Action:
+                if (o.button.icon) return row_button_width(tight ? "" : tr(o.button.pt, o.button.en));
+                [[fallthrough]];
             case Option::Submenu: return 18 + (o.seen ? 8 + kSeenW : o.text && !tight ? 8 + Canvas::text_width(o.text(app)) : 0);
             case Option::Info: return Canvas::text_width(o.text ? o.text(app) : "");
             case Option::Field: return tight ? 64 : 150;
@@ -2241,17 +2252,12 @@ private:
         const int x = me ? cat.right() + 9 : r.x + 12;
         const bool small = r.w < 260;
         const char* out = small ? "" : tr("sair", "log out");
-        const int bw = small ? 25 : std::max(64, Canvas::text_width(out) + 30);
-        const Rect button{r.right() - 12 - bw, r.y + (r.h - 17) / 2, bw, 17};
+        const int bw = row_button_width(out);
+        const Rect button{r.right() - 12 - bw, r.y + (r.h - kRowButton) / 2, bw, kRowButton};
         c.text(x, r.cy() - 8, ellipsis(tr(o.pt.c_str(), o.en.c_str()), button.x - 8 - x), t.dim);
         c.text(x, r.cy() + 3, ellipsis(me ? me->name : app.settings.player, button.x - 10 - x), t.text);
         app.spots.button(c, button, Act::Ok);
-        const bool pressed = on && leaving_ >= 0;
-        draw_button(app, c, pressed ? Rect{button.x, button.y + 1, button.w, button.h - 1} : button, "", on);
-        const Color ink = on ? brand::ink : t.panel;
-        const int w = small ? 7 : 7 + 6 + Canvas::text_width(out), bx = button.cx() - w / 2;
-        c.mask(kDoor, 7, bx, button.y + 5 + pressed, ink);
-        c.text(bx + 13, button.y + 6 + pressed, out, ink);
+        draw_row_button(app, c, button, kDoor, out, on, on && leaving_ >= 0);
     }
 
     void ask_delete(App& app) {
@@ -2296,6 +2302,10 @@ private:
                             for (int quarter = 0; quarter < step / 2; ++quarter) px = 6 - std::exchange(py, px);
                             c.fill({key.x + 6 + px, key.y + 5 + py, 1, 1}, turning ? app.look.accent : ink);
                         }
+                } else if (o.button.icon) {
+                    const int w = control_width(app, o, tight);
+                    draw_row_button(app, c, {right - w, mid - kRowButton / 2, w, kRowButton}, o.button.icon, tight ? "" : tr(o.button.pt, o.button.en), on, since < 0.12f);
+                    break;
                 } else box(key, ">");
                 if (o.seen) o.seen(app, c, {key.x - 8 - kSeenW, mid - kSeenW * 9 / 32, kSeenW, kSeenW * 9 / 16});
                 else if (o.text && !tight) {

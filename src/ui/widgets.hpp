@@ -182,6 +182,10 @@ struct Hint {
     const char* key = nullptr;  // Key to show instead of the default one, like "key:escape".
 };
 void draw_button(App& app, Canvas& c, const Rect& r, std::string_view text, bool chosen = false, Color tint = 0);
+// Button at the right of a row, for what happens right there. Only the icon (7 x 7) when text is empty.
+constexpr int kRowButton = 17;
+int row_button_width(std::string_view text);
+void draw_row_button(App& app, Canvas& c, const Rect& r, const char* const* icon, std::string_view text, bool chosen, bool pressed);
 // Draws the button for an action on the current device and returns its width. It can be clicked.
 int draw_key(App& app, Canvas& c, Act act, int x, int y);
 int draw_prompt(App& app, Canvas& c, const std::string& name, int x, int y, bool down = false);
