@@ -996,6 +996,7 @@ Custom profile pictures are sent as pixels (32 x 32), never as a file, so nothin
 - **Games** are kept as `<console>/<file name>` (`game_ref`). One that is not on the device keeps its place, name and image, with a path that starts with `catui:`, and becomes a normal tile when the game arrives.
 - **Images** of iiDB and LaunchBox are kept as their URL, and each device downloads them with `catui_media picture`, which refuses any other address. Only custom images are uploaded, as the same blocks as those of the page. The device that has the original keeps using it.
 - A page that came from the account is marked as `sent`, so it is not published again to the friends from a copy.
+- The server only tells a new version to the other devices, so `FriendsLink` takes it from the answer. Otherwise a device would take back its own page, marked as `sent`, and the friends would never get it.
 - The app only sends any of this if the server lists its versions (`kept`), because older servers close the connection with messages that long.
 
 ### Profile pages over the network
@@ -1007,7 +1008,7 @@ Custom profile pictures are sent as pixels (32 x 32), never as a file, so nothin
 - An animation is sent as its first image and then as a film (`pack_film`), so the page opens as fast as without it. A film is not the GIF: as with the images, the file is never sent nor decoded, and the friend doesn't need ffmpeg. Each frame only has the blocks that changed, which is usually a small part, and `Film` checks all of it before playing. A cut-out keeps its transparency.
 - Films are made in a thread. Each one is tried at lower sizes and rates until it fits (`kQualities`), at most 8 seconds. The small tiles go first, and the large ones use what they leave of the limit of the page.
 - The server only sends films when asked for (`films`), because CATui 1.0.1 closes the connection with messages that long. That version keeps showing the first image.
-- They are prepared one per frame, and never during a game.
+- They are prepared one per frame, never during a game nor before the library was scanned: a game not found yet has no image.
 - The page is identified by a hash of its files, not of its images, so nothing is loaded at the start when it has not changed. The hash of the last page stored by the server is in `account.json`.
 - A computer whose page is empty and never sent one does not replace the one on the server. Neither does one where the games of the page are missing, such as an unplugged disk, until the page is edited.
 - The server asks for the images it does not have, one at a time, and replaces the old page once it has them all. The hash is part of the card, so friends see that it changed and request it again if they are looking at it.

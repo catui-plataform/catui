@@ -212,8 +212,11 @@ std::vector<FriendsLink::News> FriendsLink::update() {
                 for (const auto& [what, version] : j["kept"].obj()) saved_versions_[what] = int(version.as_int());
                 if (j["card"].is_object()) card_->newer = friend_of(j["card"]);
             } else if (type == "lost") lost();
-            else if (type == "took" || type == "kept_as" || type == "took_piece") saved_.push_back(j);
-            else if (type == "end") over_ = j["why"].str_or("") == "over";
+            else if (type == "took" || type == "kept_as" || type == "took_piece") {
+                // the server only sends "you" again to the other devices
+                if (type != "took_piece") saved_versions_[j["what"].str_or("")] = int(j["version"].as_int());
+                saved_.push_back(j);
+            } else if (type == "end") over_ = j["why"].str_or("") == "over";
             else if (type == "friends") {
                 friends_.clear(), asks_.clear();
                 if (j["friends"].is_array())

@@ -180,7 +180,8 @@ void PageShare::update(App& app) {
     if (const std::string kept = app.friends.take_kept(); !kept.empty()) app.account.page = kept, app.account.save();
     if (app.on("profile")) return void((edited_ = due_ = true, gathering_ = false));
     if (!known || app.open_game()) return;
-    if (due_ && !app.friends.publishing()) begin(app);
+    // games not found yet would go without their image
+    if (due_ && !app.friends.publishing() && !app.library.scanning()) begin(app);
     if (!gathering_) return;
     if (next_ >= layout_.tiles().size()) {
         if (!films_) return pack_films(app);
