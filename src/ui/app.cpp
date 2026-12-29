@@ -291,6 +291,7 @@ void Settings::load() {
                 if (screen["fit"].str_or("") == "whole") own.view.size = kFitSizes.most;  // from an older version
             }
             own.hide_mouse = kept["hide_mouse"].as_bool(false);
+            if (kept.has("console_body")) own.body = kept["console_body"].as_bool(true);
             if (const Json& l = kept["lossless"]; l.is_object()) {
                 FrameGenLook& look = own.lossless;
                 look.on = l["on"].as_bool(false), look.adaptive = l["adaptive"].as_bool(false), look.performance = l["performance"].as_bool(look.performance);
@@ -339,6 +340,13 @@ void Settings::load() {
         if (over["place"].str_or("") == stats_place(i).id) stats.place = i;
     for (size_t i = 0; i < stats.shown.size(); ++i) stats.shown[i] = over["shown"][name_of(Stat(i)).id].as_bool(stats.shown[i]);
     const Json& together = me["party_overlay"];
+    const Json& fingers = j["touch"];
+    touch = {};
+    for (int i = 0; i < int(TouchLook::Show::Count); ++i)
+        if (fingers["show"].str_or("") == name_of(TouchLook::Show(i))) touch.show = TouchLook::Show(i);
+    touch.body = fingers["body"].as_bool(touch.body);
+    touch.opacity = std::clamp(int(fingers["opacity"].as_number(touch.opacity)), TouchLook::kFaintest, 100);
+    touch.size = std::clamp(int(fingers["size"].as_number(touch.size)), TouchLook::kSmallest, TouchLook::kLargest);
     party_look = {};
     party_look.on = together["on"].as_bool(party_look.on);
     party_look.signal = together["signal"].as_bool(party_look.signal), party_look.balloons = together["balloons"].as_bool(party_look.balloons);
@@ -494,6 +502,15 @@ void Settings::set_hide_mouse(const Game& g, bool hide) {
     save();
 }
 
+bool Settings::console_body(const Game& g) const {
+    const auto it = games_own.find(g.path.string());
+    return it != games_own.end() && it->second.body ? *it->second.body : touch.body;
+}
+void Settings::set_console_body(const Game& g, bool on) {
+    change_own(games_own, g, [&](GameOwn& own) { own.body = on == touch.body ? std::nullopt : std::optional(on); });
+    save();
+}
+
 std::string Settings::option(const Game& g, const std::string& runner, const GameOption& o) const {
     if (const auto it = games_own.find(g.path.string()); it != games_own.end())
         if (const auto at = it->second.options.find(o.key); at != it->second.options.end()) return at->second;
@@ -615,6 +632,7 @@ void Settings::save() const {
             kept["screen"] = screen;
         }
         if (own.hide_mouse) kept["hide_mouse"] = true;
+        if (own.body) kept["console_body"] = *own.body;
         if (const FrameGenLook& look = own.lossless; look != FrameGenLook{}) {
             Json l = Json::object();
             l["on"] = look.on, l["adaptive"] = look.adaptive, l["multiplier"] = look.multiplier, l["target"] = look.target;
@@ -676,6 +694,8 @@ void Settings::save() const {
     j["fullscreen"] = fullscreen;
     j["volume"] = volume;
     j["music_volume"] = music_volume, j["interface_volume"] = interface_volume, j["games_volume"] = games_volume, j["vibration"] = vibration, j["dock"] = dock, j["scale"] = scale;
+    j["touch"] = Json::object();
+    j["touch"]["show"] = name_of(touch.show), j["touch"]["body"] = touch.body, j["touch"]["opacity"] = touch.opacity, j["touch"]["size"] = touch.size;
     j["pad_order"] = Json::array();
     for (const std::string& id : pad_order) j["pad_order"].push(id);
     j["games"] = Json::array();
@@ -1256,6 +1276,7 @@ void App::tick(double dt) {
     // Skip the first frame, which is usually slow.
     if (cover_.front && !next_) cover_.time += std::min(float(dt), 1 / 30.f);
     prompts.size(look.prompt_size);
+    input.pad_areas.clear(), input.screen_pad = {};
     if (next_) {
         if (keep_) kept_ = std::move(screen_), keep_ = false;
         else screen_.reset();  // Close the old session before opening a new one.

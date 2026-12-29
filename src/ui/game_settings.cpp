@@ -23,12 +23,15 @@ const char* const kPeople[] = {".............", "...###.......", "..#####..##.."
                                "..#####.####.", ".#######.####", "#########.###", "#########.###", "#########.###", "............."};
 const char* const kGear[] = {".....###.....", "..#.#####.#..", ".###########.", "..#########..", ".####...####.", "####.....####", "####.....####",
                              "####.....####", ".####...####.", "..#########..", ".###########.", "..#.#####.#..", ".....###....."};
+const char* const kFinger[] = {".....##......", "....#..#.....", "....#..#.....", "....#..#.....", "....#..###...", "....#..#..##.", ".##.#..#..#.#",
+                               "#..##.......#", "#...#.......#", ".#..........#", "..#.........#", "...#.......#.", "...#########."};
 struct TabLook {
     const char *pt, *en;
     const char* const* icon;
     Color color;
 };
 const TabLook kTabLooks[] = {
+    {"toque", "touch", kFinger, rgb(0xec5f9b)},
     {"tela", "screen", kMonitor, rgb(0x3b82f6)},    {"opções", "options", kPad, rgb(0x8b5cf6)}, {"lossless", "lossless", kForward, rgb(0xf59e0b)},
     {"medidor", "stats", kGauge, rgb(0x22a55a)}, {"party", "party", kPeople, rgb(0xec5f9b)}, {"painel", "panel", kGear, rgb(0x14a89a)},
 };
@@ -110,6 +113,33 @@ const Emulator* GameSettings::own_emulator(App& app) const {
     return g && !g->emulator.empty() ? emulator(g->emulator_id) : nullptr;
 }
 
+int GameSettings::first_tab(const App& app) {
+    const Screen* game = const_cast<App&>(app).open_game();
+    const Game* g = game ? game->open_game() : nullptr;
+    return app.input.touch_screen && g && TouchPad::plays(g->system) ? kTouch : kScreen;
+}
+
+void GameSettings::touch_rows(App& app, const Game& g, std::vector<Row>& out) const {
+    auto change = [](auto set) {
+        return [set](App& app, int way) { set(app.settings.touch, way), app.settings.save(); };
+    };
+    const TouchLook& look = app.settings.touch;
+    const bool can = TouchPad::has_body(g.system), body = can && app.settings.console_body(g);
+    if (can) {
+        Row on{Row::Switch, tr("corpo do console", "console body"), "", body ? tr("a tela vira o console. vale só para este jogo", "the screen becomes the console. for this game alone") : tr("só os botões, sobre o jogo. vale só para este jogo", "the buttons alone, over the game. for this game alone")};
+        on.on = body, on.change = [g = &g, body](App& app, int) { app.settings.set_console_body(*g, !body); };
+        out.push_back(std::move(on));
+    }
+    if (body) return;
+    Row opacity{Row::Slider, tr("opacidade", "opacity"), number(look.opacity), tr("dos botões, em todos os jogos sem corpo", "of the buttons, in every game without a body")};
+    opacity.amount = float(look.opacity - TouchLook::kFaintest) / float(100 - TouchLook::kFaintest);
+    opacity.change = change([](TouchLook& l, int way) { l.opacity = std::clamp(l.opacity + way * TouchLook::kStep, TouchLook::kFaintest, 100); });
+    Row size{Row::Slider, tr("tamanho", "size"), number(look.size), tr("dos botões, em todos os jogos sem corpo", "of the buttons, in every game without a body")};
+    size.amount = float(look.size - TouchLook::kSmallest) / float(TouchLook::kLargest - TouchLook::kSmallest);
+    size.change = change([](TouchLook& l, int way) { l.size = std::clamp(l.size + way * TouchLook::kStep, TouchLook::kSmallest, TouchLook::kLargest); });
+    out.push_back(std::move(opacity)), out.push_back(std::move(size));
+}
+
 void GameSettings::screen_rows(App& app, Screen* game, const Game* g, std::vector<Row>& out) const {
     const bool own = game->own_program();
     const GameShape shape = game->shape();
@@ -126,8 +156,8 @@ void GameSettings::screen_rows(App& app, Screen* game, const Game* g, std::vecto
         app.settings.set_view(*g, v);
     };
     fit.info = tr("a imagem inteira, ou esticada até encher a tela", "the whole picture, or stretched to fill the screen");
-    out.push_back(std::move(fit));
-    if (view.fit == Fit::Adjust && !own) {
+    if (!game->in_body()) out.push_back(std::move(fit));
+    if (!game->in_body() && view.fit == Fit::Adjust && !own) {
         Row size{Row::Slider, tr("tamanho", "size"), std::to_string(view.size)};
         size.amount = float(view.size - kFitSizes.least) / float(kFitSizes.most - kFitSizes.least);
         size.change = [g, shape](App& app, int way) {
@@ -392,6 +422,7 @@ std::vector<GameSettings::Row> GameSettings::rows(App& app) const {
     const Game* g = game ? game->open_game() : nullptr;
     if (!g) return out;
     switch (tab_) {
+        case kTouch: touch_rows(app, *g, out); break;
         case kScreen: screen_rows(app, game, g, out); break;
         case kRunner: runner_rows(app, game, g, out); break;
         case kLossless: lossless_rows(app, game, *g, out); break;
@@ -407,6 +438,7 @@ void GameSettings::defaults(App& app) {
     const Game* g = game ? game->open_game() : nullptr;
     if (!g) return;
     if (tab_ == kScreen) app.settings.set_view(*g, std::nullopt), app.settings.set_hide_mouse(*g, false), app.settings.set_filter(*g, {});
+    if (tab_ == kTouch) app.settings.set_console_body(*g, app.settings.touch.body), app.settings.touch = {TouchLook::Show::Auto, app.settings.touch.body}, app.settings.save();
     if (tab_ == kRunner) {
         if (const Emulator* e = own_emulator(app))
             for (const GameOption& o : emulator_options(*e).all) app.settings.choose_option(*g, e->id, o, app.settings.option(e->id, o));
@@ -445,7 +477,8 @@ void GameSettings::move(App& app, int way, int count) {
 }
 
 void GameSettings::turn(App& app, int way) {
-    tab_ = (tab_ + way + kTabs) % kTabs, row_ = 0, page_t_ = 0, scroll_ = 0;
+    const int first = first_tab(app), n = kTabs - first;
+    tab_ = first + (tab_ - first + way + n) % n, row_ = 0, page_t_ = 0, scroll_ = 0;
     move(app, 0, 0);
     app.mixer.sfx("page");
 }
@@ -513,9 +546,10 @@ void GameSettings::draw_tabs(App& app, Canvas& c, const Rect& r) {
     draw_key(app, c, Act::NextPage, r.right() - right, r.y + (r.h - 13) / 2);
     const Rect track{r.x + left + 5, r.y, r.w - left - right - 10, r.h};
     c.fill_round(track, see_through(app.settings.dark ? brand::black : t.text, app.settings.dark ? 0.32f : 0.08f), app.look.key() + 2);
-    const int small = std::min(kCell, (track.w - 4) / (kTabs + 2)), wide = track.w - 4 - small * (kTabs - 1);
+    const int first = first_tab(app), tabs = kTabs - first;
+    const int small = std::min(kCell, (track.w - 4) / (tabs + 2)), wide = track.w - 4 - small * (tabs - 1);
     float x = float(track.x + 2);
-    for (int i = 0; i < kTabs; ++i) {
+    for (int i = first; i < kTabs; ++i) {
         const float much = std::clamp(1 - std::fabs(mark_ - float(i)), 0.f, 1.f);
         const float w = float(small) + float(wide - small) * much;
         const Rect cell{int(std::lround(x)), track.y + 2, int(std::lround(x + w)) - int(std::lround(x)), track.h - 4};

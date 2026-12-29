@@ -43,6 +43,7 @@
 #include "ui/account_sync.hpp"
 #include "ui/prompts.hpp"
 #include "ui/stats.hpp"
+#include "ui/touch_pad.hpp"
 #include "ui/waves.hpp"
 
 namespace catui {
@@ -212,7 +213,8 @@ struct Settings {
         FrameGenLook lossless;
         GameFilter filter;
         std::map<std::string, std::string> options;  // Only the ones that differ from core_options.
-        bool empty() const { return !viewed && !hide_mouse && filter.id.empty() && lossless == FrameGenLook{} && options.empty(); }
+        std::optional<bool> body;  // Only if it differs from TouchLook::body.
+        bool empty() const { return !viewed && !hide_mouse && !body && filter.id.empty() && lossless == FrameGenLook{} && options.empty(); }
     };
     std::map<std::string, GameOwn> games_own;
     GameView view(const Game& g, GameShape shape) const;
@@ -223,6 +225,8 @@ struct Settings {
     FrameGenLook lossless(const Game& g) const;
     void set_lossless(const Game& g, const FrameGenLook& look);
     void set_hide_mouse(const Game& g, bool hide);
+    bool console_body(const Game& g) const;
+    void set_console_body(const Game& g, bool on);
     std::string option(const Game& g, const std::string& runner, const GameOption& o) const;
     void choose_option(const Game& g, const std::string& runner, const GameOption& o, const std::string& value);
     std::map<std::string, std::string> options(const Game& g, const std::string& runner) const;
@@ -240,6 +244,7 @@ struct Settings {
     } game_panel;
     Stats stats;
     PartyLook party_look;
+    TouchLook touch;  // Kept per device, since it depends on the size of the screen.
     std::vector<fs::path> game_folders;  // Games folders shared by all cores.
     std::vector<Core> cores;
     std::vector<fs::path> pc_games;
@@ -317,6 +322,7 @@ public:
     virtual const Game* open_game() const { return nullptr; }
     virtual void game_menu(App&, std::vector<Menu::Item>&) {}
     virtual const GameOptions* game_options() const { return nullptr; }
+    virtual bool in_body() const { return false; }  // The game is inside the body of its console (ui/touch_pad).
     virtual GameShape shape() const { return GameShape::Console; }  // Of the open game.
     bool own_program() const { return shape() == GameShape::Program; }
     virtual bool show_alone(bool) { return false; }  // See Session.

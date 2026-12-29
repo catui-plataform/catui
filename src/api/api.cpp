@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <sstream>
 
 #include <SDL3/SDL_timer.h>
 
@@ -89,6 +90,18 @@ const std::vector<Command>& commands() {
              constexpr int kFrames = 20;
              for (int i = 1; i <= kFrames && (x1 != x0 || y1 != y0); ++i) put(x0 + (x1 - x0) * i / kFrames, y0 + (y1 - y0) * i / kFrames, true);
              return put(x1, y1, false), done(h);
+         }},
+        {"fingers", "Fingers held on the canvas from now on, for the buttons on the screen of a game. Empty lifts them.",
+         {{"places", "string", "x,y of each, with + between them: \"70,120+700,140\""}},
+         [](Host& h, const Json& a) {
+             std::vector<std::pair<int, int>> at;
+             std::stringstream all(a["places"].str_or(""));
+             for (std::string one; std::getline(all, one, '+');) {
+                 int x = 0, y = 0;
+                 if (std::sscanf(one.c_str(), "%d,%d", &x, &y) != 2) return fail("not a place: " + one);
+                 at.push_back({x, y});
+             }
+             return h.put_fingers(at), done(h);
          }},
         {"size", "The size of the window in pixels: the canvas follows it, as in the real window.",
          {{"width", "integer", ""}, {"height", "integer", ""}},
@@ -299,10 +312,27 @@ void Host::put_mouse(int x, int y, bool down, int clicked, int wheel, bool touch
     app.draw(w, h);
     const float scale = canvas_layout(w, h, app.lines()).scale;
     mouse_x = x, mouse_y = y;
+    if (touch) {
+        const Input::Touch what = !down ? Input::Touch::Up : mouse_down ? Input::Touch::Move : Input::Touch::Down;
+        app.input.clicked = 0, mouse_down = down;
+        return app.input.touch(1, (float(x) + 0.5f) * scale, (float(y) + 0.5f) * scale, what), app.tick(1 / 60.0);
+    }
     Mouse& m = app.input.mouse;
-    m.x = (float(x) + 0.5f) * scale, m.y = (float(y) + 0.5f) * scale, m.wheel = float(wheel), m.down = down, m.touch = app.input.finger = touch, app.input.pointer = true;
+    m.x = (float(x) + 0.5f) * scale, m.y = (float(y) + 0.5f) * scale, m.wheel = float(wheel), m.down = down, m.touch = app.input.finger = false, app.input.pointer = true;
     if (down && !mouse_down) m.from_x = m.x, m.from_y = m.y;
     app.input.clicked = uint8_t(clicked | (down && !mouse_down ? 1 : 0)), mouse_down = down;
+    app.tick(1 / 60.0);
+}
+
+void Host::put_fingers(const std::vector<std::pair<int, int>>& at) {
+    app.draw(w, h);
+    const float scale = canvas_layout(w, h, app.lines()).scale;
+    for (size_t i = 0, n = at.size() + app.input.fingers.size(); i < n; ++i) {
+        const auto now = std::find_if(app.input.fingers.begin(), app.input.fingers.end(), [i](const Finger& f) { return f.id == 10 + i; });
+        const bool was = now != app.input.fingers.end();
+        if (i < at.size()) app.input.touch(10 + i, (float(at[i].first) + 0.5f) * scale, (float(at[i].second) + 0.5f) * scale, was ? Input::Touch::Move : Input::Touch::Down);
+        else if (was) app.input.touch(now->id, now->x, now->y, Input::Touch::Up);
+    }
     app.tick(1 / 60.0);
 }
 
@@ -348,6 +378,7 @@ Reply Host::word(const std::string& word) {
         for (int i = 0, frames = int(std::atof(word.c_str() + 6) * 60); i < frames; ++i) app.tick(1 / 60.0), SDL_Delay(16);
         return done(*this);
     }
+    if (word.rfind("fingers:", 0) == 0) return a["places"] = word.substr(8), call("fingers", a);
     if (word.rfind("hold:", 0) == 0) return a["buttons"] = word.substr(5), call("hold", a);
     if (word.rfind("type:", 0) == 0) return a["text"] = word.substr(5), call("type", a);
     if (word.rfind("plug:", 0) == 0) return a["name"] = word.substr(5), call("plug", a);

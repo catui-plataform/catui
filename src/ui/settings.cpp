@@ -49,6 +49,7 @@ const char* const kKeys[] = {"#########", "#.#.#.#.#", "#########", "#.#.#.#.#",
 const char* const kLeaf[] = {"......###", "....#####", "...######", "..######.", "..####...", ".#.......", "#........"};
 const auto& kBell = mask::bell;
 const char* const kVibration[] = {"..#####..", "#.#...#.#", "#.#...#.#", "#.#...#.#", "#.#...#.#", "#.#.#.#.#", "..#####.."};
+const char* const kTouch[] = {"...##....", "...##....", "...####..", ".#.#####.", "########.", ".#######.", "..#####.."};
 const char* const kScale[] = {"####.....", "#........", "#..####..", "#..#..#..", "...#..#.#", "...####.#", ".....####"};
 const char* const kDock[] = {".........", ".........", "...###...", "...###...", "#########", "#.##.##.#", "#########"};
 const char* const kBubble[] = {".#######.", "#.......#", "#.#.#.#.#", "#.......#", ".###.###.", "...#.....", "........."};
@@ -1223,6 +1224,48 @@ OwnPage& button_map(const std::string& runner, bool guide = false) {
     return pages.try_emplace(runner, runner, guide).first->second;
 }
 
+void draw_touch_preview(App& app, Canvas& c, const Rect& r) {
+    static const System* const gba = &*std::find_if(systems().begin(), systems().end(), [](const System& s) { return TouchPad::has_body(&s); });
+    const TouchLook& look = app.settings.touch;
+    static Image shown;
+    static std::vector<int> made;
+    const int w = r.w, h = w * 9 / 20;
+    const std::vector<int> now{w, look.body, look.opacity, look.size, int(app.look.accent), app.settings.dark};
+    if (made != now) {
+        Canvas screen;
+        screen.resize(800, 360), screen.clear(app.settings.dark ? rgb(0x26282f) : rgb(0xcfc4f3));
+        screen.blend(TouchPad::picture(gba, look.body, look, app.look.accent, 800, 360), 0, 0);
+        shown = cover_fit(screen.image(), w, h), made = now;
+    }
+    const Rect at{r.x, r.y, w, h};
+    draw_panel(app, c, at.grown(3)), c.picture(shown, at, app.look.key(), 1, 0, 0);
+    c.text_center(r.cx(), at.bottom() + 10, look.body ? tr("com o corpo", "with the body") : tr("só os botões", "buttons alone"), app.look.accent);
+    int y = at.bottom() + 24;
+    for (const std::string& line : wrap(tr("por enquanto o gba e o psp têm corpo. os outros usam os botões sobre o jogo", "for now the gba and the psp have a body. the others use the buttons over the game"), r.w, Font::Thin))
+        c.text_center(r.cx(), y, line, app.theme().dim, Font::Thin), y += 9;
+}
+
+std::vector<Option> touch_controls(App&) {
+    auto percent = [](int TouchLook::*field, int least, int most) {
+        return std::pair{std::function<float(App&)>([=](App& app) { return float(app.settings.touch.*field - least) / float(most - least); }),
+                         std::function<void(App&, int)>([=](App& app, int way) { app.settings.touch.*field = std::clamp(app.settings.touch.*field + (way ? way : 1) * TouchLook::kStep, least, most), save(app); })};
+    };
+    const auto opacity = percent(&TouchLook::opacity, TouchLook::kFaintest, 100), size = percent(&TouchLook::size, TouchLook::kSmallest, TouchLook::kLargest);
+    return {{Option::Choice, "mostrar", "show", "automático some quando um controle é usado", "automatic hides them when a controller is used", nullptr,
+             [](App& app, int way) { app.settings.touch.show = TouchLook::Show((int(app.settings.touch.show) + (way < 0 ? 2 : 1)) % int(TouchLook::Show::Count)), save(app); },
+             [](App& app) {
+                 static const char* const kNames[][2] = {{"automático", "automatic"}, {"sempre", "always"}, {"nunca", "never"}};
+                 const auto& now = kNames[size_t(app.settings.touch.show)];
+                 return std::string(tr(now[0], now[1]));
+             }},
+            {Option::Toggle, "corpo do console", "console body", "a tela vira o console do jogo", "the screen becomes the console of the game",
+             [](App& app) { return app.settings.touch.body ? 1.f : 0.f; }, [](App& app, int) { app.settings.touch.body = !app.settings.touch.body, save(app); }},
+            {Option::Slider, "opacidade", "opacity", "dos botões sem o corpo", "of the buttons without the body", opacity.first, opacity.second,
+             [](App& app) { return std::to_string(app.settings.touch.opacity); }},
+            {Option::Slider, "tamanho", "size", "dos botões sem o corpo", "of the buttons without the body", size.first, size.second,
+             [](App& app) { return std::to_string(app.settings.touch.size); }}};
+}
+
 std::vector<Option> controls(App& app) {
     std::vector<Option> page{
         {Option::Pad, "controle", "controller"},
@@ -1236,6 +1279,8 @@ std::vector<Option> controls(App& app) {
         {Option::Choice, "botões de ação", "face buttons", "qual botão confirma e qual volta", "which button confirms and which goes back", nullptr,
          [](App& app, int) { app.settings.nintendo_face = !app.settings.nintendo_face, app.settings.controls(app.input), save(app); },
          [](App& app) { return std::string(app.settings.nintendo_face ? "nintendo" : "xbox / ps"); }, nullptr, kFace},
+        only_if(app.input.touch_screen, beside({Option::Submenu, "controles na tela", "on-screen controls", "os botões para jogar com o dedo", "the buttons to play with a finger", nullptr, nullptr, nullptr, touch_controls, kTouch},
+                                               draw_touch_preview)),
         header("mapeamentos", "mappings")};
     auto changed = [](App& app, const std::string& runner) {
         const Mapping& m = app.settings.mapping(runner);

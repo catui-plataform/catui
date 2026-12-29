@@ -183,6 +183,9 @@ public:
     }
 
     void update(App& app, double dt) override {
+        // External programs and cores with their own threads can't be sped up, and netplay has its own pace.
+        const bool fast = session_->fps() > 0 && !session_->own_threads() && !along_;
+        touch_.update(app, game_, app.on("play") && !waiting_ && !leaving_ && !app.dock.is_open() && !app.player_page.is_open(), fast);
         // Not every change: drawing over the game costs it time.
         if (app.time - told_ >= 0.25) told_ = app.time, building_ = shaders_building().count, tell_core(app);
         if (waiting_) return wait(app, dt);
@@ -297,7 +300,7 @@ public:
         const auto began = std::chrono::steady_clock::now();
         if (along_ && app.net && (!waiting_ || !app.net->hosts())) steps = app.net->play(*session_, dt, steps, pads[0], audio);
         else
-            for (int i = 0; i < steps; ++i) session_->step(pads, audio);
+            for (int i = 0; i < steps * (touch_.hurries() ? kHurry : 1); ++i) session_->step(pads, i < steps ? audio : still_silent_);
         frame_ = session_->frame();
         // Time the frame was due, not when it was rendered.
         if (fps > 0) frame_.at = std::chrono::duration<double>(began.time_since_epoch()).count() - owed_ / fps;
@@ -365,6 +368,7 @@ public:
             c.picture(entering_, {at_.cx() - w / 2, at_.cy() - h / 2, w, h}, int(std::lround(float(radius(app, view)) * grow)), 1, 0, 0, alpha);
         // Transparent, so the game is visible below the canvas.
         } else c.fill_round(at_, 0, radius(app, view));
+        touch_.draw(c);
         if (shown_ < kOut) {
             const float under = 0.5f + 0.5f * std::cos(3.14159265f * std::clamp(float(shown_ - 0.065) / 0.295f, 0.f, 1.f));
             c.dim(app.theme().back, under);
@@ -390,6 +394,7 @@ public:
         if (!waiting_ && shown_ >= kOut && app.settings.stats.on) stats = stats_.draw(app, c, app.reading(processes_), {frame_.width, frame_.height, app.visible ? work_ : 1.5f, shown_});
         if (!waiting_ && shown_ >= kOut) app.party_overlay.draw(app, c, stats);
     }
+    bool in_body() const override { return touch_.in_body(); }
     const Frame* game() const override { return waiting_ ? nullptr : &frame_; }
     Rect game_place() const override { return shown_at_; }
     FrameGenLook frame_gen(const App& app) const override {
@@ -416,8 +421,13 @@ private:
     }
     GameView view_of(const App& app) const { return app.settings.view(game_, session_->shape()); }
     std::string building() const { return tr("compilando shaders: ", "building shaders: ") + std::to_string(building_); }
-    static int radius(const App& app, const GameView& view) { return is_rounded(view.fit, view.size) ? app.look.game() : 0; }
+    int radius(const App& app, const GameView& view) const { return touch_.in_body() ? 2 : is_rounded(view.fit, view.size) ? app.look.game() : 0; }
     void under(Canvas& c, const GameView& view) {
+        if (touch_.in_body() && touch_.plate().w == c.w() && touch_.plate().h == c.h()) {
+            const Rect room = touch_.screen();
+            at_ = place_game(frame_, Fit::Adjust, kFitSizes.most, room.w, room.h).moved(room.x, room.y);
+            return c.restore(touch_.plate());
+        }
         at_ = place_game(frame_, view.fit, view.size, c.w(), c.h());
         if (view.fit == Fit::Fill || own_program()) return c.clear(brand::black);
         if (back_.w != c.w() || back_.h != c.h() || back_dark_ != dark_) back_ = game_background(c.w(), c.h(), back_dark_ = dark_);
@@ -460,6 +470,7 @@ private:
     }
 
     static constexpr double kOut = 0.36, kIn = 0.6;
+    static constexpr int kHurry = 3;  // Times the normal speed.
     static constexpr double kShown = 2.4;
     static constexpr double kFill = 0.32;
     // Some programs take this long to compile their shaders.
@@ -469,6 +480,7 @@ private:
     std::string back_to_;
     LoadCard card_;
     StatsPanel stats_;
+    TouchPad touch_;
     Sensors::Processes processes_;
     double since_ = -1, drift_ = 0;
     uint64_t measured_ = 0;  // Frame::serial of the last one in the stats.

@@ -191,15 +191,10 @@ void Input::event(const SDL_Event& e) {
         case SDL_EVENT_FINGER_UP:
         case SDL_EVENT_FINGER_CANCELED: {
             if (SDL_GetTouchDeviceType(e.tfinger.touchID) == SDL_TOUCH_DEVICE_INDIRECT_ABSOLUTE || SDL_GetTouchDeviceType(e.tfinger.touchID) == SDL_TOUCH_DEVICE_INDIRECT_RELATIVE) break;
-            const bool down = e.type == SDL_EVENT_FINGER_DOWN;
-            // The last finger to touch the screen takes over, so typing with two thumbs works.
-            if (down) finger_id_ = e.tfinger.fingerID, gamepad_last_ = false;
-            if (e.tfinger.fingerID != finger_id_) break;
             int w = 0, h = 0;
             SDL_GetWindowSizeInPixels(SDL_GetWindowFromEvent(&e), &w, &h);
-            mouse.x = e.tfinger.x * float(w), mouse.y = e.tfinger.y * float(h), mouse.touch = finger = pointer = true;
-            if (down) mouse.from_x = mouse.x, mouse.from_y = mouse.y, mouse.down = true, buttons |= 1, clicked |= 1;
-            else if (e.type != SDL_EVENT_FINGER_MOTION) mouse.down = false, buttons &= uint8_t(~1), finger_id_ = 0;
+            touch(e.tfinger.fingerID, e.tfinger.x * float(w), e.tfinger.y * float(h),
+                  e.type == SDL_EVENT_FINGER_DOWN ? Touch::Down : e.type == SDL_EVENT_FINGER_MOTION ? Touch::Move : Touch::Up);
             break;
         }
         case SDL_EVENT_MOUSE_WHEEL: mouse.wheel += e.wheel.y, mouse.touch = finger = false, pointer = true; break;
@@ -226,7 +221,7 @@ void Input::event(const SDL_Event& e) {
                 }
             break;
         // We won't get the key up events.
-        case SDL_EVENT_WINDOW_FOCUS_LOST: keys.reset(), buttons = 0; break;
+        case SDL_EVENT_WINDOW_FOCUS_LOST: keys.reset(), buttons = 0, fingers.clear(); break;
         case SDL_EVENT_KEY_DOWN:
         case SDL_EVENT_KEY_UP: {
             if (e.key.scancode < keys.size()) keys[e.key.scancode] = e.key.down;
@@ -291,6 +286,25 @@ void Input::event(const SDL_Event& e) {
 
 bool Input::remote() const { return press && press->key && press->code == SDL_SCANCODE_AC_BACK; }
 bool Input::escape() const { return mouse_act_ != Act::None || (press && press->key && press->code == SDL_SCANCODE_ESCAPE); }
+
+void Input::touch(uint64_t id, float x, float y, Touch what) {
+    auto at = std::find_if(fingers.begin(), fingers.end(), [id](const Finger& f) { return f.id == id; });
+    if (what == Touch::Down) {
+        if (at != fingers.end()) fingers.erase(at);
+        const bool on_pad = std::any_of(pad_areas.begin(), pad_areas.end(), [x, y](const Rect& r) { return x >= float(r.x) && y >= float(r.y) && x < float(r.right()) && y < float(r.bottom()); });
+        fingers.push_back({id, x, y, on_pad}), at = fingers.end() - 1;
+        gamepad_last_ = false, finger = touch_screen = true;
+        // The last finger to touch the screen takes over, so typing with two thumbs works.
+        if (!on_pad) finger_id_ = id;
+    }
+    if (at != fingers.end()) at->x = x, at->y = y;
+    const bool on_pad = at != fingers.end() && at->on_pad;
+    if (what == Touch::Up && at != fingers.end()) fingers.erase(at);
+    if (on_pad || id != finger_id_) return;
+    mouse.x = x, mouse.y = y, mouse.touch = finger = pointer = true;
+    if (what == Touch::Down) mouse.from_x = mouse.x, mouse.from_y = mouse.y, mouse.down = true, buttons |= 1, clicked |= 1;
+    else if (what == Touch::Up) mouse.down = false, buttons &= uint8_t(~1), finger_id_ = 0;
+}
 
 void Input::click(Act a) { by_mouse(), push(a), mouse_act_ = a; }
 
@@ -405,7 +419,9 @@ Players Input::players(const Mapping& m) const {
                 s.triggers[size_t(t)] = std::max<int16_t>(0, SDL_GetGamepadAxis(p, code == kLeftTrigger ? SDL_GAMEPAD_AXIS_LEFT_TRIGGER : SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
         for (int a = 0; a < 4; ++a) s.sticks[size_t(a)] = SDL_GetGamepadAxis(p, SDL_GamepadAxis(SDL_GAMEPAD_AXIS_LEFTX + a));
     }
-    out[0].buttons |= held_outside;
+    out[0].buttons |= uint16_t(held_outside | screen_pad.buttons);
+    for (size_t i = 0; i < screen_pad.sticks.size(); ++i)
+        if (screen_pad.sticks[i]) out[0].sticks[i] = screen_pad.sticks[i];
     for (PadState& s : out)
         for (int t = 0; t < 2; ++t)  // L2 or R2 mapped to a digital button.
             if (s.held(t ? Pad::R2 : Pad::L2)) s.triggers[size_t(t)] = 32767;

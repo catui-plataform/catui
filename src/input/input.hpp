@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "gfx/canvas.hpp"
 #include "session/session.hpp"
 
 union SDL_Event;
@@ -65,6 +66,12 @@ struct Mouse {
     float from_x = -1, from_y = -1;  // Where the button was pressed.
 };
 
+struct Finger {
+    uint64_t id = 0;
+    float x = 0, y = 0;  // In window pixels.
+    bool on_pad = false;  // It landed on the buttons on the screen, so it isn't the mouse.
+};
+
 class Input {
 public:
     ~Input();
@@ -101,6 +108,14 @@ public:
     void by_mouse() { gamepad_last_ = false, keyboard_used_ = true, mouse_act_ = Act::None; }
     bool from_mouse() const { return mouse_act_ != Act::None; }
     void click(Act a);
+    enum class Touch { Down, Move, Up };
+    void touch(uint64_t id, float x, float y, Touch what);
+    std::vector<Finger> fingers;  // Those on the screen now.
+    bool touch_screen = false;  // The device has one, or a finger was used.
+    // Set every frame while the buttons on the screen are used (ui/touch_pad): where they are, in window
+    // pixels, and what they hold, which goes to player 1.
+    std::vector<Rect> pad_areas;
+    PadState screen_pad;
     // Whether the cursor is visible. Hidden by the gamepad, shown again by the mouse.
     bool pointer = true;
     bool typing = false;  // The screen wants text input, so letters are not treated as buttons.

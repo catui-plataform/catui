@@ -107,7 +107,7 @@ static int run(First first, std::vector<std::string> script = {}, const std::str
         app.settings.fullscreen = true;
         int screens = 0;
         SDL_free(SDL_GetTouchDevices(&screens));
-        app.input.finger = screens > 0;  // until something else is used
+        app.input.finger = app.input.touch_screen = screens > 0;  // until something else is used
 #else
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);

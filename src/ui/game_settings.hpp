@@ -30,7 +30,7 @@ public:
     void draw(App& app, Canvas& c);
 
 private:
-    enum Tab { kScreen, kRunner, kLossless, kStats, kParty, kPanel, kTabs };
+    enum Tab { kTouch, kScreen, kRunner, kLossless, kStats, kParty, kPanel, kTabs };
     struct Row {
         // Note: text only, uses as many lines as needed.
         enum Kind { Choice, Switch, Slider, Header, Note } kind;
@@ -42,6 +42,9 @@ private:
         bool chosen() const { return kind != Header && kind != Note; }
     };
     std::vector<Row> rows(App& app) const;
+    // The touch tab is only there with a touch screen.
+    static int first_tab(const App& app);
+    void touch_rows(App& app, const Game& g, std::vector<Row>& out) const;
     void screen_rows(App& app, Screen* game, const Game* g, std::vector<Row>& out) const;
     void runner_rows(App& app, Screen* game, const Game* g, std::vector<Row>& out) const;
     void lossless_rows(App& app, Screen* game, const Game& g, std::vector<Row>& out) const;

@@ -43,6 +43,8 @@ public:
     Image look();  // Screenshot of the window, including the cursor.
 
     void play(double seconds);
+    // Fingers held on the screen, in canvas pixels. Those missing are lifted.
+    void put_fingers(const std::vector<std::pair<int, int>>& at);
     void put_mouse(int x, int y, bool down, int clicked = 0, int wheel = 0, bool touch = false);
     App app{false};
     int w = 1920, h = 1080;
