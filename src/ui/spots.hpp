@@ -56,6 +56,8 @@ public:
     bool slide(const Canvas& c, const Rect& r, float value);
     // Uses these actions for the wheel instead of up and down.
     void wheel(const Canvas& c, const Rect& r, Act back, Act on);
+    // A swipe turns the page of the area: to the side, or up and down for tabs in a column.
+    void turns(const Canvas& c, const Rect& r, bool column = false) { turns_.push_back({intersect(r, c.clip()), column}); }
     // Scrolls without changing the focus. The parameter is the number of steps, positive for up.
     // Pass nothing to ignore the wheel in that area. step is in pixels, so the list follows a finger.
     using Roll = std::function<void(float)>;
@@ -67,7 +69,7 @@ public:
     // Modal area. Blocks everything else, and clicking outside of it goes back.
     void over(const Canvas& c, const Rect& r, bool back = true);
 
-    void clear() { all_.clear(), wheels_.clear(); }  // Call at the start of a frame.
+    void clear() { all_.clear(), wheels_.clear(), turns_.clear(); }  // Call at the start of a frame.
     size_t count() const { return all_.size(); }
     // Removes the areas added after `from`, for something that is being closed.
     void drop(size_t from) { all_.resize(std::min(from, all_.size())); }
@@ -82,15 +84,7 @@ public:
     bool lifted() const { return lifted_; }  // Something is being dragged (lift).
     static void press(App& app, Act a);
 
-    // Same as Still::draw, but also stores the areas, so they are available when the cached image
-    // is used.
-    using Kept = std::vector<Spot>;
-    template <class Draw>
-    void still(Still& still, Kept& kept, Canvas& c, Still::Key key, Draw make);
-
 private:
-    std::vector<Spot> all_;
-    bool added_ = false;
     struct Wheel {
         Rect r;
         Act back, on;
@@ -99,7 +93,27 @@ private:
         float step = 1;
         Pan pan;
     };
+    struct Turns {
+        Rect r;
+        bool column;
+    };
+
+public:
+    // Same as Still::draw, but also stores the areas, so they are available when the cached image
+    // is used.
+    struct Kept {
+        std::vector<Spot> all;
+        std::vector<Wheel> wheels;
+        std::vector<Turns> turns;
+    };
+    template <class Draw>
+    void still(Still& still, Kept& kept, Canvas& c, Still::Key key, Draw make);
+
+private:
+    std::vector<Spot> all_;
+    bool added_ = false;
     std::vector<Wheel> wheels_;
+    std::vector<Turns> turns_;
     Rect now_;
     bool now_button_ = false, hand_ = false;
     bool held_ = false;
@@ -134,15 +148,34 @@ private:
     bool put(const Canvas& c, const Rect& r, Spot spot);
 };
 
+// Lets a finger or the wheel scroll a list without moving its focus. The list goes back to it when the
+// focus moves.
+class ListRoll {
+public:
+    // step: pixels in 1 of the position of the list. most: its last position.
+    void area(App& app, const Canvas& c, const Rect& r, float step, float most, float now);
+    // Where the list should go: `otherwise` unless it was scrolled.
+    float to(int focus, float otherwise);
+    void reset() { on_ = false; }
+
+private:
+    bool on_ = false;
+    int focus_ = -1;
+    float to_ = 0, most_ = 0;
+};
+
 template <class Draw>
 void Spots::still(Still& still, Kept& kept, Canvas& c, Still::Key key, Draw make) {
     // Buttons look different when hovered.
     if (!key.empty()) key.push_back(now_button_ ? now_.x * 4096 + now_.y : -1);
-    const size_t from = all_.size();
+    const size_t all = all_.size(), wheels = wheels_.size(), turns = turns_.size();
     bool made = false;
     still.draw(c, key, [&] { made = true, make(); });
-    if (made) kept.assign(all_.begin() + long(from), all_.end());
-    else all_.insert(all_.end(), kept.begin(), kept.end());
+    auto keep = [made](auto& now, size_t from, auto& was) {
+        if (made) was.assign(now.begin() + long(from), now.end());
+        else now.insert(now.end(), was.begin(), was.end());
+    };
+    keep(all_, all, kept.all), keep(wheels_, wheels, kept.wheels), keep(turns_, turns, kept.turns);
 }
 
 }  // namespace catui

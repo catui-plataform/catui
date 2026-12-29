@@ -87,7 +87,7 @@ public:
         tell_core(app);
     }
     ~Play() override { closings_.add(std::move(session_)); }
-    bool pointer() const override { return !waiting_ && !(hide_mouse_ && !paused_) && session_->pointer(); }
+    bool pointer() const override { return waiting_ || (!(hide_mouse_ && !paused_) && session_->pointer()); }
     bool busy() const override { return waiting_; }
 
     const Game* open_game() const override { return &game_; }

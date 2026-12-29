@@ -38,6 +38,8 @@ private:
     bool waiting_ = false;
     float wait_ = 0, time_ = 0, done_ = 1;
     float scroll_ = 0, focus_row_ = 0, focus_column_ = 0;
+    ListRoll roll_;
+    int most_ = 0;
     int rows_h_ = 200;
     int done_row_ = -1;
 };

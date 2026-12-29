@@ -65,7 +65,7 @@ void GameSearch::update(App& app, double dt) {
     }
     if (const Candidate* c = focused(); c && taken_ && held_ > kRest && !search_.focused) app.library.want_box(c->id);
     const int seen = seen_in(rows_), end = std::max(0, count() - seen), from = std::clamp(pick_ + 2 - seen, 0, end), to = std::clamp(pick_ - 1, from, end);
-    scroll_ = follow(scroll_, float(std::clamp(int(std::lround(scroll_)), from, to)), dt, 16);
+    scroll_ = follow(scroll_, roll_.to(pick_, float(std::clamp(int(std::lround(scroll_)), from, to))), dt, 16);
     lit_ = follow(lit_, float(pick_), dt, 26);
 }
 
@@ -88,6 +88,7 @@ void GameSearch::draw(App& app, Canvas& c, const Rect& r, int margin) {
     melt_.keep(c, rows_.grown(2));
     const Rect was = c.clip();
     c.set_clip(intersect(was, rows_.grown(2)));
+    roll_.area(app, c, rows_, kRow, float(n * kRow - 4 - rows_.h) / kRow, scroll_);
     for (int i = std::max(0, int(scroll_)); i < n; ++i) {
         const Rect row{rows_.x, rows_.y + int(std::lround((float(i) - scroll_) * kRow)), rows_.w, kRow - 4};
         if (row.y > rows_.bottom() + 4) break;

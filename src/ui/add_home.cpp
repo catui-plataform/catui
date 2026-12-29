@@ -134,7 +134,7 @@ void AddHome::search_kinds(App& app) {
     for (int i = 0; i < int(all.size()); ++i)
         if (page_ && (!all[size_t(i)].ready || i == kCollection || i == kCasino)) continue;
         else if (want.empty() || search_key(tr(all[size_t(i)].pt, all[size_t(i)].en)).find(want) != std::string::npos) kinds_shown_.push_back(i);
-    kinds_for_ = all.size(), kind_ = 0, kinds_scroll_ = 0, lit_set_ = false;
+    kinds_for_ = all.size(), kind_ = 0, kinds_scroll_ = 0, kinds_roll_.reset(), lit_set_ = false;
 }
 
 void AddHome::act(App& app, Act a) {
@@ -189,7 +189,7 @@ void AddHome::update(App& app, double dt) {
     if (games_) return picker_.update(app, dt);
     if (search_.update(app, dt) || kinds_for_ != kinds_of(app.fake_widgets).size()) search_kinds(app);
     const int shown = kind_list(app, popup_body(app, popup_of(app, app.canvas.w(), app.canvas.h()))).shown;
-    kinds_scroll_ = follow(kinds_scroll_, std::clamp(kinds_scroll_, float(kind_ - shown + 1), float(kind_)), dt, 16);
+    kinds_scroll_ = follow(kinds_scroll_, kinds_roll_.to(kind_, std::clamp(kinds_scroll_, float(kind_ - shown + 1), float(kind_))), dt, 16);
     if (!lit_set_) lit_y_ = float(kind_), lit_set_ = true;
     lit_y_ = follow(lit_y_, float(kind_), dt, 22);
 }
@@ -275,6 +275,7 @@ void AddHome::draw_kinds(App& app, Canvas& c, const Rect& r) {
         search_.draw(app, on, l.button, l.field, kinds_shown_.size());
     });
     static const char* const kClock[] = {".###.", "#.#.#", "#.###", "#...#", ".###."};
+    kinds_roll_.area(app, c, l.rows, kKindRow, float(int(kinds_shown_.size()) * kKindRow - 2 - l.rows.h) / kKindRow, kinds_scroll_);
     melt_.keep(c, l.rows.grown(2));
     const Rect before = c.clip();
     c.set_clip(intersect(before, l.rows.grown(2)));
@@ -300,7 +301,7 @@ void AddHome::draw_kinds(App& app, Canvas& c, const Rect& r) {
         draw_focus(app, c, {l.rows.x, l.rows.y + int(std::lround((lit_y_ - kinds_scroll_) * kKindRow)), l.rows.w, kKindRow - 2}, 5,
                    kinds_in_.seen(row_in(kind_ - int(kinds_scroll_))));
     c.set_clip(before);
-    const int above = int(kinds_scroll_ * kKindRow), below = std::max(0, int((float(int(kinds_shown_.size()) - l.shown) - kinds_scroll_) * kKindRow));
+    const int above = int(kinds_scroll_ * kKindRow), below = std::max(0, int(kinds_shown_.size()) * kKindRow - 2 - l.rows.h - above);
     melt_.draw(c, above, below), draw_more_beside(app, c, l.rows.right(), r.right(), l.rows, above, below);
 }
 

@@ -379,7 +379,8 @@ public:
     void wear_look();
     Mouse mouse() const;
     int lines() const;  // Canvas height for the current screen.
-    bool leads_mouse() const { return !on("play") || dock.is_open() || player_page.is_open(); }
+    // False while it belongs to the game. One that is still loading is busy.
+    bool leads_mouse() const { return !on("play") || screen_->busy() || dock.is_open() || player_page.is_open(); }
     Pointer pointer() const { return leads_mouse() && spots.hand() ? Pointer::Hand : Pointer::Arrow; }
     Spots spots;
     Library library;

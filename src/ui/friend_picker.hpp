@@ -60,6 +60,7 @@ private:
     std::set<std::string> marks_;  // Keys of the rows with the tag.
     int pick_ = 0;
     float scroll_ = 0, lit_ = 0, held_ = 0, put_ = 9;
+    ListRoll roll_;
     Rect list_;
     Entrance in_;
     EdgeMelt melt_;

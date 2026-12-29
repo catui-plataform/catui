@@ -41,6 +41,7 @@ private:
     Rect area_{0, 0, 400, 200};
     bool armed_ = false;  // Waiting for a second press to delete.
     float time_ = 0, scroll_ = 0, focus_x_ = 0, focus_y_ = 0, changed_ = 1;
+    ListRoll roll_;
     bool snap_ = true;
     int most_ = 0;
 };

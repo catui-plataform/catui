@@ -142,9 +142,9 @@ OwnPage::Went ButtonMap::act(App& app, Act a) {
 void ButtonMap::update(App& app, double dt) {
     time_ += float(dt), done_ += float(dt);
     const int last = last_row();
-    const int most = std::max(0, row_y(rows_, last) + kPitch - rows_h_);
+    const int most = most_ = std::max(0, row_y(rows_, last) + kPitch - rows_h_);
     const int y = row_y(rows_, row_), to = app.spots.leads() ? std::clamp(int(std::lround(scroll_)), y + kPitch - rows_h_, y) : y - (rows_h_ - kPitch) / 2;
-    scroll_ = glide(scroll_, float(std::clamp(to, 0, most)), dt, 16);
+    scroll_ = glide(scroll_, roll_.to(row_, float(std::clamp(to, 0, most))), dt, 16);
     focus_row_ = glide(focus_row_, float(row_y(rows_, row_)), dt, 22);
     focus_column_ = glide(focus_column_, row_ == last ? 2.f : float(column_), dt, 22);
     if (!waiting_) return;
@@ -196,6 +196,7 @@ void ButtonMap::draw(App& app, Canvas& c, const Rect& r) {
     const int top = rows.y - int(std::lround(scroll_));
     const Rect was = c.clip();
     c.set_clip(intersect(Rect{rows.x - 4, rows.y, rows.w + 8, rows.h}, was));
+    if (!waiting_) roll_.area(app, c, rows, 1, float(most_), scroll_);
     static Canvas nowhere;
     auto glyph = [&](int code, bool key, int cx, int cy, bool down) {
         const std::string name = code < 0 ? "" : key ? Input::key_prompt(code) : app.input.pad_prompt(code);

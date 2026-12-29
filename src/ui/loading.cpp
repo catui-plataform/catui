@@ -36,7 +36,6 @@ class Loading final : public Screen {
 public:
     const char* name() const override { return "loading"; }
     bool busy() const override { return true; }
-    bool pointer() const override { return false; }
     Loading(App& app, const Game& game, Handoff from)
         : game_(game), from_(std::move(from)), card_(app, game, !from_.icon.empty()), back_to_(app.on("library") ? "library" : "home"), job_(std::make_shared<Job>()) {
         app.drop_kept_game(), app.closings.hurry();

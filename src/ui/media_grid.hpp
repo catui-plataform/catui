@@ -1,5 +1,6 @@
 // Scrollable grid of images, used wherever one has to be chosen. The caller owns the focus.
 #pragma once
+#include <cmath>
 #include <functional>
 #include <optional>
 #include <string>
@@ -26,6 +27,7 @@ public:
     int go(Act a, int pick, int n) const;
     int columns() const { return columns_; }
     Rect place(int i) const { return {i % columns_ * step_x_, i / columns_ * step_y_, step_x_, step_y_}; }
+    int scrolled() const { return int(std::lround(scroll_ * float(step_y_))); }  // In pixels, for the key of a cache.
     void update(int pick, double dt);  // pick is -1 if the grid isn't focused.
     // Nothing moves except the light of the focus, so the grid can be cached (Still).
     bool rests() const;
@@ -38,7 +40,9 @@ public:
 private:
     int columns_ = 4, seen_ = 3, step_x_ = 60, step_y_ = 60;
     bool scrolls_ = false;
+    ListRoll roll_;
     float in_ = 0, put_ = 1e9f, x_ = 0, y_ = 0, scroll_ = 0;
+    int above_ = 0, below_ = 0;  // Pixels out of sight.
     EdgeMelt melt_;
 };
 

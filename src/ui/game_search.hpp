@@ -42,6 +42,7 @@ private:
     bool own_ = false, taken_ = true, app_ = false;
     int pick_ = 0;
     float scroll_ = 0, lit_ = 0, held_ = 0, typed_ = 0;
+    ListRoll roll_;
     Rect rows_;
     Entrance in_;
     EdgeMelt melt_;

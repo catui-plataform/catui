@@ -45,6 +45,7 @@ private:
     unsigned changes_ = 0;
     int pick_ = 0;
     float scroll_ = 0, lit_ = 0, held_ = 0, put_ = 1e9f;
+    ListRoll roll_;
     std::vector<float> near_;
     Rect rows_;
     Entrance in_;

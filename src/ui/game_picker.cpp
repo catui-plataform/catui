@@ -42,7 +42,7 @@ void GamePicker::filter() {
     found_.clear();
     for (size_t i = 0; i < games_.size(); ++i)
         if (want.empty() || keys_[i].find(want) != std::string::npos) found_.push_back(games_[i]);
-    pick_ = 0, scroll_ = 0, lit_ = 0, held_ = 0;
+    pick_ = 0, scroll_ = 0, lit_ = 0, held_ = 0, roll_.reset();
 }
 
 int GamePicker::chosen() const { return pick_ < int(found_.size()) ? found_[size_t(pick_)] : -1; }
@@ -77,7 +77,7 @@ void GamePicker::update(App& app, double dt) {
     if (search_.update(app, dt)) filter();
     const int seen = seen_in(rows_), game = chosen();
     focused_ = game < 0 ? fs::path() : app.library.games()[size_t(game)].path;
-    scroll_ = follow(scroll_, std::clamp(scroll_, float(pick_ - seen + 1), float(pick_)), dt, 16);
+    scroll_ = follow(scroll_, roll_.to(pick_, std::clamp(scroll_, float(pick_ - seen + 1), float(pick_))), dt, 16);
     lit_ = follow(lit_, float(pick_), dt, 26);
     come_closer(near_, game, dt);
 }
@@ -96,6 +96,7 @@ void GamePicker::draw(App& app, Canvas& c, const Rect& r, const Mark& mark, int 
     rows_ = {r.x, r.y + 24, r.w, r.h - 24};
     if (n > seen_in(rows_)) rows_.w -= kMoreRoom;
     in_.piece(c, {r.x - 4, r.y - 4, r.w + 8, 26}, kFieldIn, [&](Canvas& on) { search_.draw(app, on, button, field, found_.size()); });
+    roll_.area(app, c, rows_, kRow, float(n * kRow - 2 - rows_.h) / kRow, scroll_);
     melt_.keep(c, rows_.grown(2));
     const Rect was = c.clip();
     c.set_clip(intersect(was, rows_.grown(2)));

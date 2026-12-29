@@ -270,8 +270,8 @@ public:
         const float x = float((at % columns_) * (kCartW + gap_)), y = float(at / columns_ * (kCartH + under_ + kGap));
         most_ = std::max(0, rows * (kCartH + under_ + kGap) - kGap - grid_h_);
         const float to = std::clamp(app.spots.leads() ? std::clamp(scroll_, y + float(kCartH + under_ + 4 - grid_h_), std::max(y, y + float(kCartH + under_ + 4 - grid_h_))) : y - float(grid_h_ - kCartH - under_) / 2, 0.f, float(most_));
-        if (snap_) scroll_ = to, focus_x_ = x, focus_y_ = y, snap_ = false;
-        row_scroll_ = follow(row_scroll_, row_to_, dt, 16);
+        if (snap_) scroll_ = to, roll_.reset(), focus_x_ = x, focus_y_ = y, snap_ = false;
+        row_scroll_ = follow(row_scroll_, row_roll_.to(row_, row_to_), dt, 16);
         page_t_ += float(dt), landed_ += float(dt);
         turn_pages(float(dt));
         if (const std::string now = app.store.bringing(); now != coming_) {
@@ -280,7 +280,7 @@ public:
             coming_ = now;
         }
         content_lit_ = follow(content_lit_, on_tabs_ ? kFaint : 1.f, dt, 14);
-        scroll_ = follow(scroll_, to, dt, 16), focus_x_ = follow(focus_x_, x, dt, 22), focus_y_ = follow(focus_y_, y, dt, 22);
+        scroll_ = follow(scroll_, roll_.to(at, to), dt, 16), focus_x_ = follow(focus_x_, x, dt, 22), focus_y_ = follow(focus_y_, y, dt, 22);
         const std::vector<Tab> tabs = tabs_of(app);
         tab_y_ = follow(tab_y_, float(tab_y(tabs, tab_at(tabs), app.canvas.w() < 480, pitch_)), dt, 22);
     }
@@ -733,7 +733,8 @@ private:
             const float y = float(ys[size_t(at)]), least = y + float(kRow - list.h);
             row_to_ = std::clamp(app.spots.leads() ? std::clamp(row_scroll_, least, std::max(least, y)) : y - float(list.h - kRow) / 2, 0.f, float(std::max(0, height - list.h)));
         }
-        if (row_snap_) row_scroll_ = row_to_, row_snap_ = false;
+        if (row_snap_) row_scroll_ = row_to_, row_snap_ = false, row_roll_.reset();
+        row_roll_.area(app, c, list, 1, float(height - list.h), row_scroll_);
         const int moved = int(std::lround(row_scroll_));
         const Rect was = c.clip();
         c.set_clip(intersect(list, was));
@@ -932,6 +933,7 @@ private:
             return;
         }
         const int at = focused(all), moved = int(std::lround(scroll_));
+        roll_.area(app, c, area, 1, float(most_), scroll_);
         melt_.keep(c, area);
         const Rect was = c.clip();
         c.set_clip(intersect(area, was));
@@ -1034,6 +1036,7 @@ private:
     int row_ = 0;
     bool row_snap_ = true;
     float row_scroll_ = 0, row_to_ = 0;
+    ListRoll roll_, row_roll_;
     static constexpr float kPageTurn = 0.32f;
     float page_t_ = 1, pages_k_ = 0, pages_v_ = 0;
     std::string coming_;

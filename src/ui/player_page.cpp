@@ -20,6 +20,7 @@ static constexpr int kWidest = 720, kRail = 40, kList = 214, kNarrow = 480;
 static constexpr int kCover = 44, kFace = 45, kTop = 6 + kCover + 36;
 static constexpr int kRow = 31, kGap = 3, kPartyRow = 25, kMember = 21, kMemberOpen = 35, kTools = 24, kTitle = 15, kMargin = 8, kHead = 30, kField = 24;
 static constexpr float kGone = 0.32f;
+static constexpr int kOptionsHead = 90, kOptionsGap = 3;  // The options after the status, below kOptionsHead.
 static constexpr int kWritten = 11, kSong = 54, kSongWide = 226, kSongRim = 4;
 static const char* const kOut[7] = {"####.....", "#.....#..", "#......#.", "#..######", "#......#.", "#.....#..", "####....."};
 
@@ -185,7 +186,7 @@ void PlayerPage::turn(App& app, Place to) {
     option_ = int(app.settings.status);
     way_ = to > place_ ? 1 : -1, place_ = to, since_ = shown_ = 0, rows_.clear();
     if (part_ == Part::Body) part_ = Part::List;
-    scroll_ = 0, put_light(app);
+    scroll_ = 0, roll_.reset(), put_light(app);
     app.mixer.sfx("page");
 }
 
@@ -646,7 +647,11 @@ void PlayerPage::update(App& app, double dt) {
     const int here = n ? top[size_t(at)] : 0, tall = n ? high_of(all[size_t(at)]) : kRow;
     lit_y_ = follow(lit_y_, float(here), dt, 24), lit_h_ = follow(lit_h_, float(tall), dt, 24);
     const int least = here + tall - high_, to = app.spots.leads() ? std::clamp(int(std::lround(scroll_)), least, std::max(least, here)) : here - (high_ - tall) / 2;
-    scroll_ = follow(scroll_, float(std::clamp(to, 0, std::max(0, top.back() - high_))), dt, 18);
+    // Within the options, the focus is a row under the header.
+    const int option = option_ - int(Status::Count), option_top = kOptionsHead + option * (option_high() + kOptionsGap);
+    const int options_to = part_ != Part::List || option < 0 ? 0 : std::clamp(int(std::lround(scroll_)), option_top + option_high() - high_, option_top);
+    const int focused = place_ == Options ? std::clamp(options_to, 0, options_most_) : std::clamp(to, 0, std::max(0, top.back() - high_));
+    scroll_ = follow(scroll_, roll_.to(place_ == Options ? option_ : at, float(focused)), dt, 18);
     back_to_ = std::min(back_to_, float(most_)), back_ = follow(back_, back_to_, dt, 18), quick_x_ = follow(quick_x_, quick_to_, dt, 20);
     for (int i = 0; i < n; ++i) {
         const float y = float(top[size_t(i)]), h = float(high_of(all[size_t(i)]));
@@ -688,6 +693,7 @@ void PlayerPage::draw_inside(App& app, Canvas& c, const Rect& body, int most) {
     c.fill({rail.right(), body.y + 1, 1, body.h - 1}, line);
     if (!narrow || part_ != Part::Body) {
         draw_me(app, c, list);
+        if (roams()) app.spots.turns(c, list);
         const Rect under{list.x + kMargin, list.y + kTop, list.w - 2 * kMargin, list.h - kTop - 6};
         if (place_ == Together) draw_tools(app, c, {under.x, under.y, under.w, kTools}), draw_list(app, c, {under.x, under.y + kTools + 6, under.w, under.h - kTools - 6});
         else place_ == Options ? draw_options(app, c, under) : draw_list(app, c, under);
@@ -722,6 +728,7 @@ void PlayerPage::draw_rail(App& app, Canvas& c, const Rect& r) {
         if (news[i]) c.fill_round({r.cx() + side / 2 - 7, cy - side / 2 + 1, 6, 6}, brand::orange, 3);
     }
     if (lit_[0] > 0.02f) draw_focus(app, c, lit, app.look.tile(), lit_[0]);
+    if (roams()) app.spots.turns(c, r, true);
     if (r.w < kRail) return;
     if (!roams()) return;
     draw_key(app, c, Act::PrevPage, r.cx() - key_width(app, Act::PrevPage) / 2, top - 21, true);
@@ -787,6 +794,9 @@ void PlayerPage::act_options(App& app, Act a) {
     app.settings.save(), app.mixer.sfx("ok");
 }
 
+// Shrinks to fit before it has to scroll.
+int PlayerPage::option_high() const { return std::clamp((high_ - kOptionsHead - 2 * kOptionsGap) / kPrivacy, 24, 31); }
+
 void PlayerPage::draw_options(App& app, Canvas& c, const Rect& r) {
     const Theme& t = app.theme();
     const bool focused = part_ == Part::List;
@@ -802,9 +812,13 @@ void PlayerPage::draw_options(App& app, Canvas& c, const Rect& r) {
         const int from = r.x + 9 + Canvas::text_width(name, Font::Thin);
         c.fill({from, y + 2, std::max(0, r.right() - from), 1}, see_through(detail(t), 0.25f));
     };
-    const Rect was = c.clip();
-    c.set_clip(intersect(was, r.grown(3)));
-    int y = r.y + 2;
+    const Rect was = c.clip(), seen = r.grown(3);
+    high_ = r.h;
+    const int most = std::max(0, kOptionsHead + kPrivacy * (option_high() + kOptionsGap) - kOptionsGap - r.h), scroll = std::min(int(std::lround(scroll_)), most);
+    options_most_ = most, roll_.area(app, c, seen, 1, float(most), scroll_);
+    melt_.keep(c, seen);
+    c.set_clip(intersect(was, seen));
+    int y = r.y + 2 - scroll;
     section(y, "status"), y += 12;
     constexpr int tiles = int(Status::Count), gap = 4, high = 45;
     const int w = (r.w - (tiles - 1) * gap) / tiles;
@@ -828,8 +842,8 @@ void PlayerPage::draw_options(App& app, Canvas& c, const Rect& r) {
     c.text_center(r.cx(), y, ellipsis(told == Status::Free ? tr("todos veem você aqui", "all see you are here") : told == Status::Busy ? tr("nada aparece por cima da tela", "nothing comes over the screen") : tr("você aparece como offline", "you are seen as offline"), r.w, Font::Thin), detail(t), Font::Thin);
     y += 14;
     section(y, tr("privacidade", "privacy")), y += 12;
-    const int row = std::clamp((r.bottom() - y - 2 * 3) / int(std::size(kTaken)), 24, 31);
-    for (int i = 0; i < int(std::size(kTaken)); ++i, y += row + 3) {
+    const int row = option_high();
+    for (int i = 0; i < int(std::size(kTaken)); ++i, y += row + kOptionsGap) {
         const Taken& one = kTaken[i];
         const bool can = !one.friends || app.account.in() || app.pretend.on(), on = can && !(app.settings.refuses & one.bit), here = focused && option_ == tiles + i;
         const Rect at = Rect{r.x, y, r.w, row}.moved(in(tiles + i), 0);
@@ -843,6 +857,7 @@ void PlayerPage::draw_options(App& app, Canvas& c, const Rect& r) {
         if (here) draw_focus(app, c, at, app.look.tile(), lit_[1]);
     }
     c.set_clip(was);
+    melt_.draw(c, scroll, most - scroll);
 }
 
 // While the content is open, only clicks select a row. Hovering would close it.
@@ -853,7 +868,10 @@ void PlayerPage::point_at(App& app, const Canvas& c, const Rect& r, const std::s
         part_ = Part::List, choose(app, key), shown_ = 0, app.mixer.sfx("nav");
         if (tool >= 0) tool_ = tool;
     };
-    if (roams()) app.spots.add(c, r, point);
+    if (roams()) {
+        app.spots.add(c, r, point);
+        if (tool < 0) app.spots.right([](App& app) { Spots::press(app, Act::Edit); });
+    }
     else app.spots.add(c, r, nullptr, [this, point](App& app) { to_list(app), point(app), Spots::press(app, Act::Ok); });
 }
 
@@ -902,6 +920,7 @@ void PlayerPage::draw_list(App& app, Canvas& c, const Rect& r) {
     high_ = r.h;
     const int scroll = std::min(int(std::lround(scroll_)), most);
     const Rect before = c.clip(), seen = r.grown(3);
+    roll_.area(app, c, seen, 1, float(most), scroll_);
     melt_.keep(c, seen);
     c.set_clip(intersect(before, seen));
     auto row_of = [&](int i) {

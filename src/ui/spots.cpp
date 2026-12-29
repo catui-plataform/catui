@@ -88,6 +88,20 @@ void Spots::roll(const Canvas& c, const Rect& r, Roll by, float step) { wheels_.
 
 void Spots::pan(const Canvas& c, const Rect& r, Pan by) { wheels_.push_back({intersect(r, c.clip()), Act::Up, Act::Down, false, nullptr, 1, std::move(by)}); }
 
+void ListRoll::area(App& app, const Canvas& c, const Rect& r, float step, float most, float now) {
+    constexpr float kRoll = 44;  // Pixels per wheel step.
+    most_ = std::max(0.f, most);
+    app.spots.roll(c, r, [this, step, now](float by) {
+        if (!on_) on_ = true, to_ = now;
+        to_ = std::clamp(to_ - by * kRoll / step, 0.f, most_);
+    }, kRoll);
+}
+
+float ListRoll::to(int focus, float otherwise) {
+    if (focus != focus_) focus_ = focus, on_ = false;
+    return on_ ? std::clamp(to_, 0.f, most_) : otherwise;
+}
+
 void Spots::over(const Canvas& c, const Rect& r, bool back) {
     clear();
     all_.push_back({c.bounds(), nullptr, back ? Do([](App& app) { Spots::press(app, Act::Back); }) : Do()});
@@ -161,6 +175,15 @@ void Spots::aim(App& app, const Mouse& m) {
 
 void Spots::scroll(App& app, const Mouse& m, float dx, float dy) {
     touched_ = true;
+    auto pull = [&](float by, float step, Act back, Act on, bool page) {
+        turned_ += by;
+        const int steps = std::clamp(int(turned_ / step), -4, 4);
+        if (!steps) return;
+        turned_ -= float(steps) * step, leads_ = false, paged_ = page;
+        for (int i = 0; i < (page ? 1 : std::abs(steps)); ++i) press(app, steps > 0 ? back : on);
+    };
+    for (const Turns& t : turns_)
+        if (t.column != across_ && inside(t.r, int(std::floor(m.from_x)), int(std::floor(m.from_y)))) return paged_ ? void() : pull(across_ ? dx : dy, kPageTurn, Act::PrevPage, Act::NextPage, true);
     const Wheel* found = wheel_at(m.from_x, m.from_y);
     if (found && found->pan) return Pan(found->pan)(app, dx, dy);
     if (found && found->rolls) {
@@ -173,12 +196,7 @@ void Spots::scroll(App& app, const Mouse& m, float dx, float dy) {
     if (across_ != sideways || paged_) return;
     if (!sideways && !aimed_) aim(app, m);
     if (!sideways && pitch_ <= 0) return;  // There is no list under the finger.
-    turned_ += across_ ? dx : dy;
-    const float step = pages ? kPageTurn : sideways ? kSideStep : pitch_;
-    const int steps = std::clamp(int(turned_ / step), -4, 4);
-    if (!steps) return;
-    turned_ -= float(steps) * step, leads_ = false, paged_ = pages;
-    for (int i = 0; i < (pages ? 1 : std::abs(steps)); ++i) press(app, steps > 0 ? back : on);
+    pull(across_ ? dx : dy, pages ? kPageTurn : sideways ? kSideStep : pitch_, back, on, pages);
 }
 
 void Spots::touch(App& app, const Mouse& m, float dt) {

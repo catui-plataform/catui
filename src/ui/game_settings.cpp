@@ -533,7 +533,7 @@ void GameSettings::update(App& app, double dt) {
     const float want = app.spots.leads() ? std::clamp(std::clamp(scroll_, float(on.y + on.h - list_h_), float(on.y)), 0.f, most)
                        : row_ <= first   ? 0.f : std::clamp(float(on.y) - float(list_h_ - on.h) / 2, 0.f, most);
     // The height is unknown until it has been drawn once.
-    if (list_h_ > 0) scroll_ = glide(scroll_, want, dt, 14);
+    if (list_h_ > 0) scroll_ = glide(scroll_, roll_.to(row_ + 100 * tab_, want), dt, 14);
 }
 
 bool GameSettings::later(App& app) const { return tab_ == kRunner && own_emulator(app); }
@@ -614,7 +614,7 @@ void GameSettings::draw(App& app, Canvas& c) {
         for (int y = 0; y < seen.h; ++y)
             for (int x = 0; x < seen.w; ++x) under.at(x, y) = c.image().at(seen.x + x, seen.y + y);
     }
-    if (open_) app.spots.over(c, r);
+    if (open_) app.spots.over(c, r), app.spots.turns(c, r);
     const size_t spots = app.spots.count();
     draw_panel(app, c, r, true);
 
@@ -638,6 +638,7 @@ void GameSettings::draw(App& app, Canvas& c) {
     const int hh = hints_height(app), foot = r.bottom() - hh - 2, help = help_height(app);
     const Rect list{r.x + kSide, r.y + kHeader, inner, foot - help - 9 - (r.y + kHeader)};
     list_h_ = list.h, list_w_ = list.w;
+    if (open_) roll_.area(app, c, list.grown(3), 1, float((at.empty() ? 0 : at.back().y + at.back().h) - list.h), scroll_);
     melt_.keep(c, list.grown(3));
     const Rect was = c.clip();
     c.set_clip(intersect(list.grown(3), was));

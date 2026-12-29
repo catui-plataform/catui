@@ -123,8 +123,8 @@ void ProtonShelf::update(App& app, double dt) {
     const float most = float(std::max(0, rows * (g.h + kGap) - kGap - area_.h));
     most_ = int(most);
     const float to = std::clamp(app.spots.leads() ? std::clamp(scroll_, y + float(g.h - area_.h), y) : y - float(area_.h - g.h) / 2, 0.f, most);
-    if (snap_) scroll_ = to, focus_x_ = x, focus_y_ = y, snap_ = false;
-    scroll_ = follow(scroll_, to, dt, 16), focus_x_ = follow(focus_x_, x, dt, 22), focus_y_ = follow(focus_y_, y, dt, 22);
+    if (snap_) scroll_ = to, roll_.reset(), focus_x_ = x, focus_y_ = y, snap_ = false;
+    scroll_ = follow(scroll_, roll_.to(at, to), dt, 16), focus_x_ = follow(focus_x_, x, dt, 22), focus_y_ = follow(focus_y_, y, dt, 22);
 }
 
 std::vector<Hint> ProtonShelf::hints(App& app) const {
@@ -155,6 +155,7 @@ void ProtonShelf::draw(App& app, Canvas& c, const Rect& r) {
     const Grid g = grid(r);
     const int moved = int(std::lround(scroll_)), inner = std::max(0, app.look.panel() - 1);
     const Rect window = r.grown(6);
+    roll_.area(app, c, window, 1, float(most_), scroll_);
     c.set_clip(intersect(window, c.clip()));
     for (int i = 0; i < int(all.size()); ++i) {
         const Item& it = all[size_t(i)];

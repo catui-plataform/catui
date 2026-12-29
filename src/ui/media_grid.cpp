@@ -9,7 +9,7 @@ static constexpr int kGap = 6, kLeast[] = {94, 56, 46};
 
 void MediaGrid::light(int pick) { x_ = float(pick % columns_), y_ = float(pick / columns_); }
 
-void MediaGrid::start(int pick) { light(pick), in_ = 0, put_ = 1e9f, scroll_ = std::max(0.f, y_ - 1); }
+void MediaGrid::start(int pick) { light(pick), roll_.reset(), in_ = 0, put_ = 1e9f, scroll_ = std::max(0.f, y_ - 1); }
 
 int MediaGrid::go(Act a, int pick, int n) const {
     const int column = pick % columns_, line = pick / columns_;
@@ -26,7 +26,7 @@ void MediaGrid::update(int pick, double dt) {
     in_ += float(dt), put_ += float(dt);
     if (pick >= 0) x_ = follow(x_, float(pick % columns_), dt, 24), y_ = follow(y_, float(pick / columns_), dt, 24);
     const float line = float(std::max(0, pick) / columns_);
-    const float to = std::clamp(scroll_, line - float(seen_ - 1), line);
+    const float to = roll_.to(pick, std::clamp(scroll_, line - float(seen_ - 1), line));
     scrolls_ = std::fabs(scroll_ - to) > 0.004f;
     scroll_ = scrolls_ ? follow(scroll_, to, dt, 16) : to;
 }
@@ -35,7 +35,13 @@ bool MediaGrid::rests() const { return in_ > 0.6f && put_ > 0.4f && !scrolls_; }
 
 void MediaGrid::draw_light(App& app, Canvas& c, const Rect& r) {
     const Rect at{r.x + int(std::lround(x_ * float(step_x_))), r.y + int(std::lround((y_ - scroll_) * float(step_y_))), step_x_ - kGap, step_y_ - kGap};
+    const Rect was = c.clip(), area = r.grown(4);
+    EdgeMelt melt;
+    melt.keep(c, area);
+    c.set_clip(intersect(was, area));
     draw_focus(app, c, at, 4);
+    c.set_clip(was);
+    melt.draw(c, above_, below_);
 }
 
 void MediaGrid::draw(App& app, Canvas& c, const Rect& r, int n, int pick, Size size, int margin, const Point& point, const Cell& cell, const Mark& mark, bool lit, std::optional<Act> held) {
@@ -50,8 +56,9 @@ void MediaGrid::draw(App& app, Canvas& c, const Rect& r, int n, int pick, Size s
     const int step_x = step_x_ = w + kGap, step_y = step_y_ = h + kGap;
     if (columns != columns_) columns_ = columns, light(std::max(0, pick)), scroll_ = std::max(0.f, y_ - 1);
     seen_ = std::max(1, (r.h + kGap) / step_y);
-    const int above = int(std::lround(scroll_ * float(step_y))), below = std::max(0, lines * step_y - kGap - r.h - above);
+    const int above = above_ = int(std::lround(scroll_ * float(step_y))), below = below_ = std::max(0, lines * step_y - kGap - r.h - above);
     const Rect area = r.grown(4), was = c.clip();
+    roll_.area(app, c, area, float(step_y), float(lines * step_y - kGap - r.h) / float(step_y), scroll_);
     melt_.keep(c, area);
     c.set_clip(intersect(was, area));
     for (int i = std::max(0, int(scroll_) - 1) * columns; i < n; ++i) {
@@ -74,9 +81,10 @@ void MediaGrid::draw(App& app, Canvas& c, const Rect& r, int n, int pick, Size s
         if (m != kWorn) c.text(tag.x + 3, tag.y + 3, m, brand::ink);
         else c.fill({tag.x + 2, tag.y + 5, 2, 2}, brand::ink), c.fill({tag.x + 4, tag.y + 6, 2, 2}, brand::ink), c.fill({tag.x + 6, tag.y + 3, 2, 3}, brand::ink);
     }
-    if (lit && pick >= 0 && n) draw_light(app, c, r);
     c.set_clip(was);
-    melt_.draw(c, above, below), draw_more_beside(app, c, r.x + columns * step_x - kGap, r.right() + margin, r, above, below);
+    melt_.draw(c, above, below);
+    if (lit && pick >= 0 && n) draw_light(app, c, r);
+    draw_more_beside(app, c, r.x + columns * step_x - kGap, r.right() + margin, r, above, below);
 }
 
 void draw_add(App& app, Canvas& c, Tiles& tiles, const Rect& at, const char* const* icon, const char* word, bool focused) {

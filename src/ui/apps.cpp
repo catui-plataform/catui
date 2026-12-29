@@ -68,7 +68,7 @@ public:
         if (rests)
             key = {c.w(), c.h(), app.settings.dark, app.look.version, int(std::hash<std::string>{}(app.settings.tint)), portuguese(), app.input.using_gamepad(), app.input.touching(),
                    int(std::hash<std::string>{}(app.input.prompt(Act::Ok))), app.player_bubble.above(), at_, on_field_, int(shown_.size()),
-                   int(std::hash<std::string>{}(search_.query)), int(changes_), int(app.art.arrived()), forgotten_};
+                   int(std::hash<std::string>{}(search_.query)), int(changes_), int(app.art.arrived()), forgotten_, grid_.scrolled()};
         app.spots.still(back_, back_spots_, c, key, [&] {
             draw_pattern(app, c);
             if (rests) draw_head(app, c), draw_main(app, c, main, false);

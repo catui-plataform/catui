@@ -148,7 +148,7 @@ Crop GameEdit::worn_crop(App& app, int wear) const {
 }
 
 void GameEdit::start_adjust(App& app, int wear) {
-    adjust_ = wear, crop_ = crop_before_ = worn_crop(app, wear), adjust_in_ = {};
+    adjust_ = wear, crop_ = crop_before_ = worn_crop(app, wear), adjust_in_ = {}, grip_ = {};
     app.mixer.sfx("open");
 }
 
@@ -560,11 +560,12 @@ void GameEdit::update(App& app, double dt) {
         const float by = float(dt) * 1.3f / std::sqrt(crop_.zoom);
         crop_.x = std::clamp(crop_.x + std::clamp(x, -1.f, 1.f) * by, -1.f, 1.f), crop_.y = std::clamp(crop_.y + std::clamp(y, -1.f, 1.f) * by, -1.f, 1.f);
         crop_.zoom = std::clamp(crop_.zoom * std::exp(std::clamp(z, -1.f, 1.f) * float(dt) * 1.4f), 1.f, kMostCrop);
+        grip(app);
     }
     mark_ = follow(mark_, float(tab_), dt, 18), focus_ = follow(focus_, float(row_), dt, 22);
     const int rows = tabs_.empty() ? 0 : int(tabs_[size_t(tab_)].rows.size());
     const int last = std::max(0, rows - shown_rows_), lo = std::clamp(row_ + 2 - shown_rows_, 0, last), hi = std::clamp(row_ - 1, lo, last);
-    list_scroll_ = follow(list_scroll_, float(std::clamp(int(std::lround(list_scroll_)), lo, hi)), dt, 18);
+    list_scroll_ = follow(list_scroll_, list_roll_.to(row_ + 100 * tab_, float(std::clamp(int(std::lround(list_scroll_)), lo, hi))), dt, 18);
     if (choosing_sound_ >= 0)
         if (std::string file = take_chosen_file(); !file.empty()) take_sound(app, file), choosing_sound_ = -1;
     if (art_seen_ != app.library.art_changes()) art_seen_ = app.library.art_changes(), arrived(app);
@@ -574,7 +575,7 @@ void GameEdit::update(App& app, double dt) {
     if (sounds_ >= 0) {
         const int n = int(picks_.size()), end = std::max(0, n - sounds_shown_);
         const int from = std::clamp(sound_at_ + 2 - sounds_shown_, 0, end), to = std::clamp(sound_at_ - 1, from, end);
-        sound_scroll_ = follow(sound_scroll_, float(std::clamp(int(std::lround(sound_scroll_)), from, to)), dt, 18);
+        sound_scroll_ = follow(sound_scroll_, sound_roll_.to(sound_at_, float(std::clamp(int(std::lround(sound_scroll_)), from, to))), dt, 18);
         sound_lit_ = follow(sound_lit_, float(sound_at_), dt, 22);
         if (sound_at_ != heard_ && sound_at_ < n) {
             heard_ = sound_at_;
@@ -731,6 +732,7 @@ void GameEdit::draw_inside(App& app, Canvas& c, const Rect& r) {
     const int count = int(tabs_.size()), tabs_w = count * kTabW + (count - 1) * kTabGap;
     const int row_w = keys * 2 + tabs_w, kx = x0 + (x1 - x0 - row_w) / 2;
     const int tx = kx + keys, ty = narrow ? stage.bottom() + 8 : r.y + 10;
+    app.spots.turns(c, {x0 - 10, r.y, r.right() - x0 + 10, r.h});
     draw_key(app, c, Act::PrevPage, kx, ty + (kTabH - 13) / 2);
     draw_key(app, c, Act::NextPage, tx + tabs_w + 3, ty + (kTabH - 13) / 2);
     for (int i = 0; i < count; ++i) {
@@ -755,7 +757,7 @@ void GameEdit::draw_inside(App& app, Canvas& c, const Rect& r) {
     const bool scrolls = rows > shown_rows_;
     const int moved = scrolls ? int(std::lround(list_scroll_ * float(pitch))) : 0, rows_w = scrolls ? list.w - kMoreRoom : list.w;
     const Rect area{list.x - 3, top - 3, rows_w + 6, shown_rows_ * pitch + 3}, was = c.clip();
-    if (scrolls) melt_.keep(c, area), c.set_clip(intersect(was, area));
+    if (scrolls) list_roll_.area(app, c, area, float(pitch), float(rows - shown_rows_), list_scroll_), melt_.keep(c, area), c.set_clip(intersect(was, area));
     static const char* const kClock[] = {".###.", "#.#.#", "#.###", "#...#", ".###."};
     for (int i = 0; i < rows; ++i) {
         const Row& row = part.rows[size_t(i)];
@@ -798,14 +800,39 @@ void GameEdit::draw_inside(App& app, Canvas& c, const Rect& r) {
     draw_more_beside(app, c, list.x + rows_w, r.right(), area, moved, below);
 }
 
+void GameEdit::grip(App& app) {
+    const std::vector<Finger>& on = app.input.fingers;
+    const Rect& all = seen_.all;
+    const size_t n = std::min<size_t>(2, on.size());
+    if (!n || all.w < 1 || all.h < 1) return void(grip_ = {});
+    const float scale = float(app.window_h) / float(app.canvas.h()), last = float(n - 1);
+    const float x = (on[0].x + on[n - 1].x) / 2 / scale, y = (on[0].y + on[n - 1].y) / 2 / scale;
+    const float apart = std::max(8.f, std::hypot(on[0].x - on[n - 1].x, on[0].y - on[n - 1].y) / scale * last);
+    if (n != grip_.fingers) {
+        const bool holds = grip_.fingers ? grip_.holds : x >= float(all.x) && y >= float(all.y) && x < float(all.right()) && y < float(all.bottom());
+        grip_ = {n, holds, x, y, apart, crop_};
+    }
+    if (!grip_.holds) return;
+    // The frame follows the fingers, so it grows when they move apart.
+    const Crop& was = grip_.crop;
+    crop_.zoom = std::clamp(n > 1 ? was.zoom * grip_.apart / apart : was.zoom, 1.f, kMostCrop);
+    auto moved = [](float base, float before, float now, float from, float by) {
+        const float half = (1 - base / before) / 2, middle = 0.5f + half * from + by, room = (1 - base / now) / 2;
+        return room > 0.0005f ? std::clamp((middle - 0.5f) / room, -1.f, 1.f) : 0.f;
+    };
+    crop_.x = moved(base_w_, was.zoom, crop_.zoom, was.x, (x - grip_.x) / float(all.w));
+    crop_.y = moved(base_h_, was.zoom, crop_.zoom, was.y, (y - grip_.y) / float(all.h));
+}
+
 void GameEdit::draw_adjust(App& app, Canvas& c, const Rect& r, float want) {
     const Rect area = area_of(r);
-    const fs::path art = worn(app, adjust_);
+    const Game* g = game_ < 0 ? nullptr : &app.library.games()[size_t(game_)];
+    // The automatic one can be framed too.
+    const fs::path chosen = adjust_ == kTile ? tile_art_ : app.art.worn(place_of(adjust_), path_), art = g ? g->wears(chosen) : worn(app, adjust_);
     const int title_x = area.x, title_y = area.y - kTitle + kTitleTop;
     adjust_in_.piece(c, {title_x - 2, title_y - 2, area.right() - title_x + 2, 9}, kTitleIn,
-                     [&](Canvas& on) { on.text(title_x, title_y, tr("enquadre a imagem", "frame the picture"), app.theme().dim); });
+                     [&](Canvas& on) { on.text(title_x, title_y, app.input.touching() ? tr("arraste, ou use dois dedos", "drag, or use two fingers") : tr("enquadre a imagem", "frame the picture"), app.theme().dim); });
     const auto fine = art.empty() ? nullptr : app.art.image(art);
-    const Game* g = game_ < 0 ? nullptr : &app.library.games()[size_t(game_)];
     const Image* whole = fine ? fine.get() : g && !g->cover.empty() ? &g->cover : nullptr;
     if (!whole || whole->empty()) return c.text_center(area.cx(), area.cy() - 2, tr("nada para ajustar", "nothing to adjust"), app.theme().dim);
     const float k = std::min(float(area.w - 8) / float(whole->w), float(area.h - 8) / float(whole->h));
@@ -815,7 +842,9 @@ void GameEdit::draw_adjust(App& app, Canvas& c, const Rect& r, float want) {
     if (made) it->second = cover_fit(*whole, pw, ph);
     const Image& small = it->second;
     float u0, v0, u1, v1;
-    crop_part(crop_, want, float(whole->w) / float(whole->h), u0, v0, u1, v1);
+    const float have = float(whole->w) / float(whole->h);
+    base_w_ = std::min(1.f, want / have), base_h_ = std::min(1.f, have / want);
+    crop_part(crop_, want, have, u0, v0, u1, v1);
     const Rect part{all.x + int(std::lround(u0 * float(pw))), all.y + int(std::lround(v0 * float(ph))), std::max(2, int(std::lround((u1 - u0) * float(pw)))),
                     std::max(2, int(std::lround((v1 - v0) * float(ph))))};
     Image& cut = seen_.cut;
@@ -843,7 +872,8 @@ void GameEdit::draw_adjust(App& app, Canvas& c, const Rect& r, float want) {
         else on.picture(small, all, 3, 1, 0, 0), on.blend(veil->second, all.x, all.y), on.picture(cut, part, round, 1, 0, 0);
         draw_focus(app, on, part, round, 1);
     });
-    app.spots.drag(c, all, [this, w, h](App&, float x, float y) {
+    app.spots.drag(c, all, [this, w, h](App& app, float x, float y) {
+        if (app.input.mouse.touch) return;  // See grip().
         if (w < 0.999f) crop_.x = std::clamp((x - w / 2) / (1 - w) * 2 - 1, -1.f, 1.f);
         if (h < 0.999f) crop_.y = std::clamp((y - h / 2) / (1 - h) * 2 - 1, -1.f, 1.f);
     });
@@ -921,7 +951,7 @@ void GameEdit::draw_sounds(App& app, Canvas& c, const Rect& r) {
     const bool scrolls = n > sounds_shown_;
     const int moved = scrolls ? int(std::lround(sound_scroll_ * float(pitch))) : 0, w = area.w - (scrolls ? kMoreRoom : 0);
     const Rect seen{area.x - 3, area.y - 3, w + 6, sounds_shown_ * pitch + 3}, was = c.clip();
-    if (scrolls) melt_.keep(c, seen);
+    if (scrolls) sound_roll_.area(app, c, seen, float(pitch), float(n - sounds_shown_), sound_scroll_), melt_.keep(c, seen);
     c.set_clip(intersect(was, seen));
     const fs::path now = sound_now(app, g, SoundPlace(sounds_));
     for (int i = 0; i < n; ++i) {

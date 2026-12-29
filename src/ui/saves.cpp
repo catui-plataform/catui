@@ -83,7 +83,7 @@ public:
         for (size_t i = 0; i < all_.size(); ++i) items_[i].thing.update(int(i) == at_, dt, int(i) == at_ ? spin_ : 0);
         spin_ = follow(spin_, 0, dt, 2.6f);
         const float line = float(at_ / std::max(1, columns_));
-        scroll_ = follow(scroll_, std::clamp(scroll_, line - float(seen_ - 1), line), dt, 14);
+        scroll_ = follow(scroll_, roll_.to(at_, std::clamp(scroll_, line - float(seen_ - 1), line)), dt, 14);
         row_y_ = follow(row_y_, float(row_), dt, 22), list_ = follow(list_, std::clamp(list_, float(row_ - rows_seen_ + 1), float(row_)), dt, 16);
         if (ask_.update(app, dt)) erase(app);
     }
@@ -234,6 +234,7 @@ private:
         seen_ = std::max(1, area.h / kCellH);
         const int above = int(std::lround(scroll_ * kCellH)), below = std::max(0, lines * kCellH - area.h - above);
         const Rect clip{body.x + 1, body.y + 1, body.w - 2, area.bottom() - body.y - 1}, was = c.clip();
+        if (!inspecting_) roll_.area(app, c, clip, kCellH, float(lines * kCellH - area.h) / kCellH, scroll_);
         melt_.keep(c, clip);
         c.set_clip(intersect(was, clip));
         Rect of = from_;
@@ -461,6 +462,7 @@ private:
     std::map<std::string, Image> thumbs_;
     int at_ = 0, columns_ = 5, seen_ = 2;
     float time_ = 0, held_ = 0, came_ = 0, scroll_ = 0, spin_ = 0;
+    ListRoll roll_;
     unsigned arrived_ = 0;
     EdgeMelt melt_, list_melt_;
     Canvas layer_;

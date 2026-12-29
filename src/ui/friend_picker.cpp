@@ -14,7 +14,7 @@ static int seen_in(const Rect& list) { return std::max(1, list.h / kRow); }
 
 void FriendPicker::open(App& app, Options options) {
     options_ = std::move(options), search_.clear(), app.input.typed.clear(), rows_.clear(), marks_.clear(), in_ = {};
-    pick_ = 0, scroll_ = lit_ = held_ = 0, put_ = 9;
+    pick_ = 0, scroll_ = lit_ = held_ = 0, put_ = 9, roll_.reset();
     refresh(app);
 }
 
@@ -79,7 +79,7 @@ void FriendPicker::update(App& app, double dt) {
     in_.update(app.look, dt), held_ += float(dt), put_ += float(dt);
     if (search_.update(app, dt)) pick_ = 0;
     refresh(app);
-    scroll_ = follow(scroll_, std::clamp(scroll_, float(std::max(0, pick_ - seen_in(list_) + 1)), float(pick_)), dt, 16);
+    scroll_ = follow(scroll_, roll_.to(pick_, std::clamp(scroll_, float(std::max(0, pick_ - seen_in(list_) + 1)), float(pick_))), dt, 16);
     lit_ = follow(lit_, float(pick_), dt, 26);
 }
 
@@ -103,6 +103,7 @@ void FriendPicker::draw(App& app, Canvas& c, const Rect& r, const char* title, i
     melt_.keep(c, list_.grown(2));
     const Rect was = c.clip();
     c.set_clip(intersect(was, list_.grown(2)));
+    roll_.area(app, c, list_, kRow, float(n * kRow - 3 - list_.h) / kRow, scroll_);
     for (int i = std::max(0, int(scroll_)); i < n; ++i) {
         const Rect row{list_.x, list_.y + int(std::lround((float(i) - scroll_) * kRow)), list_.w, kRow - 3};
         if (row.y > list_.bottom() + 4) break;

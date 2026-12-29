@@ -492,10 +492,15 @@ void LoadCard::draw(App& app, Canvas& c, const std::string& status, float out) c
     const std::vector<Hint> close{{Act::Back, tr("fechar", "close")}};
     const int w = hints_width(app, close) - 16 - Canvas::text_width(close[0].text) + Canvas::text_width(close[0].text, Font::Thin);
     const Rect foot{c.w() / 2 - w / 2 - 2, c.h() - 42, w + 4, 22};
+    // The whole word can be clicked, not only its key.
+    const bool under = out <= 0 && app.spots.button(c, foot.grown(6), Act::Back);
+    const size_t spots = app.spots.count();
     apart(foot, 1, clamp01((time_ - 0.14f) / 0.24f) * (1 - clamp01(out / 0.72f)), [&] {
+        if (under) layer_.fill_round(foot, see_through(t.text, 0.1f), app.look.key());
         const int x = foot.x + 2 + draw_key(app, layer_, Act::Back, foot.x + 2, foot.y + 4) + 5;
         layer_.text(x, foot.y + 8, close[0].text, see_through(t.text, 0.72f), Font::Thin);
     });
+    app.spots.drop(spots);
 }
 
 }  // namespace catui

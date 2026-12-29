@@ -61,6 +61,7 @@ private:
     std::vector<int> kinds_shown_;
     size_t kinds_for_ = 0;  // The list changes when the debug panel adds simulated types.
     float kinds_scroll_ = 0;
+    ListRoll kinds_roll_;
     float lit_y_ = 0;
     bool lit_set_ = false;
     Entrance kinds_in_, games_in_;

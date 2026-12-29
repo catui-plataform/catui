@@ -110,6 +110,7 @@ private:
     int held_at_ = -1;
     float mark_ = 0, focus_ = 0;
     float list_scroll_ = 0;
+    ListRoll list_roll_;
     int shown_rows_ = 1;
     EdgeMelt melt_;
     int choosing_sound_ = -1;
@@ -126,6 +127,7 @@ private:
     int sounds_ = -1, sound_at_ = 0, heard_ = -1;
     std::vector<Pick> picks_;
     float sound_lit_ = 0, sound_scroll_ = 0;
+    ListRoll sound_roll_;
     int sounds_shown_ = 1;
     Entrance sounds_in_;
     GameSearch search_;
@@ -152,6 +154,15 @@ private:
     // Wear value being cropped, or -1.
     int adjust_ = -1;
     Crop crop_, crop_before_;
+    // One finger moves the frame and two also resize it, from where it was when they landed.
+    struct Grip {
+        size_t fingers = 0;
+        bool holds = false;  // The first one landed on the picture.
+        float x = 0, y = 0, apart = 0;  // In canvas pixels: the middle of the fingers and the distance between them.
+        Crop crop;
+    } grip_;
+    void grip(App& app);
+    float base_w_ = 1, base_h_ = 1;  // Size of the frame without zoom, relative to the picture.
     Entrance adjust_in_;
     struct Shot {
         float time = -1;

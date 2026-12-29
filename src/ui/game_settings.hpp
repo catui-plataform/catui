@@ -9,6 +9,7 @@
 
 #include "gfx/canvas.hpp"
 #include "input/input.hpp"
+#include "ui/spots.hpp"
 
 namespace catui {
 
@@ -84,6 +85,7 @@ private:
     float side_ = 1, w_ = 0, h_ = 0, alpha_ = 1;
     int list_h_ = 0, list_w_ = 200;
     EdgeMelt melt_;
+    ListRoll roll_;
 };
 
 }  // namespace catui

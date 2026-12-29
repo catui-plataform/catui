@@ -13,6 +13,7 @@
 #include "gfx/canvas.hpp"
 #include "input/input.hpp"
 #include "ui/banner.hpp"
+#include "ui/spots.hpp"
 
 namespace catui {
 
@@ -128,6 +129,7 @@ private:
     void draw_said(App& app, Canvas& c, const Rect& r);
     void draw_letter(App& app, Canvas& c, const Rect& r);
     void act_options(App& app, Act a);
+    int option_high() const;
     void draw_options(App& app, Canvas& c, const Rect& r);
     void draw_nothing(App& app, Canvas& c, const Rect& r, const char* title, const char* about);
 
@@ -147,6 +149,8 @@ private:
     float pressed_t_ = 9;
     float rail_y_ = 1;
     float scroll_ = 0, lit_y_ = 0, lit_h_ = 0;
+    ListRoll roll_;
+    int options_most_ = 0;
     int high_ = 200;
     float lit_[3] = {0, 1, 0};
     float since_ = 0;

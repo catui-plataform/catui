@@ -173,6 +173,7 @@ void Dock::draw_icon(App& app, Canvas& c, int i, const Rect& bar, const Slot& sl
     const Rect r{int(std::lround(slot.x + (slot.w - float(size)) / 2)), bottom - size, size, size};
     const int left = int(std::floor(slot.x - gap / 2)), right = int(std::floor(slot.x + slot.w + gap / 2));
     app.spots.pick(c, {left, std::min(r.y, bar.y), right - left, bar.bottom() - std::min(r.y, bar.y)}, at_, i);
+    if (order_[size_t(i)] == kGame) app.spots.right([](App& app) { Spots::press(app, Act::Edit); });
     if (i == at_) draw_focus(app, c, r.grown(2), app.look.dock_icon(size) + 2, out);
     if (order_[size_t(i)] != kGame) return draw_place_icon(app, c, r, kPlaces[order_[size_t(i)]].color, kPlaces[order_[size_t(i)]].icon);
     if (fine_) c.fine(fine_, picture_, r, app.look.dock_icon(size), 1, 0, 0, 1, crop_);
