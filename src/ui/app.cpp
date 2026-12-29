@@ -1321,6 +1321,7 @@ void App::tick(double dt) {
             if (p.id == id) alert(tr("em uso: ", "in use: ") + p.name);
     }
     if (!mods.trouble.empty()) mixer.sfx("back"), alert(std::exchange(mods.trouble, ""));
+    if (const std::string trouble = take_choosing_trouble(); !trouble.empty()) mixer.sfx("back"), alert(trouble);
     placing.update();
     if (!placing.done.empty()) {
         const Emulator* e = emulator(placing.emulator_id);

@@ -60,6 +60,10 @@ public class CATui extends SDLActivity {
 
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
+        if (request == Chosen.FOLDER) {
+            Chosen.folderPicked(result == RESULT_OK ? data : null);
+            return;
+        }
         if (!Chosen.needsPath(data)) {
             super.onActivityResult(request, result, data);
             return;
@@ -81,6 +85,9 @@ public class CATui extends SDLActivity {
         super.onNewIntent(intent);
         launcher.received(intent);
     }
+
+    // Called from platforms/android/folders.cpp.
+    boolean chooseFolder() { return Chosen.askFolder(this); }
 
     // Called from platforms/android/launcher.cpp.
     Launcher launcher() { return launcher; }

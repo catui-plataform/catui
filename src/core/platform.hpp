@@ -91,6 +91,10 @@ std::string take_chosen_file();
 // Only one picker can be open at a time. Screens should ignore gamepad input while it is, since it
 // still reaches CATui.
 bool choosing_file();
+std::string take_choosing_trouble();  // Why the last picker gave nothing, or an empty string.
+// For pickers that are not in SDL (platforms/android/folders.cpp). begin: false if one is already open.
+bool begin_choosing();
+void end_choosing(const std::string& path, const std::string& trouble = "");
 void open_in_system(const std::string& url);
 void open_folder(const fs::path& folder);
 std::string lower(std::string s);  // ASCII only.

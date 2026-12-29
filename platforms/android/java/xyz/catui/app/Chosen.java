@@ -1,7 +1,9 @@
-// Files chosen by the player. Android gives the address of a document, and the rest of the app
+// Files and folders chosen by the player. Android gives the address of a document, and the rest of the app
 // expects a path.
 package xyz.catui.app;
 
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
@@ -14,11 +16,35 @@ import android.util.Log;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 
 final class Chosen {
+    static final int FOLDER = 0x0f01;  // Far from the request codes of SDL, which count up.
+
     private Chosen() {}
+
+    // Implemented in platforms/android/folders.cpp.
+    private static native void folder(boolean chosen, byte[] path);
+
+    static boolean askFolder(Activity activity) {
+        try {
+            activity.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).putExtra(Intent.EXTRA_LOCAL_ONLY, true), FOLDER);
+            return true;
+        } catch (ActivityNotFoundException e) {
+            Log.e("catui", "no folder picker", e);
+            return false;
+        }
+    }
+
+    static void folderPicked(Intent data) {
+        final Uri tree = data == null ? null : data.getData();
+        final File found = tree == null ? null : at(tree, DocumentsContract.getTreeDocumentId(tree));
+        final boolean usable = found != null && found.isDirectory() && found.canRead();
+        if (tree != null && !usable) Log.e("catui", "not a folder that can be read: " + tree);
+        folder(tree != null, usable ? found.getPath().getBytes(StandardCharsets.UTF_8) : null);
+    }
 
     static boolean needsPath(Intent data) { return data != null && data.getData() != null && "content".equals(data.getData().getScheme()); }
 
@@ -36,13 +62,17 @@ final class Chosen {
 
     private static File onStorage(Context context, Uri uri) {
         if (!DocumentsContract.isDocumentUri(context, uri)) return null;
-        final String[] id = DocumentsContract.getDocumentId(uri).split(":", 2);
-        if (id.length < 2) return null;
-        File file = null;
-        if (id[0].equals("raw")) file = new File(id[1]);
-        else if ("com.android.externalstorage.documents".equals(uri.getAuthority()))
-            file = new File(id[0].equals("primary") ? Environment.getExternalStorageDirectory() : new File("/storage", id[0]), id[1]);
+        final File file = at(uri, DocumentsContract.getDocumentId(uri));
         return file != null && file.isFile() && file.canRead() ? file : null;
+    }
+
+    // Documents are named like "primary:CATui/roms", with the storage first.
+    private static File at(Uri uri, String document) {
+        final String[] id = document.split(":", 2);
+        if (id.length < 2) return null;
+        if (id[0].equals("raw")) return new File(id[1]);
+        if (!"com.android.externalstorage.documents".equals(uri.getAuthority())) return null;
+        return new File(id[0].equals("primary") ? Environment.getExternalStorageDirectory() : new File("/storage", id[0]), id[1]);
     }
 
     private static File copy(Context context, Uri uri) throws IOException {
