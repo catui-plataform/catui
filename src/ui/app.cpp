@@ -1336,6 +1336,7 @@ void App::tick(double dt) {
         if (settings.inside == screen_->outside()) settings.wear(!screen_->outside());
     }
     closings.update();
+    if (open_game() || on("loading") || *closings.left() > 0) leads_mouse() ? processors.use_all(time) : processors.give_back();
     if (launcher::take_home_press()) go_home();
     // Emulators are installed and removed while CATui is in the background.
     if (returns_ != launcher::returns() && !open_game() && !on("loading")) {

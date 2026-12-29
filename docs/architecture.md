@@ -1083,6 +1083,10 @@ Cores for newer consoles (3DS, N64, PSP, Dreamcast, GameCube...) ask for OpenGL 
 
 `.iso`, `.bin`, `.cue`, `.chd`, `.cso`, `.pbp` and `.rvz` are used by several consoles, so `disc_system` (`library`) looks inside: the boot file of the PlayStation consoles, the `PSP_GAME` folder, or the mark of Nintendo discs. A `.chd` is compressed, so only its kind and size are known: a CD is PS1 and a DVD is PS2, unless the game is in a folder called `ps2` or `psp`.
 
+### A game open behind the menus
+
+ARMSX2 keeps every thread that isn't part of its emulation on the slow processors of the device, also while it is paused. The home went from 118 to 19 frames per second with a PlayStation 2 game open behind it. `Processors` (`core/processors`) gives all of them back to the threads of CATui while the interface is in front (the menus, the dock, the loading screen), and returns to what the emulator chose when the game is played. It works the same for every core. The threads of the emulator are never touched, because it would notice and move ours again.
+
 ### Closing a game
 
 Unloading a heavy core takes seconds, and in the main thread it stopped everything, right at the start of the transition. `Play` gives its session to `Closings` (`session/closings`) instead:

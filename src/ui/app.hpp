@@ -15,6 +15,7 @@
 #include "core/party_link.hpp"
 #include "session/closings.hpp"
 #include "session/netplay.hpp"
+#include "core/processors.hpp"
 #include "core/profiles.hpp"
 #include "core/sensors.hpp"
 #include "gfx/canvas.hpp"
@@ -442,6 +443,7 @@ public:
     // The leader starts it and the others join automatically, unless they are in another game.
     std::unique_ptr<Netplay> net;
     Closings closings;
+    Processors processors;
     void play_party();
     void say_net(const std::string& line);
     void join_run();
