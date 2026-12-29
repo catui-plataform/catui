@@ -24,7 +24,7 @@ fs::path proton_package(const std::vector<ProtonPackage>& found, const std::stri
 fs::path proton_folder();
 // Returns `chosen` if it exists, otherwise looks for Lossless Scaling's Lossless.dll in Steam.
 // Empty if not found.
-fs::path find_lossless(const fs::path& chosen);
+fs::path find_lossless(const fs::path& chosen, const std::vector<fs::path>& games);
 
 // Arguments that make Unity and Unreal games start in a window.
 std::vector<std::string> windowed(const std::filesystem::path& exe);

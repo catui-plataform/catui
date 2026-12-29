@@ -302,6 +302,7 @@ public:
     virtual Rect game_place() const { return {}; }
     virtual GameFilter game_filter(const App&) const { return {}; }
     virtual FrameGenLook frame_gen(const App&) const { return {}; }
+    virtual bool fast_screen(const App& app) const;  // On devices that keep the screen slow, see core/screen_rate.
     // Position of a game on this screen in canvas pixels, for the closing animation. radius is -1
     // for the default corners of a tile.
     virtual Rect landing(int& radius) const { return radius = -1, Rect{}; }

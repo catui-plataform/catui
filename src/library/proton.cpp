@@ -15,11 +15,14 @@ namespace catui {
 
 fs::path proton_folder() { return data_dir() / "proton"; }
 
-fs::path find_lossless(const fs::path& chosen) {
+fs::path find_lossless(const fs::path& chosen, const std::vector<fs::path>& games) {
     std::error_code ec;
     if (!chosen.empty() && fs::is_regular_file(chosen, ec)) return chosen;
     for (const fs::path& library : steam_libraries())
         if (const fs::path dll = library / "steamapps/common/Lossless Scaling/Lossless.dll"; fs::is_regular_file(dll, ec)) return dll;
+    for (const fs::path& folder : games)
+        for (const fs::path& place : {folder, folder.parent_path()})
+            if (const fs::path dll = place / "lossless/Lossless.dll"; fs::is_regular_file(dll, ec)) return dll;
     return {};
 }
 

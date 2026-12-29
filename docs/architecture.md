@@ -1134,7 +1134,7 @@ Filters run on the graphics card, so images made without a window (`compose`, th
 
 CATui can generate frames between those of a game with LSFG 4 or 3.1, from Lossless Scaling (`gfx/frame_gen`). It works on the image received by the presenter, so it is the same for cores and standalone programs, and nothing is injected into the game. The setting is saved per game (`Settings::GameOwn::lossless`), in the lossless part of the game panel.
 
-**Shaders and licensing.** The shaders are read from the player's own copy of Lossless Scaling, found in the Steam libraries or chosen in settings > system > integrations. LSFG 3.1 is in `Lossless.dll`. LSFG 4 is in the `lsfg-vk.dll` beside it, from the "lsfg-vk" branch. A copy that has only the Windows shaders is refused with an explanation.
+**Shaders and licensing.** The shaders are read from the player's own copy of Lossless Scaling, found in the Steam libraries, in a folder called `lossless` inside or beside one of the games, or chosen in settings > system > integrations. On Android there is no Steam, so that page only has the file. LSFG 3.1 is in `Lossless.dll`. LSFG 4 is in the `lsfg-vk.dll` beside it, from the "lsfg-vk" branch. A copy that has only the Windows shaders is refused with an explanation.
 
 lsfg-vk works as a layer inside each game. Since version 2.0 it is licensed under CC BY-NC-ND, which is not compatible with the GPL. CATui contains nothing from that version, and its LSFG 4 code must not be consulted when working on this.
 
@@ -1178,7 +1178,9 @@ A frame is generated just before the monitor shows it, for that exact moment, so
 
 Shaders compile on a separate thread, and the game continues without frame generation until they are ready. Small images are first enlarged by whole pixels, up to 720 lines. Compared with the real intermediate frame, this improves the result from 31 to 34 dB.
 
-**Limits.** The result never exceeds the monitor's refresh rate, so at 60 Hz it is useful for games at 30 or 40 fps. On Linux, Windows games can be held at such a rate (`limit`), using settings that DXVK and VKD3D read when they start. On Windows nothing holds them, so the row is not there: the limit has to be set in the game. The stats show both rates ("30 > 60"). The Lossless Scaling upscaler (LS1) exists only for Windows, and the FSR filter takes its place.
+**Android.** The driver of the system is enough: Vulkan 1.1, without the extension that allows empty inputs (a blank picture takes their place, `blank`). GLES has no extensions to share semaphores, so the pictures are `AHardwareBuffer` and the order is kept by sync fences (`shared::Link`). Phones often keep the screen at 60 Hz, where a 60 fps game gains nothing, so CATui asks for the fastest mode on its screens and while frame generation is on (`Screen::fast_screen`, `core/screen_rate`), but not for a game alone. It asks for the window and for the surface: MIUI only listens to the second. SDL only knows the rate from when the window was made. Their graphics cards are much slower, so the defaults there are LSFG 3.1 with its lighter shaders, and small pictures are enlarged less (`Between::kLines`).
+
+**Limits.** The result never exceeds the monitor's refresh rate, so at 60 Hz it is useful for games at 30 or 40 fps. On Linux, Windows games can be held at such a rate (`limit`), using settings that DXVK and VKD3D read when they start. On Windows nothing holds them, so the row is not there: the limit has to be set in the game. The stats show one rate, the one that reaches the screen, whoever generates the frames. When the game alone is already as fast as the monitor, nothing is analyzed or drawn for it (`FrameGenState::Enough`), so leaving it on costs nothing. The Lossless Scaling upscaler (LS1) exists only for Windows, and the FSR filter takes its place.
 
 ## Performance stats
 

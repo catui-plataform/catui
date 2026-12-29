@@ -18,7 +18,6 @@ const std::vector<StatPart>& stat_parts() {
 const StatName& name_of(Stat s) {
     static const StatName all[size_t(Stat::Count)] = {
         {"fps", "fps", "fps", "quadros por segundo", "frames a second", 0},
-        {"lossless", "fps com lossless", "fps with lossless", "o do jogo e o que chega na tela", "of the game, and what reaches the screen", 0},
         {"lows", "1% e 0.1% low", "1% and 0.1% low", "o fps dos quadros mais lentos", "the fps of the slowest frames", 0},
         {"frame_time", "tempo de quadro", "frame time", "milissegundos de cada quadro", "milliseconds of each frame", 0},
         {"graph", "gráfico dos quadros", "frame graph", "cada quadro, um a um", "each frame, one by one", 0},
@@ -65,7 +64,7 @@ StatSet Stats::level(int which) {
     if (which >= 2) return out.set();
     for (Stat s : {Stat::Fps, Stat::FrameTime, Stat::Graph}) out.set(size_t(s));
     if (which == 1)
-        for (Stat s : {Stat::Lossless, Stat::GpuUse, Stat::GpuTemp, Stat::GpuPower, Stat::Vram, Stat::CpuUse, Stat::CpuTemp, Stat::Ram}) out.set(size_t(s));
+        for (Stat s : {Stat::GpuUse, Stat::GpuTemp, Stat::GpuPower, Stat::Vram, Stat::CpuUse, Stat::CpuTemp, Stat::Ram}) out.set(size_t(s));
     return out;
 }
 int Stats::level() const {
@@ -115,7 +114,7 @@ namespace {
 
 constexpr int kEdge = 6, kPad = 7, kLine = 10, kWide = 152, kGraph = 26, kSoft = 6;
 constexpr Color kHot = rgb(0xff6a4d), kWarm = rgb(0xffb347);
-constexpr Color kGame = rgb(0x86d11f), kGpu = rgb(0x4fc3ff), kCpu = rgb(0xff9f5a), kRam = rgb(0xc58bff), kTime = rgb(0xf2d45c), kMade = rgb(0x4fe3c1);
+constexpr Color kGame = rgb(0x86d11f), kGpu = rgb(0x4fc3ff), kCpu = rgb(0xff9f5a), kRam = rgb(0xc58bff), kTime = rgb(0xf2d45c);
 
 std::string text(const char* format, double v) {
     char out[32];
@@ -155,12 +154,6 @@ std::vector<Row> rows(const StatSet& on, const Reading& r, const StatsPanel::Of&
     if (wants(Stat::Fps)) fps.says.push_back({known(frames.fps()) ? text("%.0f", double(frames.fps())) : "-", kGame, Font::Big, "888"});
     if (wants(Stat::FrameTime) && frames.size()) say(fps, true, "%.1f MS", 1000 / frames.fps(), 88.8);
     put(fps);
-    Row made{"LSFG", kMade};
-    if (wants(Stat::Lossless) && of.made.kind == FrameGenState::Working) {
-        made.says.push_back({text("%.0f", double(of.made.base)) + " > " + text("%.0f", double(of.made.shown)), kMade, Font::Thin, "888 > 888"});
-        say(made, of.made.gpu_ms > 0, "%.1f MS", of.made.gpu_ms, 88.8);
-    }
-    put(made);
     Row lows{"LOW", kGame};
     if (wants(Stat::Lows)) {
         const float one = frames.low(0.01f), tenth = frames.low(0.001f);
@@ -349,7 +342,7 @@ void StatsPanel::draw_graph(App& app, Canvas& c, const Rect& r) const {
 
 void StatsPanel::ready(App& app, const Reading& now, const Of& of, int width) {
     const Stats& s = app.settings.stats;
-    const std::vector<int> key{width, int(of.made.kind), now.serial > 0, s.bar, int(std::lround(s.back * 10)), int(s.shown.to_ulong()), app.settings.dark, app.look.version,
+    const std::vector<int> key{width, now.serial > 0, s.bar, int(std::lround(s.back * 10)), int(s.shown.to_ulong()), app.settings.dark, app.look.version,
                                portuguese(), of.width, of.height, int(app.theme().panel), int(app.theme().text)};
     if (key == key_ && app.time >= made_ && app.time - made_ < 0.5) return;
     make(app, now, of, width), key_ = key, made_ = app.time;

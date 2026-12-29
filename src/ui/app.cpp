@@ -292,9 +292,9 @@ void Settings::load() {
             own.hide_mouse = kept["hide_mouse"].as_bool(false);
             if (const Json& l = kept["lossless"]; l.is_object()) {
                 FrameGenLook& look = own.lossless;
-                look.on = l["on"].as_bool(false), look.adaptive = l["adaptive"].as_bool(false), look.performance = l["performance"].as_bool(false);
+                look.on = l["on"].as_bool(false), look.adaptive = l["adaptive"].as_bool(false), look.performance = l["performance"].as_bool(look.performance);
                 look.multiplier = std::clamp(int(l["multiplier"].as_number(2)), 2, FrameGenLook::kMost), look.target = std::clamp(int(l["target"].as_number(0)), 0, 1000);
-                look.limit = std::clamp(int(l["limit"].as_number(0)), 0, 1000), look.model = l["model"].as_number(4) == 3 ? 3 : 4;
+                look.limit = std::clamp(int(l["limit"].as_number(0)), 0, 1000), look.model = l["model"].as_number(look.model) == 3 ? 3 : 4;
                 look.flow = std::clamp(int(l["flow"].as_number(100)), FrameGenLook::kFlowLeast, 100);
             }
             if (const Json& filter = kept["filter"]; filter.is_object())
@@ -405,6 +405,8 @@ const std::vector<FitName>& fit_names() {
     };
     return all;
 }
+
+bool Screen::fast_screen(const App& app) const { return !app.settings.low_end; }
 
 GameView Settings::view(const Game& g, GameShape shape) const {
     const auto it = games_own.find(g.path.string());
@@ -772,7 +774,7 @@ void App::list_steam() {
 
 void App::rescan() {
     protons = proton_packages();
-    lossless_dll = find_lossless(settings.lossless_file);
+    lossless_dll = find_lossless(settings.lossless_file, settings.game_folders);
     library.set_steam(steam.games(), settings.steam_art);
     library.scan(settings.game_folders, settings.cores, settings.pc_games, proton_package(protons, settings.proton), settings.game_cores);
     if (screen_) screen_->reload(*this);

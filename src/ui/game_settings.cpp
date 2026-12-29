@@ -210,10 +210,12 @@ void GameSettings::runner_rows(App& app, Screen* game, const Game* g, std::vecto
 
 void GameSettings::lossless_rows(App& app, const Game& g, std::vector<Row>& out) const {
     if (app.lossless_dll.empty())
-        return out.push_back({Row::Note, tr("precisa do lossless scaling da steam. se já tem, escolha a dll em ajustes, sistema, integrações",
+        return out.push_back({Row::Note, launcher::kBuilt ? tr("escolha a sua Lossless.dll em ajustes, sistema, integrações", "choose your Lossless.dll in settings, system, integrations")
+                                                          : tr("precisa do lossless scaling da steam. se já tem, escolha a dll em ajustes, sistema, integrações",
                                             "needs lossless scaling of steam. if you have it, choose its dll in settings, system, integrations")});
     if (!lossless_has_shaders(app.lossless_dll))
-        return out.push_back({Row::Note, tr("esta versão não tem os shaders do vulkan. na steam: lossless scaling, propriedades, betas, lsfg-vk",
+        return out.push_back({Row::Note, launcher::kBuilt ? tr("essa Lossless.dll não tem os shaders que o catui usa", "that Lossless.dll has no shaders catui can use")
+                                                          : tr("esta versão não tem os shaders do vulkan. na steam: lossless scaling, propriedades, betas, lsfg-vk",
                                             "this version has no shaders for vulkan. on steam: lossless scaling, properties, betas, lsfg-vk")});
     const FrameGenLook now = app.settings.lossless(g);
     const Game* game = &g;
@@ -235,7 +237,7 @@ void GameSettings::lossless_rows(App& app, const Game& g, std::vector<Row>& out)
     mode.info = tr("fixo: sempre a mesma conta. adaptativo: os que faltam para o fps desejado", "fixed: always as many. adaptive: those missing for the target fps");
     out.push_back(std::move(mode));
     const int hz = int(std::lround(app.refresh));
-    const std::string top = tr("seu monitor mostra até ", "your monitor shows up to ") + number(hz);
+    const std::string top = tr("sua tela mostra até ", "your screen shows up to ") + number(hz);
     if (now.adaptive) {
         static const std::vector<int> targets{0, 48, 60, 72, 90, 120, 144, 165, 180, 240};
         Row target{Row::Choice, tr("fps desejado", "target fps"), now.target ? std::to_string(now.target) : tr("monitor, ", "monitor, ") + std::to_string(hz)};
@@ -283,6 +285,8 @@ void GameSettings::lossless_rows(App& app, const Game& g, std::vector<Row>& out)
         out.push_back(std::move(limit));
     }
 #endif
+    if (app.frame_gen.kind == FrameGenState::Enough)
+        out.push_back({Row::Note, tr("o jogo já tem os ", "the game already has the ") + number(hz) + tr(" fps da sua tela: não falta nenhum quadro", " fps of your screen: no frame is missing")});
     if (app.frame_gen.kind == FrameGenState::Failed) out.push_back({Row::Note, app.frame_gen.error});
 }
 

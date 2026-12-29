@@ -499,6 +499,64 @@ void Presenter::forget(Imported& i) {
 // OpenGL side of frame generation (gfx/frame_gen). Imports the memory and semaphores exported by
 // Vulkan.
 namespace shared {
+constexpr int kPictures = FrameGen::kInputs + FrameGen::kFlights;
+#ifdef __ANDROID__
+using Client = void* (*)(const AHardwareBuffer* buffer);
+using CreateImage = void* (*)(void* display, void* context, unsigned target, void* buffer, const int32_t* attributes);
+using DestroyImage = unsigned (*)(void* display, void* image);
+using Target = void (*)(unsigned target, void* image);
+using CreateSync = void* (*)(void* display, unsigned kind, const int32_t* attributes);
+using WaitSync = int (*)(void* display, void* sync, int flags);
+using DestroySync = unsigned (*)(void* display, void* sync);
+using FenceOf = int (*)(void* display, void* sync);
+using Flush = void (*)();
+static Client client; static CreateImage create; static DestroyImage destroy; static Target target;
+static CreateSync sync; static WaitSync wait; static DestroySync forget; static FenceOf fence_of; static Flush flush;
+// NATIVE_BUFFER, SYNC_NATIVE_FENCE, SYNC_NATIVE_FENCE_FD, NONE
+constexpr int32_t kBuffer = 0x3140, kFence = 0x3144, kFenceFd = 0x3145, kEnd = 0x3038;
+
+// The pictures of a FrameGen as textures, and whose turn it is with them.
+class Link {
+public:
+    static bool init() {
+        auto get = [](auto& f, const char* name) { return (f = reinterpret_cast<std::remove_reference_t<decltype(f)>>(SDL_EGL_GetProcAddress(name))) != nullptr; };
+        return get(client, "eglGetNativeClientBufferANDROID") && get(create, "eglCreateImageKHR") && get(destroy, "eglDestroyImageKHR") && get(target, "glEGLImageTargetTexture2DOES") &&
+               get(sync, "eglCreateSyncKHR") && get(wait, "eglWaitSyncKHR") && get(forget, "eglDestroySyncKHR") && get(fence_of, "eglDupNativeFenceFDANDROID") && get(flush, "glFlush");
+    }
+    static std::array<uint8_t, 16> card() { return {}; }
+    ~Link() {
+        for (void* i : images_)
+            if (i) destroy(display_, i);
+    }
+    bool open(FrameGen& gen, int i, int, int) {
+        display_ = SDL_EGL_GetCurrentDisplay();
+        images_[i] = create(display_, nullptr, kBuffer, client((i < FrameGen::kInputs ? gen.input(i) : gen.output(i - FrameGen::kInputs)).handle), nullptr);
+        if (images_[i]) target(GL_TEXTURE_2D, images_[i]);
+        return images_[i];
+    }
+    void open_signals(FrameGen&) {}
+    // What OpenGL drew so far comes before the next run.
+    void before(FrameGen& gen, int flight, const GLuint (&)[kPictures]) {
+        void* const drawn = sync(display_, kFence, nullptr);
+        flush();
+        const int fd = drawn ? fence_of(display_, drawn) : -1;
+        if (drawn) forget(display_, drawn);
+        gen.ready(flight, fd);
+    }
+    // What OpenGL draws next comes after that run.
+    void after(FrameGen& gen, int flight, const GLuint (&)[kPictures]) {
+        const int fd = gen.done(flight);
+        if (fd < 0) return;
+        const int32_t about[] = {kFenceFd, fd, kEnd};
+        void* const made = sync(display_, kFence, about);  // it closes fd
+        if (made) wait(display_, made, 0), forget(display_, made);
+    }
+
+private:
+    void* display_ = nullptr;
+    void* images_[kPictures] = {};
+};
+#else
 using Uuid = void (*)(GLenum name, GLuint index, GLubyte* data);
 using Names = void (*)(GLsizei n, GLuint* names);
 using Forget = void (*)(GLsizei n, const GLuint* names);
@@ -519,21 +577,70 @@ constexpr const char *kMemory = "GL_EXT_memory_object_fd", *kSignal = "GL_EXT_se
 #endif
 // DEVICE_UUID, DEDICATED_MEMORY_OBJECT, LAYOUT_GENERAL
 constexpr GLenum kUuid = 0x9597, kAlone = 0x9581, kGeneral = 0x958D;
-static bool init() {
-    if (!SDL_GL_ExtensionSupported(kMemory) || !SDL_GL_ExtensionSupported(kSignal)) return false;
-    auto get = [](auto& f, const char* name) { return (f = reinterpret_cast<std::remove_reference_t<decltype(f)>>(SDL_GL_GetProcAddress(name))) != nullptr; };
-    return get(uuid, "glGetUnsignedBytei_vEXT") && get(memories, "glCreateMemoryObjectsEXT") && get(forget_memories, "glDeleteMemoryObjectsEXT") &&
-           get(set, "glMemoryObjectParameterivEXT") && get(take, kTake) && get(storage, "glTexStorageMem2DEXT") && get(signals, "glGenSemaphoresEXT") &&
-           get(forget_signals, "glDeleteSemaphoresEXT") && get(take_signal, kTakeSignal) && get(signal, "glSignalSemaphoreEXT") &&
-           get(wait, "glWaitSemaphoreEXT") && get(flush, "glFlush");
-}
+
+// The pictures of a FrameGen as textures, and whose turn it is with them.
+class Link {
+public:
+    static bool init() {
+        if (!SDL_GL_ExtensionSupported(kMemory) || !SDL_GL_ExtensionSupported(kSignal)) return false;
+        auto get = [](auto& f, const char* name) { return (f = reinterpret_cast<std::remove_reference_t<decltype(f)>>(SDL_GL_GetProcAddress(name))) != nullptr; };
+        return get(uuid, "glGetUnsignedBytei_vEXT") && get(memories, "glCreateMemoryObjectsEXT") && get(forget_memories, "glDeleteMemoryObjectsEXT") &&
+               get(set, "glMemoryObjectParameterivEXT") && get(take, kTake) && get(storage, "glTexStorageMem2DEXT") && get(signals, "glGenSemaphoresEXT") &&
+               get(forget_signals, "glDeleteSemaphoresEXT") && get(take_signal, kTakeSignal) && get(signal, "glSignalSemaphoreEXT") &&
+               get(wait, "glWaitSemaphoreEXT") && get(flush, "glFlush");
+    }
+    static std::array<uint8_t, 16> card() {
+        std::array<uint8_t, 16> out{};
+        return uuid(kUuid, 0, out.data()), out;
+    }
+    ~Link() {
+        if (memory_[0]) forget_memories(kPictures, memory_);
+        if (ready_[0]) forget_signals(FrameGen::kFlights, ready_), forget_signals(FrameGen::kFlights, done_);
+    }
+    bool open(FrameGen& gen, int i, int w, int h) {
+        if (!memory_[0]) memories(kPictures, memory_);
+        const FrameGen::Shared from = i < FrameGen::kInputs ? gen.input(i) : gen.output(i - FrameGen::kInputs);
+        const GLint alone = 1;
+        set(memory_[i], kAlone, &alone);
+        take(memory_[i], from.size, kKind, from.handle);
+        storage(GL_TEXTURE_2D, 1, GL_RGBA8, w, h, memory_[i], 0);
+        return true;
+    }
+    void open_signals(FrameGen& gen) {
+        signals(FrameGen::kFlights, ready_), signals(FrameGen::kFlights, done_);
+        for (int i = 0; i < FrameGen::kFlights; ++i) take_signal(ready_[i], kKind, gen.ready(i)), take_signal(done_[i], kKind, gen.done(i));
+    }
+    // What OpenGL drew so far comes before the next run.
+    void before(FrameGen&, int flight, const GLuint (&pictures)[kPictures]) {
+        signal(ready_[flight], 0, nullptr, kPictures, pictures, layouts().data());
+        flush();
+    }
+    // What OpenGL draws next comes after that run.
+    void after(FrameGen&, int flight, const GLuint (&pictures)[kPictures]) { wait(done_[flight], 0, nullptr, kPictures, pictures, layouts().data()); }
+
+private:
+    static const std::array<GLenum, kPictures>& layouts() {
+        static const auto all = [] {
+            std::array<GLenum, kPictures> a;
+            a.fill(kGeneral);
+            return a;
+        }();
+        return all;
+    }
+    GLuint memory_[kPictures] = {}, ready_[FrameGen::kFlights] = {}, done_[FrameGen::kFlights] = {};
+};
+#endif
 }  // namespace shared
 
 static double steady_now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 struct Presenter::Between {
+#ifdef __ANDROID__
+    static constexpr int kLines = 448;
+#else
     static constexpr int kLines = 720;
-    static constexpr int kPictures = FrameGen::kInputs + FrameGen::kFlights;
+#endif
+    static constexpr int kPictures = shared::kPictures;
     struct Made {
         std::unique_ptr<FrameGen> gen;
         std::string error;
@@ -544,34 +651,34 @@ struct Presenter::Between {
     std::future<Made> coming;
     std::unique_ptr<FrameGen> gen;
     std::string error;
-    GLuint pictures[kPictures] = {}, memory[kPictures] = {}, ready[FrameGen::kFlights] = {}, done[FrameGen::kFlights] = {}, into = 0;
+    shared::Link link;
+    GLuint pictures[kPictures] = {}, into = 0;
     FrameGenPace pace;
     uint64_t serial = ~0ull, count = 0;
     int flight = 0, pending = -1;  // pending is a flight we haven't waited for yet.
     GLuint showing = 0;
     // Last frame of a core, since many games only change it every other frame.
     std::vector<uint32_t> last;
-    std::vector<double> came, shown;
+    double shown = 0;
+    float since = 0, each = 0;  // FrameGenState, and the average of it
+    bool resting = false;  // See FrameGenState::Enough.
 
     Between(const FrameGenLook& look, int w, int h) : look(look), w(w), h(h) {
-        static const bool can = shared::init();
-        std::array<uint8_t, 16> card{};
+        static const bool can = shared::Link::init();
         if (!can) {
             error = tr("o opengl não divide imagens com o vulkan", "opengl does not share pictures with vulkan");
             return;
         }
-        shared::uuid(shared::kUuid, 0, card.data());
-        coming = std::async(std::launch::async, [look, w, h, card] {
+        coming = std::async(std::launch::async, [look, w, h, card = shared::Link::card()] {
             Made m;
             m.gen = FrameGen::make(w, h, look, card, m.error);
             return m;
         });
     }
     ~Between() {
+        if (gen && gen->gpu_ms() > 0) log("lossless: %.1f ms on the graphics card per frame made", double(gen->gpu_ms()));
         gl::DeleteTextures(kPictures, pictures);
         if (into) gl::DeleteFramebuffers(1, &into);
-        if (memory[0]) shared::forget_memories(kPictures, memory);
-        if (ready[0]) shared::forget_signals(FrameGen::kFlights, ready), shared::forget_signals(FrameGen::kFlights, done);
     }
 
     // Returns true once it's ready.
@@ -581,20 +688,14 @@ struct Presenter::Between {
         Made m = coming.get();
         if (!m.gen) return error = m.error, log("lossless: %s", error.c_str()), false;
         gen = std::move(m.gen);
-        gl::GenTextures(kPictures, pictures), shared::memories(kPictures, memory);
+        gl::GenTextures(kPictures, pictures);
         for (int i = 0; i < kPictures; ++i) {
-            const FrameGen::Shared from = i < FrameGen::kInputs ? gen->input(i) : gen->output(i - FrameGen::kInputs);
-            const GLint alone = 1;
-            shared::set(memory[i], shared::kAlone, &alone);
-            shared::take(memory[i], from.size, shared::kKind, from.handle);
             gl::BindTexture(GL_TEXTURE_2D, pictures[i]);
             gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR), gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
             gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE), gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-            shared::storage(GL_TEXTURE_2D, 1, GL_RGBA8, w, h, memory[i], 0);
+            if (!link.open(*gen, i, w, h)) return gen.reset(), error = tr("o opengl não divide imagens com o vulkan", "opengl does not share pictures with vulkan"), log("lossless: a picture was not shared"), false;
         }
-        shared::signals(FrameGen::kFlights, ready), shared::signals(FrameGen::kFlights, done);
-        for (int i = 0; i < FrameGen::kFlights; ++i)
-            shared::take_signal(ready[i], shared::kKind, gen->ready(i)), shared::take_signal(done[i], shared::kKind, gen->done(i));
+        link.open_signals(*gen);
         gl::GenFramebuffers(1, &into);
         log("lossless: ready, %d x %d%s", w, h, look.performance ? ", lighter" : "");
         return true;
@@ -602,18 +703,9 @@ struct Presenter::Between {
 
     void finish() {
         if (pending < 0) return;
-        shared::wait(done[pending], 0, nullptr, kPictures, pictures, layouts().data());
+        link.after(*gen, pending, pictures);
         pending = -1;
     }
-    static const std::array<GLenum, kPictures>& layouts() {
-        static const auto all = [] {
-            std::array<GLenum, kPictures> a;
-            a.fill(shared::kGeneral);
-            return a;
-        }();
-        return all;
-    }
-
     bool fresh(const Frame& f) {
         if (f.serial == serial) return false;
         serial = f.serial;
@@ -636,28 +728,34 @@ struct Presenter::Between {
     GLuint next(const Frame& f, double refresh, Take take) {
         const double now = steady_now();
         const bool another = fresh(f);
+        since = 0;
+        if (another) pace.came(f.at, now);
+        if (resting && !another) return 0;
+        if (pace.enough(refresh)) return resting = true, 0;
+        if (std::exchange(resting, false)) pace.reset(), pace.came(f.at, now);  // The last picture it has is an old one.
         if (another) {
             finish();  // It may still be reading the image we are about to write.
             gl::BindFramebuffer(GL_FRAMEBUFFER, into);
             gl::FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, pictures[count % FrameGen::kInputs], 0);
             gl::Viewport(0, 0, w, h);
             take();
-            pace.came(f.at, now), ++count, came.push_back(now);
+            ++count;
         }
         const std::optional<float> at = pace.next(now, look, refresh);
         const std::optional<float> make = at && *at > 0 && *at < 1 ? at : std::nullopt;
         if (another || make) {
             finish();
-            shared::signal(ready[flight], 0, nullptr, kPictures, pictures, layouts().data());
-            shared::flush();
+            link.before(*gen, flight, pictures);
             if (!gen->run(flight, count - 1, another, make)) return error = tr("a placa de vídeo parou de responder", "the graphics card stopped answering"), log("lossless: it stopped"), 0;
             pending = flight;
             if (make) finish(), showing = pictures[FrameGen::kInputs + flight];
             flight = (flight + 1) % FrameGen::kFlights;
         }
         if (at && !make) showing = pictures[(count - (*at > 0 ? 1 : 2)) % FrameGen::kInputs];
-        if (at) shown.push_back(now);
-        for (std::vector<double>* times : {&came, &shown}) std::erase_if(*times, [&](double t) { return t < now - 1; });
+        if (at) {
+            since = shown > 0 ? float(now - shown) : 0, shown = now;
+            if (since > 0) each = each > 0 ? each + (std::min(since, 0.25f) - each) * 0.05f : since;
+        }
         return showing;
     }
 };
@@ -794,9 +892,8 @@ void Presenter::draw(const Canvas& canvas, const Layout& l, const Frame* game, c
     }
     made_state_ = {};
     if (between_) {
-        made_state_.kind = !between_->error.empty() ? FrameGenState::Failed : between_->gen ? FrameGenState::Working : FrameGenState::Starting;
-        made_state_.error = between_->error, made_state_.base = float(between_->came.size()), made_state_.shown = float(between_->shown.size());
-        if (between_->gen) made_state_.gpu_ms = between_->gen->gpu_ms();
+        made_state_.kind = !between_->error.empty() ? FrameGenState::Failed : !between_->gen ? FrameGenState::Starting : between_->resting ? FrameGenState::Enough : FrameGenState::Working;
+        made_state_.error = between_->error, made_state_.since = between_->since, made_state_.fps = between_->each > 0 ? 1 / between_->each : 0;
     }
     const Rect r{l.to_window(at.x), l.to_window(at.y), l.to_window(at.right()) - l.to_window(at.x), l.to_window(at.bottom()) - l.to_window(at.y)};
     if (made) layer(-1, nullptr, through ? game->width : between_->w, through ? game->height : between_->h, 0, false, r, 1, false, made);

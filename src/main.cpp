@@ -10,6 +10,7 @@
 
 #include "api/api.hpp"
 #include "core/old_folders.hpp"
+#include "core/screen_rate.hpp"
 #include "gfx/cursor.hpp"
 #include "gfx/present.hpp"
 #include "ui/app.hpp"
@@ -83,6 +84,7 @@ static int run(First first, std::vector<std::string> script = {}, const std::str
                 size_t script_next = 0;
                 int drawn = 0;
                 bool alone = false;  // See game_alone.
+                bool fast = false;  // See Screen::fast_screen.
                 uint64_t looked = 0;
                 // Time spent on update, drawing, upload and swap, since the last delay of the
                 // script.
@@ -116,6 +118,7 @@ static int run(First first, std::vector<std::string> script = {}, const std::str
                     if (fullscreen != app.settings.fullscreen) SDL_SetWindowFullscreen(window, fullscreen = app.settings.fullscreen);
                     if (const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window)); mode && mode->refresh_rate > 1)
                         app.refresh = mode->refresh_rate;
+                    if (const float rate = screen_rate(fast); rate > 1) app.refresh = rate;
                     uint64_t now = SDL_GetTicksNS();
                     double dt = std::min(double(now - before) / 1e9, 0.1);
                     before = now;
@@ -132,6 +135,7 @@ static int run(First first, std::vector<std::string> script = {}, const std::str
                     }
                     const uint64_t t0 = SDL_GetTicksNS();
                     app.tick(dt);
+                    fast = app.screen().fast_screen(app);
                     const uint64_t t1 = SDL_GetTicksNS();
                     if (const bool want = app.typing(); want != app.input.typing)
                         app.input.typing = want, want ? SDL_StartTextInput(window) : SDL_StopTextInput(window);

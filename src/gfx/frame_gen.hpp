@@ -9,6 +9,8 @@
 #include <optional>
 #include <string>
 
+struct AHardwareBuffer;  // Android
+
 namespace catui {
 
 struct FrameGenLook {
@@ -19,10 +21,18 @@ struct FrameGenLook {
     int target = 0;  // Target frame rate in adaptive mode, 0 to use the refresh rate of the monitor.
     int flow = 100;  // Resolution used for motion estimation, in percent, from kFlowLeast to 100.
     // LSFG version, 4 or 3 (3.1). Falls back to the other one if it's missing (lossless_model).
+#ifdef __ANDROID__  // The graphics cards of phones are too slow for the rest.
+    int model = 3;
+#else
     int model = 4;
+#endif
     // Uses the lighter shaders of 3.1. Version 4 has none, so it estimates motion at half the
     // resolution.
+#ifdef __ANDROID__
+    bool performance = true;
+#else
     bool performance = false;
+#endif
     // Frame rate limit for the game itself, 0 for none. Only for Windows games (Launch::refresh).
     int limit = 0;
     std::filesystem::path dll;  // Lossless.dll, empty to disable frame generation.
@@ -31,9 +41,10 @@ struct FrameGenLook {
 };
 
 struct FrameGenState {
-    enum Kind { Off, Starting, Working, Failed } kind = Off;
-    float base = 0, shown = 0;  // Frames per second rendered by the game and shown on screen.
-    float gpu_ms = 0;
+    // Enough: the game is already as fast as the monitor, so there is nothing to add.
+    enum Kind { Off, Starting, Working, Enough, Failed } kind = Off;
+    float since = 0;  // Time in seconds since the previous frame on screen, 0 if this one isn't new.
+    float fps = 0;  // Of what is on screen. Lower than the game's if its picture doesn't always change.
     std::string error;
 };
 
@@ -55,6 +66,7 @@ public:
     // nothing changed.
     std::optional<float> next(double now, const FrameGenLook& look, double refresh);
     bool warm() const { return count_ >= 3; }
+    bool enough(double refresh) const { return warm() && interval_ < 1.1 / refresh; }
 
 private:
     double dated_ = 0, ahead_ = 0;
@@ -66,12 +78,15 @@ private:
 
 // Shared images (RGBA8): two inputs, written alternately with the game's frames, and the generated
 // outputs. Also exports handles for the memory and semaphores. On Linux they are file descriptors
-// and the caller takes ownership of them. On Windows they stay ours.
+// and the caller takes ownership of them. On Windows and Android they stay ours.
 class FrameGen {
 public:
     static constexpr int kInputs = 2, kFlights = 3;
 #ifdef _WIN32
     using Handle = void*;
+    static constexpr Handle kNoHandle = nullptr;
+#elif defined(__ANDROID__)
+    using Handle = AHardwareBuffer*;
     static constexpr Handle kNoHandle = nullptr;
 #else
     using Handle = int;
@@ -88,9 +103,16 @@ public:
     ~FrameGen();
     Shared input(int i);
     Shared output(int i);
+#ifdef __ANDROID__
+    // Sync fences, -1 if there is nothing to wait for. `ready` takes the one of OpenGL before every
+    // run, and `done` gives the caller the one of the last run.
+    bool ready(int flight, int fence);
+    int done(int flight);
+#else
     // Semaphore signaled by OpenGL when it's done writing the inputs and reading the outputs.
     Handle ready(int flight);
     Handle done(int flight);
+#endif
     // Submits the work for one frame. If `fresh`, inputs[count % 2] has a new game frame. With a
     // phase, generates the frame at that position into outputs[flight]. Returns false if the
     // submission failed.

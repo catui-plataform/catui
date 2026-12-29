@@ -304,6 +304,12 @@ public:
     // `took` is the time in ms to run `steps` frames.
     void measure(const App& app, double dt, int steps, float took) {
         const double fps = session_->fps();
+        // What reaches the screen, with the frames in between. The fps of a core with its own threads is only
+        // how often we call it.
+        if (app.frame_gen.kind == FrameGenState::Working && (fps <= 0 || session_->own_threads() || app.frame_gen.fps > fps * 1.05)) {
+            if (app.frame_gen.since > 0) stats_.frames.add(app.frame_gen.since);
+            return void(since_ = -1);
+        }
         if (fps <= 0) {
             session_->take_pictures(pictures_);
             for (float t : pictures_) stats_.frames.add(t);
@@ -364,7 +370,7 @@ public:
             draw_panel(app, c, box, true), draw_loading(app, c, box.x + 11, box.cy(), 4), c.text(box.x + 23, box.cy() - 2, wait, app.theme().text);
         }
         Rect stats;
-        if (!waiting_ && shown_ >= kOut && app.settings.stats.on) stats = stats_.draw(app, c, app.reading(processes_), {frame_.width, frame_.height, app.visible ? work_ : 1.5f, shown_, app.frame_gen});
+        if (!waiting_ && shown_ >= kOut && app.settings.stats.on) stats = stats_.draw(app, c, app.reading(processes_), {frame_.width, frame_.height, app.visible ? work_ : 1.5f, shown_});
         if (!waiting_ && shown_ >= kOut) app.party_overlay.draw(app, c, stats);
     }
     const Frame* game() const override { return waiting_ ? nullptr : &frame_; }
@@ -375,6 +381,9 @@ public:
         look.dll = app.lossless_dll, look.limit = 0;
         if (look.on && !look.dll.empty()) look.model = lossless_model(look.dll, look.model);
         return look;
+    }
+    bool fast_screen(const App& app) const override {
+        return !waiting_ && !app.lossless_dll.empty() && app.settings.lossless(game_).on;
     }
     GameFilter game_filter(const App& app) const override { return waiting_ ? GameFilter{} : app.settings.filter(game_); }
 

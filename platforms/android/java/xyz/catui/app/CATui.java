@@ -14,6 +14,9 @@ import android.os.Vibrator;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.util.Log;
+import android.view.Display;
+import android.view.Surface;
+import android.view.WindowManager;
 
 import java.io.BufferedOutputStream;
 import java.io.File;
@@ -78,6 +81,7 @@ public class CATui extends SDLActivity {
     protected void onResume() {
         super.onResume();
         launcher.resumed();
+        asked = false;  // The surface is another one.
     }
 
     @Override
@@ -91,6 +95,32 @@ public class CATui extends SDLActivity {
 
     // Called from platforms/android/launcher.cpp.
     Launcher launcher() { return launcher; }
+
+    private volatile boolean fastest, asked;
+
+    // Called from platforms/android/screen_rate.cpp.
+    float screenRate(boolean fast) {
+        final Display display = getWindowManager().getDefaultDisplay();
+        if (fast != fastest || !asked) {
+            fastest = fast;
+            asked = true;
+            Display.Mode best = display.getMode();
+            for (Display.Mode m : display.getSupportedModes())
+                if (m.getPhysicalWidth() == best.getPhysicalWidth() && m.getPhysicalHeight() == best.getPhysicalHeight() && m.getRefreshRate() > best.getRefreshRate()) best = m;
+            final int mode = fast ? best.getModeId() : 0;  // 0: the one of the system
+            final float rate = fast ? best.getRefreshRate() : 0;
+            runOnUiThread(() -> {
+                final WindowManager.LayoutParams about = getWindow().getAttributes();
+                about.preferredDisplayModeId = mode;
+                getWindow().setAttributes(about);
+                // Some systems (MIUI) ignore the window and look at what is drawn.
+                final Surface surface = mSurface != null ? mSurface.getHolder().getSurface() : null;
+                if (surface == null || !surface.isValid()) asked = false;
+                else if (Build.VERSION.SDK_INT >= 30) surface.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+            });
+        }
+        return display.getRefreshRate();
+    }
 
     // Called from platforms/android/haptics.cpp. level: 0 to 2.
     boolean vibrates() {

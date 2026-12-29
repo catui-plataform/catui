@@ -244,7 +244,7 @@ void draw_stats_preview(App& app, Canvas& c, const Rect& r) {
     const float turn = float(std::fmod(app.time / 8, 1.0)), way = turn < 0.5f ? turn * 2 : 2 - turn * 2;
     const int down = int(std::lround(float(std::max(0, tall - room)) * ease_out(std::clamp(way * 2 - 0.5f, 0.f, 1.f))));
     c.set_clip(intersect(was, {r.x - 6, top - 6, r.w + 12, room + 12}));
-    const Rect size = panel.draw_at(app, c, app.reading(), {1920, 1080, 1.5f, app.time, {FrameGenState::Working, 60, 120, 3.1f, ""}}, r.x, top - down, r.w);
+    const Rect size = panel.draw_at(app, c, app.reading(), {1920, 1080, 1.5f, app.time}, r.x, top - down, r.w);
     tall = size.h, c.set_clip(was);
     draw_panel(app, c, screen);
     c.fill_round(screen.grown(-4), mix(t.panel, app.look.accent, 0.16f), std::max(0, app.look.panel() - 4));
@@ -997,13 +997,15 @@ std::vector<Option> launchbox_page(App& app) {
 std::vector<Option> lossless_page(App& app) {
     const fs::path dll = app.lossless_dll;
     const bool here = !dll.empty(), good = here && lossless_has_shaders(dll), own = !app.settings.lossless_file.empty();
-    Option card{Option::Card, "lossless scaling", "lossless scaling", "mais quadros em qualquer jogo, com a sua cópia da steam", "more frames in any game, with your own copy of steam"};
+    constexpr bool steam = !launcher::kBuilt;  // There is none on Android, only the file.
+    Option card{Option::Card, "lossless scaling", "lossless scaling", steam ? "mais quadros em qualquer jogo, com a sua cópia da steam" : "mais quadros em qualquer jogo, com a sua Lossless.dll",
+                steam ? "more frames in any game, with your own copy of steam" : "more frames in any game, with your own Lossless.dll"};
     card.icon = kLayers, card.ink = rgb(0x4fe3c1);
     card.chips = {!here ? tr("não encontrado", "not found") : good ? tr("pronto", "ready") + std::string(lossless_has(dll, 4) ? ", lsfg 4" : ", lsfg 3.1") : tr("sem shaders do vulkan", "no shaders for vulkan")};
-    if (here) card.chips.push_back(own && dll == app.settings.lossless_file ? tr("escolhido por você", "chosen by you") : "steam");
+    if (here) card.chips.push_back(own && dll == app.settings.lossless_file ? tr("escolhido por você", "chosen by you") : dll.parent_path().filename() == "Lossless Scaling" ? "steam" : tr("achado na sua pasta", "found in your folder"));
     auto choose = [](App& app, const fs::path& file) {
         app.settings.lossless_file = file, save(app);
-        app.lossless_dll = find_lossless(file);
+        app.lossless_dll = find_lossless(file, app.settings.game_folders);
     };
     Option file{Option::Action, "Lossless.dll", "Lossless.dll", here ? dll.string() : "escolha onde ela está", here ? dll.string() : "choose where it is", nullptr,
                 [](App&, int way) {
@@ -1016,12 +1018,15 @@ std::vector<Option> lossless_page(App& app) {
     };
     std::vector<Option> page{card, file};
     if (own)
-        page.push_back({Option::Action, "usar a da steam", "use the one of steam", "esquece a escolhida", "forgets the one chosen", nullptr,
+        page.push_back({Option::Action, "achar sozinho", "find it by itself", "esquece a escolhida", "forgets the one chosen", nullptr,
                         [choose](App& app, int way) {
                             if (!way) choose(app, {});
                         },
                         nullptr, nullptr, kFolder});
-    if (!good)
+    if (!steam && !good)
+        page.push_back({Option::Info, here ? "essa versão não serve" : "ou deixe o catui achar", here ? "this version does not work" : "or let catui find it",
+                        here ? "ela não tem os shaders que o catui usa" : "numa pasta lossless, ao lado da pasta dos jogos", here ? "it has no shaders catui can use" : "in a folder called lossless, beside the one of the games"});
+    else if (!good)
         page.push_back({Option::Info, here ? "na steam: propriedades, betas, lsfg-vk" : "instale o lossless scaling pela steam", here ? "on steam: properties, betas, lsfg-vk" : "install lossless scaling from steam",
                         here ? "essa versão traz os shaders que o catui usa" : "depois, em propriedades, betas, escolha lsfg-vk", here ? "that version has the shaders catui uses" : "then, in properties, betas, choose lsfg-vk"});
     else

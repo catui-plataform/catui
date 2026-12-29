@@ -8,14 +8,13 @@
 
 #include "core/sensors.hpp"
 #include "gfx/canvas.hpp"
-#include "gfx/frame_gen.hpp"
 
 namespace catui {
 
 class App;
 
 // In display order. For a new one, also update stat_names() and rows() in stats.cpp.
-enum class Stat { Fps, Lossless, Lows, FrameTime, Graph, Work, Picture, GpuUse, GpuTemp, GpuClock, GpuPower, GpuFan, Vram, CpuUse, CpuTemp, CpuClock, CpuThreads, Ram, Game, Played, Clock, Count };
+enum class Stat { Fps, Lows, FrameTime, Graph, Work, Picture, GpuUse, GpuTemp, GpuClock, GpuPower, GpuFan, Vram, CpuUse, CpuTemp, CpuClock, CpuThreads, Ram, Game, Played, Clock, Count };
 using StatSet = std::bitset<size_t(Stat::Count)>;
 struct StatName {
     const char *id, *pt, *en, *about_pt, *about_en;
@@ -65,7 +64,6 @@ public:
         int width = 0, height = 0;
         float work = kUnknown;  // Time in ms to run a frame. Unknown for external programs.
         double played = 0;
-        FrameGenState made{};
     };
     FrameTimes frames;
     // Cached between sensor readings. Only the graph is updated on every frame.

@@ -14,10 +14,12 @@
 #include "core/platform.hpp"
 #include "core/windows_program.hpp"
 
-#ifndef __ANDROID__
 #include <SDL3/SDL_loadso.h>
 #define VK_NO_PROTOTYPES
 #include <vulkan/vulkan_core.h>
+#ifdef __ANDROID__
+#include <android/hardware_buffer.h>
+#include <vulkan/vulkan_android.h>
 #endif
 
 namespace catui {
@@ -114,7 +116,6 @@ bool lossless_has(const fs::path& lossless, int model) {
     return it->second;
 }
 
-#ifndef __ANDROID__
 namespace {
 
 // How the images and semaphores leave Vulkan for OpenGL.
@@ -139,6 +140,12 @@ using PFN_vkGetSemaphoreWin32HandleKHR = VkResult(VKAPI_PTR*)(VkDevice, const Se
 constexpr const char *kVulkan = "vulkan-1.dll", *kShareMemory = "VK_KHR_external_memory_win32", *kShareSemaphore = "VK_KHR_external_semaphore_win32";
 constexpr auto kMemoryKind = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT;
 constexpr auto kSemaphoreKind = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_WIN32_BIT;
+#elif defined(__ANDROID__)
+// GLES rarely has the extensions the others use, but every Android has these.
+#define VK_OF_SHARING(X) X(GetAndroidHardwareBufferPropertiesANDROID) X(ImportSemaphoreFdKHR) X(GetSemaphoreFdKHR)
+constexpr const char *kVulkan = "libvulkan.so", *kShareMemory = VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME, *kShareSemaphore = VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME;
+constexpr auto kMemoryKind = VK_EXTERNAL_MEMORY_HANDLE_TYPE_ANDROID_HARDWARE_BUFFER_BIT_ANDROID;
+constexpr auto kSemaphoreKind = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT;
 #else
 using MemoryHandleInfo = VkMemoryGetFdInfoKHR;
 using SemaphoreHandleInfo = VkSemaphoreGetFdInfoKHR;
@@ -183,6 +190,9 @@ struct Picture {
     VkImageView view = VK_NULL_HANDLE;
     VkDeviceMemory memory = VK_NULL_HANDLE;
     VkDeviceSize size = 0;
+#ifdef __ANDROID__
+    AHardwareBuffer* buffer = nullptr;
+#endif
     uint32_t w = 0, h = 0, layers = 0;  // layers is 0 for a single image, otherwise it's an array.
 };
 // Null entries are allowed, the first level has no previous one.
@@ -209,6 +219,8 @@ struct FrameGen::Impl {
     bool fresh_model = true;  // LSFG 4, otherwise 3.1.
     int wide = 2;  // 3.1 only: images per step, 2 or 1 for the lighter shaders.
     float inverse_flow = 1;
+    bool null_views = false;
+    Picture* blank = nullptr;  // Used where there is no picture, if null_views is false.
 
     struct Pass {
         VkDescriptorSetLayout set = VK_NULL_HANDLE;
@@ -276,6 +288,9 @@ struct FrameGen::Impl {
                 if (p->view) DestroyImageView(device, p->view, nullptr);
                 if (p->image) DestroyImage(device, p->image, nullptr);
                 if (p->memory) FreeMemory(device, p->memory, nullptr);
+#ifdef __ANDROID__
+                if (p->buffer) AHardwareBuffer_release(p->buffer);
+#endif
             }
             DestroyDevice(device, nullptr);
         }
@@ -309,27 +324,40 @@ struct FrameGen::Impl {
             VkPhysicalDeviceIDProperties id{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES};
             VkPhysicalDeviceProperties2 p{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &id, {}};
             GetPhysicalDeviceProperties2(card, &p);
-            if (std::memcmp(id.deviceUUID, uuid.data(), 16) == 0 && p.properties.apiVersion >= VK_API_VERSION_1_2) physical = card, tick = p.properties.limits.timestampPeriod;
+#ifdef __ANDROID__
+            const bool same = !physical;  // there is only one
+#else
+            const bool same = std::memcmp(id.deviceUUID, uuid.data(), 16) == 0;
+#endif
+            if (same && p.properties.apiVersion >= VK_API_VERSION_1_1) physical = card, tick = p.properties.limits.timestampPeriod;
         }
-        if (!physical) throw std::runtime_error(tr("a placa de vídeo não tem vulkan 1.2", "the graphics card has no vulkan 1.2"));
+        if (!physical) throw std::runtime_error(tr("a placa de vídeo não tem vulkan 1.1", "the graphics card has no vulkan 1.1"));
 
-        std::vector<const char*> wanted{kShareMemory, kShareSemaphore, VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME, VK_EXT_ROBUSTNESS_2_EXTENSION_NAME};
+        std::vector<const char*> wanted{kShareMemory, kShareSemaphore, VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME};
+#ifdef __ANDROID__
+        wanted.push_back(VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME);
+#endif
         EnumerateDeviceExtensionProperties(physical, nullptr, &n, nullptr);
         std::vector<VkExtensionProperties> has(n);
         EnumerateDeviceExtensionProperties(physical, nullptr, &n, has.data());
+        const auto there = [&](const char* w) { return std::any_of(has.begin(), has.end(), [&](const VkExtensionProperties& e) { return !std::strcmp(e.extensionName, w); }); };
         for (const char* w : wanted)
-            if (std::none_of(has.begin(), has.end(), [&](const VkExtensionProperties& e) { return !std::strcmp(e.extensionName, w); }))
+            if (!there(w))
                 throw std::runtime_error(std::string(tr("a placa de vídeo não tem ", "the graphics card has no ")) + w);
         VkPhysicalDeviceRobustness2FeaturesEXT nothing{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_FEATURES_EXT};
-        VkPhysicalDeviceShaderFloat16Int8Features half{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES, &nothing};
-        VkPhysicalDeviceFeatures2 can{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &half, {}};
+        VkPhysicalDeviceShaderFloat16Int8Features half{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES};
+        void* optional = nullptr;
+        if (there(VK_EXT_ROBUSTNESS_2_EXTENSION_NAME)) wanted.push_back(VK_EXT_ROBUSTNESS_2_EXTENSION_NAME), optional = &nothing;
+        if (there(VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME)) wanted.push_back(VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME), half.pNext = optional, optional = &half;
+        VkPhysicalDeviceFeatures2 can{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, optional, {}};
         GetPhysicalDeviceFeatures2(physical, &can);
-        if (!nothing.nullDescriptor || !can.features.shaderStorageImageWriteWithoutFormat || !can.features.shaderStorageImageExtendedFormats ||
+        if (!can.features.shaderStorageImageWriteWithoutFormat || !can.features.shaderStorageImageExtendedFormats ||
             !can.features.shaderSampledImageArrayDynamicIndexing || !can.features.shaderStorageImageArrayDynamicIndexing)
             throw std::runtime_error(tr("a placa de vídeo não roda o lsfg", "the graphics card cannot run lsfg"));
+        null_views = nothing.nullDescriptor;
         nothing.robustBufferAccess2 = nothing.robustImageAccess2 = VK_FALSE;
         half.shaderInt8 = VK_FALSE;
-        VkPhysicalDeviceFeatures2 use{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &half, {}};
+        VkPhysicalDeviceFeatures2 use{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, optional, {}};
         use.features.shaderStorageImageWriteWithoutFormat = use.features.shaderStorageImageExtendedFormats = VK_TRUE;
         use.features.shaderSampledImageArrayDynamicIndexing = use.features.shaderStorageImageArrayDynamicIndexing = VK_TRUE;
 
@@ -377,15 +405,37 @@ struct FrameGen::Impl {
         info.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | (shared ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0);
         must(CreateImage(device, &info, nullptr, &p.image), "vkCreateImage");
         VkMemoryRequirements needs{};
+#ifdef __ANDROID__
+        if (shared) import(p);
+        else {
+            GetImageMemoryRequirements(device, p.image, &needs);
+            p.memory = allocate(needs, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, nullptr);
+        }
+#else
         GetImageMemoryRequirements(device, p.image, &needs);
         const VkMemoryDedicatedAllocateInfo alone{VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO, nullptr, p.image, VK_NULL_HANDLE};
         const VkExportMemoryAllocateInfo out{VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO, &alone, kMemoryKind};
         p.memory = allocate(needs, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, shared ? &out : nullptr), p.size = needs.size;
+#endif
         must(BindImageMemory(device, p.image, p.memory, 0), "vkBindImageMemory");
         const VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, nullptr, 0, p.image, layers ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D, format, {}, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, std::max(1u, layers)}};
         must(CreateImageView(device, &view, nullptr, &p.view), "vkCreateImageView");
         return &p;
     }
+#ifdef __ANDROID__
+    // Its memory is a buffer the system gave, which OpenGL also opens.
+    void import(Picture& p) {
+        AHardwareBuffer_Desc about{};
+        about.width = p.w, about.height = p.h, about.layers = 1, about.format = AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM;
+        about.usage = AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE | AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT;
+        if (AHardwareBuffer_allocate(&about, &p.buffer) != 0) throw std::runtime_error("AHardwareBuffer_allocate");
+        VkAndroidHardwareBufferPropertiesANDROID its{VK_STRUCTURE_TYPE_ANDROID_HARDWARE_BUFFER_PROPERTIES_ANDROID};
+        must(GetAndroidHardwareBufferPropertiesANDROID(device, p.buffer, &its), "vkGetAndroidHardwareBufferPropertiesANDROID");
+        const VkMemoryDedicatedAllocateInfo alone{VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO, nullptr, p.image, VK_NULL_HANDLE};
+        const VkImportAndroidHardwareBufferInfoANDROID from{VK_STRUCTURE_TYPE_IMPORT_ANDROID_HARDWARE_BUFFER_INFO_ANDROID, &alone, p.buffer};
+        p.memory = allocate({its.allocationSize, 0, its.memoryTypeBits}, 0, &from);
+    }
+#endif
     Pictures several(int n, uint32_t w, uint32_t h) {
         Pictures out;
         for (int i = 0; i < n; ++i) out.push_back(picture(w, h));
@@ -665,6 +715,7 @@ struct FrameGen::Impl {
     void build(const Shaders& code) {
         for (Picture*& p : inputs) p = picture(uint32_t(width), uint32_t(height), VK_FORMAT_R8G8B8A8_UNORM, true);
         for (Picture*& p : outputs) p = picture(uint32_t(width), uint32_t(height), VK_FORMAT_R8G8B8A8_UNORM, true);
+        if (!null_views) blank = picture(1, 1);
         flow_w = std::max(1u, uint32_t(float(width) / inverse_flow)), flow_h = std::max(1u, uint32_t(float(height) / inverse_flow));
         clear_edge = sampler(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER, VK_COMPARE_OP_NEVER, VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK);
         white_edge = sampler(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER, VK_COMPARE_OP_NEVER, VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE);
@@ -706,7 +757,7 @@ struct FrameGen::Impl {
         uint32_t at = 16;
         for (VkSampler s : samplers) put(at++, VK_DESCRIPTOR_TYPE_SAMPLER, s, VK_NULL_HANDLE);
         at = 32;
-        for (const Picture* i : read) put(at++, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, VK_NULL_HANDLE, i ? i->view : VK_NULL_HANDLE);
+        for (const Picture* i : read) put(at++, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, VK_NULL_HANDLE, i ? i->view : null_views ? VkImageView(VK_NULL_HANDLE) : blank->view);
         at = 48;
         for (const Picture* i : written) put(at++, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, i->view);
         const VkDescriptorBufferInfo buffer{f.buffer, kApart * VkDeviceSize(std::max(0, constants)), sizeof(Constants)};
@@ -837,7 +888,7 @@ struct FrameGen::Impl {
         const SemaphoreHandleInfo info{VK_STRUCTURE_TYPE_SEMAPHORE_GET_WIN32_HANDLE_INFO_KHR, nullptr, s, kSemaphoreKind};
         return GetSemaphoreWin32HandleKHR(device, &info, &given.emplace_back()), given.back();
     }
-#else
+#elif !defined(__ANDROID__)
     Handle share(VkDeviceMemory memory) {
         const MemoryHandleInfo info{VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR, nullptr, memory, kMemoryKind};
         Handle out = kNoHandle;
@@ -849,7 +900,11 @@ struct FrameGen::Impl {
         return GetSemaphoreFdKHR(device, &info, &out), out;
     }
 #endif
+#ifdef __ANDROID__
+    Shared share(const Picture* p) { return {p->buffer, 0}; }
+#else
     Shared share(const Picture* p) { return {share(p->memory), p->size}; }
+#endif
 };
 
 std::unique_ptr<FrameGen> FrameGen::make(int width, int height, const FrameGenLook& look, const std::array<uint8_t, 16>& uuid, std::string& error) {
@@ -871,28 +926,23 @@ FrameGen::FrameGen(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 FrameGen::~FrameGen() = default;
 FrameGen::Shared FrameGen::input(int i) { return impl_->share(impl_->inputs[i]); }
 FrameGen::Shared FrameGen::output(int i) { return impl_->share(impl_->outputs[i]); }
+#ifdef __ANDROID__
+bool FrameGen::ready(int flight, int fence) {
+    const VkImportSemaphoreFdInfoKHR info{VK_STRUCTURE_TYPE_IMPORT_SEMAPHORE_FD_INFO_KHR, nullptr, impl_->flights[flight].ready, VK_SEMAPHORE_IMPORT_TEMPORARY_BIT, kSemaphoreKind, fence};
+    return impl_->ImportSemaphoreFdKHR(impl_->device, &info) == VK_SUCCESS;
+}
+int FrameGen::done(int flight) {
+    const VkSemaphoreGetFdInfoKHR info{VK_STRUCTURE_TYPE_SEMAPHORE_GET_FD_INFO_KHR, nullptr, impl_->flights[flight].done, kSemaphoreKind};
+    int out = -1;
+    return impl_->GetSemaphoreFdKHR(impl_->device, &info, &out), out;
+}
+#else
 FrameGen::Handle FrameGen::ready(int flight) { return impl_->share(impl_->flights[flight].ready); }
 FrameGen::Handle FrameGen::done(int flight) { return impl_->share(impl_->flights[flight].done); }
+#endif
 bool FrameGen::run(int flight, uint64_t count, bool fresh, std::optional<float> phase) { return impl_->run(flight, count, fresh, phase); }
 float FrameGen::gpu_ms() const { return impl_->ms; }
 int FrameGen::width() const { return impl_->width; }
 int FrameGen::height() const { return impl_->height; }
-
-#else
-struct FrameGen::Impl {};
-std::unique_ptr<FrameGen> FrameGen::make(int, int, const FrameGenLook&, const std::array<uint8_t, 16>&, std::string& error) {
-    return error = "LSFG: not on Android", nullptr;
-}
-FrameGen::FrameGen(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
-FrameGen::~FrameGen() = default;
-FrameGen::Shared FrameGen::input(int) { return {}; }
-FrameGen::Shared FrameGen::output(int) { return {}; }
-FrameGen::Handle FrameGen::ready(int) { return kNoHandle; }
-FrameGen::Handle FrameGen::done(int) { return kNoHandle; }
-bool FrameGen::run(int, uint64_t, bool, std::optional<float>) { return false; }
-float FrameGen::gpu_ms() const { return 0; }
-int FrameGen::width() const { return 0; }
-int FrameGen::height() const { return 0; }
-#endif
 
 }  // namespace catui
