@@ -317,7 +317,7 @@ int main(int argc, char** argv) {
     const bool helper = mode == "seamless-host" || mode == "update-into" || mode == "core-options" || mode == "animate" || mode == "cover";
     if (!helper) move_old_folders();
     find_terminal(mode.empty() || mode == "--home" || mode == "open" || mode == "other");
-    First boot = [](App& app) { return make_boot(app); }, home = [](App& app) { return make_home(app); };
+    First boot = make_first, home = [](App& app) { return make_home(app); };
     if (mode == "seamless-host") return seamless_host(argc - 2, argv + 2);
     if (mode == "update-into" && argc == 4) return update_into(argv[2], std::atoi(argv[3]));
     if (mode == "shot") return shot(argc - 2, argv + 2);

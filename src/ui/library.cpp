@@ -64,6 +64,7 @@ public:
     bool busy() const override { return launching_.running() || game_edit_.is_open(); }
     bool typing() const override { return game_edit_.is_open() ? game_edit_.typing() : search_.focused; }
     bool goes_back() const override { return busy() || search_.focused; }
+    Json place() const override { return Json(Json::Object{{"screen", "library"}, {"game", focus_path_.string()}}); }
     LibraryScreen(App& app, const fs::path& focus) {
         const std::vector<Game>& all = app.library.games();
         const auto game = std::find_if(all.begin(), all.end(), [&](const Game& g) { return !focus.empty() && g.path == focus; });

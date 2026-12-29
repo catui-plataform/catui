@@ -152,7 +152,8 @@ public:
         }});
     }
 
-    void rest() override { session_->flush(), session_->pause(true); }  // step() resumes it
+    void rest(App&) override { session_->flush(), session_->pause(true); }  // step() resumes it
+    Json place() const override { return Json(Json::Object{{"screen", back_to_}, {"game", game_.path.string()}}); }
     const GameOptions* game_options() const override { return session_->options(); }
     GameShape shape() const override { return session_->shape(); }
     bool goes_alone() const override { return session_->goes_alone(); }

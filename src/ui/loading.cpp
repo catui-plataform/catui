@@ -42,7 +42,8 @@ public:
         const Emulator* files = game.emulator.empty() ? core_files(game.core_id) : nullptr;
         const Emulator* own = game.emulator.empty() ? files : emulator(game.emulator_id);
         if (own && own->app) {
-            app_ = own;
+            opens_in_ = own->name;
+            open_ = [activity = game.emulator.string(), how = own->app->how, path = game.path] { return launcher::play(activity, how, path); };
             return;
         }
         const auto chosen = app.settings.options(game, game.emulator.empty() ? game.core_id : game.emulator_id);
@@ -83,9 +84,20 @@ public:
             job->session = std::move(session), job->error = std::move(error);
         }).detach();
     }
+    // Another app of the device. See make_opening.
+    Loading(App& app, const Game& as, const std::string& name, const fs::path& picture, std::function<bool()> open, Handoff from)
+        : game_(as), from_(std::move(from)), card_(app, as, false, picture), back_to_(app.on("apps") ? "apps" : "home"), open_(std::move(open)), app_name_(name), job_(std::make_shared<Job>()) {
+        app.drop_kept_game();
+    }
     ~Loading() override {
         std::lock_guard hold(job_->lock);
         job_->abandoned = true;
+    }
+
+    Json place() const override { return Json(Json::Object{{"screen", back_to_}, {"game", game_.path.string()}}); }
+    // The other app covered this screen, so the player finds the one they came from when they return.
+    void rest(App& app) override {
+        if (opened_at_ >= 0) back(app);
     }
 
     void act(App& app, Act a) override {
@@ -98,7 +110,7 @@ public:
     void update(App& app, double dt) override {
         time_ += dt;
         if (time_ > kCover) from_.under = {};
-        if (app_) return hand_over(app, dt);
+        if (open_) return hand_over(app, dt);
         if (!ready_) {
             std::unique_lock hold(job_->lock);
             if (job_->done) ready_ = true, session_ = std::move(job_->session), error_ = std::move(job_->error);
@@ -141,15 +153,20 @@ public:
     }
 
 private:
-    // The game runs in the app of the emulator, so the player finds the screen they came from when they return.
+    // Runs in another app, which takes a moment to cover this screen (see rest).
     void hand_over(App& app, double dt) {
-        status_ = tr("abrindo no ", "opening in ") + std::string(app_->name);
-        card_.update(dt, 1, 10.f);
+        status_ = opens_in_.empty() ? tr("abrindo...", "opening...") : tr("abrindo no ", "opening in ") + opens_in_;
+        card_.update(dt, 0.04f + 0.96f * (1 - float(std::exp(-time_ / 0.7))), 10.f);
         if (gone_ || time_ < kOpening) return;
-        if (!launcher::play(game_.emulator.string(), app_->app->how, game_.path)) {
-            log("%s: %s did not open", game_.path.string().c_str(), game_.emulator.string().c_str());
-            app.mixer.sfx("back"), app.alert(app_->name + std::string(tr(" não abriu", " did not open")));
+        if (opened_at_ >= 0) {
+            if (time_ - opened_at_ > kNothingCame) back(app);
+            return;
         }
+        opened_at_ = time_;
+        if (open_()) return;
+        const std::string& name = opens_in_.empty() ? app_name_ : opens_in_;
+        log("%s: %s did not open", game_.path.string().c_str(), name.c_str());
+        app.mixer.sfx("back"), app.alert(name + tr(" não abriu", " did not open"));
         back(app);
     }
 
@@ -159,13 +176,15 @@ private:
         app.show(make_back(app, back_to_, game_.path));
     }
 
-    static constexpr double kOpening = 0.9;
+    static constexpr double kOpening = 0.7, kNothingCame = 10;
     static constexpr double kCover = 0.36;  // backdrop_reveal_seconds in the Godot version.
     Game game_;
     Handoff from_;
     LoadCard card_;
     std::string back_to_;
-    const Emulator* app_ = nullptr;  // Set if its app opens the game.
+    std::function<bool()> open_;  // Set if it runs in another app.
+    std::string opens_in_, app_name_;  // Name of the emulator, or of the app itself.
+    double opened_at_ = -1;
     std::shared_ptr<Job> job_;
     std::unique_ptr<Session> session_;
     std::string error_, status_;
@@ -176,9 +195,13 @@ private:
 }  // namespace
 
 std::unique_ptr<Screen> make_back(App& app, const std::string& from, const fs::path& game) {
-    return from == "library" ? make_library(app, game) : make_home(app, game);
+    return make_place(app, app.place_with(from, game));
 }
 
 std::unique_ptr<Screen> make_loading(App& app, const Game& game, Handoff from) { return std::make_unique<Loading>(app, game, std::move(from)); }
+
+std::unique_ptr<Screen> make_opening(App& app, const Game& as, const std::string& name, const fs::path& picture, std::function<bool()> open, Handoff from) {
+    return std::make_unique<Loading>(app, as, name, picture, std::move(open), std::move(from));
+}
 
 }  // namespace catui

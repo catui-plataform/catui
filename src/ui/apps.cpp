@@ -19,7 +19,8 @@ public:
     bool typing() const override { return search_.focused || edit_.typing(); }
     bool goes_back() const override { return busy() || search_.focused || !search_.query.empty(); }
 
-    explicit AppsScreen(App& app) { fill(app), grid_.start(0); }
+    Json place() const override { return Json(Json::Object{{"screen", "apps"}, {"app", shown_.empty() ? wanted_ : focused().id}}); }
+    AppsScreen(App& app, const std::string& focus) : wanted_(focus) { fill(app), grid_.start(at_); }
 
     void act(App& app, Act a) override {
         if (edit_.is_open()) return edit_.act(app, a);
@@ -41,7 +42,10 @@ public:
         const int n = int(shown_.size());
         if (a == Act::Ok) {
             app.mixer.sfx("launch");
-            if (!launcher::open(focused())) app.alert(tr("esse app não abriu", "that app did not open"));
+            app.library.pause(), app.app_art.pause();
+            Handoff from;
+            app.canvas.put_backdrop(), from.under = app.canvas.keep();
+            app.show(make_opening(app, app.app_art.as_game(focused()), focused().name, focused().picture, [one = focused()] { return launcher::open(one); }, std::move(from)));
         } else if (a == Act::Edit) edit_.open(app, focused());
         else if (const int to = grid_.go(a, at_, n); to != at_) at_ = to, app.mixer.sfx("nav");
         // TV remotes have no button for the search, so it can also be reached from the first row.
@@ -128,12 +132,14 @@ private:
     }
 
     void fill(App& app) {
-        const std::string before = shown_.empty() ? "" : focused().id;
+        const std::string before = shown_.empty() ? wanted_ : focused().id;
+        const bool first = apps_.empty();
         changes_ = launcher::changes(), art_ = app.app_art.changes(), apps_ = launcher::apps();
         tiles_.assign(apps_.size(), {});
         filter();
         for (size_t i = 0; i < shown_.size(); ++i)
             if (apps_[size_t(shown_[i])].id == before) at_ = int(i);
+        if (first) grid_.start(at_);
     }
 
     void forget() {
@@ -166,6 +172,7 @@ private:
     SearchField search_;
     std::vector<launcher::DeviceApp> apps_;
     std::vector<AppTile> tiles_;  // Same order as apps_.
+    std::string wanted_;  // To focus once the list comes.
     AppEdit edit_;
     std::vector<int> shown_;  // Indices of apps_, after the search.
     unsigned changes_ = 0, art_ = 0;
@@ -178,6 +185,6 @@ private:
 
 }  // namespace
 
-std::unique_ptr<Screen> make_apps(App& app) { return std::make_unique<AppsScreen>(app); }
+std::unique_ptr<Screen> make_apps(App& app, const std::string& focus) { return std::make_unique<AppsScreen>(app, focus); }
 
 }  // namespace catui

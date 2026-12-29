@@ -17,9 +17,10 @@
     <!-- extractNativeLibs: needed to run our child processes -->
     <application android:label="CATui" android:icon="@drawable/icon" android:banner="@drawable/banner" android:isGame="true" android:appCategory="game"
         android:extractNativeLibs="true" android:allowBackup="false" android:hardwareAccelerated="true" android:theme="@style/CATui">
-        <activity android:name=".CATui" android:exported="true" android:launchMode="singleInstance" android:alwaysRetainTaskState="true"
+        <activity android:name=".Main" android:exported="true" android:launchMode="singleInstance" android:alwaysRetainTaskState="true"
             android:screenOrientation="sensorLandscape" android:preferMinimalPostProcessing="true"
-            android:configChanges="layoutDirection|locale|fontScale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density">
+            android:configChanges="layoutDirection|locale|fontScale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density" />
+        <activity android:name=".CATui" android:exported="true" android:theme="@android:style/Theme.NoDisplay" android:taskAffinity="" android:excludeFromRecents="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -28,7 +29,7 @@
         </activity>
         <provider android:name=".GameFiles" android:authorities="xyz.catui.app.games" android:exported="false" android:grantUriPermissions="true" />
         <!-- Home screen of the device. Enabled by Launcher.java when the player turns it on. -->
-        <activity-alias android:name=".Home" android:targetActivity=".CATui" android:enabled="false" android:exported="true">
+        <activity-alias android:name=".Home" android:targetActivity=".Main" android:enabled="false" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.HOME" />

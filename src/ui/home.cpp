@@ -35,9 +35,14 @@ public:
     bool goes_back() const override { return busy(); }
     bool views() const override { return game_edit_.is_open() || media_edit_.is_open(); }
     bool typing() const override { return game_edit_.typing() || add_home_.typing() || media_edit_.typing() || collection_edit_.typing() || words_edit_.is_open(); }
-    Home(App& app, const fs::path& focus, bool page = false) : layout_(page) {
+    Json place() const override { return Json(Json::Object{{"screen", "home"}, {"page", page_}, {"x", at_.x}, {"y", at_.y}}); }
+    Home(App& app, const fs::path& focus, const Json& place = {}, bool page = false) : layout_(page) {
         reload(app);
         if (int t = focus.empty() ? -1 : layout_.find(focus); t >= 0) focus_on(t);
+        else if (place.has("page")) {
+            page_ = std::clamp(int(place["page"].as_int()), 0, layout_.pages() - 1);
+            at_ = {std::clamp(int(place["x"].as_int()), 0, kColumns - 1), std::clamp(int(place["y"].as_int()), 0, kRows - 1)};
+        }
         slide_ = float(page_);
     }
 
@@ -773,7 +778,8 @@ public:
     bool busy() const override { return Home::busy() || me_.is_open(); }
     bool goes_back() const override { return arranging_ || busy(); }
     bool typing() const override { return Home::typing() || me_.typing(); }
-    explicit ProfilePage(App& app) : Home(app, {}, true) { own_.load(); }
+    explicit ProfilePage(App& app) : Home(app, {}, {}, true) { own_.load(); }
+    Json place() const override { return {}; }
 
     void act(App& app, Act a) override {
         scene_.drop();
@@ -856,7 +862,7 @@ private:
 
 }  // namespace
 
-std::unique_ptr<Screen> make_home(App& app, const fs::path& focus) { return std::make_unique<Home>(app, focus); }
+std::unique_ptr<Screen> make_home(App& app, const fs::path& focus, const Json& place) { return std::make_unique<Home>(app, focus, place); }
 std::unique_ptr<Screen> make_profile_page(App& app) { return std::make_unique<ProfilePage>(app); }
 
 }  // namespace catui

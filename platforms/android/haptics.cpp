@@ -1,4 +1,4 @@
-// Vibration on Android, played by CATui.java.
+// Vibration on Android, played by Main.java.
 #include "core/haptics.hpp"
 
 #include <SDL3/SDL_system.h>

@@ -1189,9 +1189,58 @@ void App::play_party() {
     show(make_loading(*this, game));
 }
 
+static constexpr const char* kResume = "resume.json";
+
 void App::rest() {
-    if (Screen* game = open_game()) game->rest();
+    if (Screen* game = open_game(); game && game != screen_.get()) game->rest(*this);
+    if (screen_) screen_->rest(*this);
+    const fs::path file = config_dir() / kResume;
+    const Profile* me = settings.inside ? profiles.active() : nullptr;
+    if (me && screen_) {
+        const Screen& now = next_ ? *next_ : *screen_;
+        Json at = now.place();
+        const std::string screen = at["screen"].str_or("home");
+        if (screen != now.name()) at = place_with(screen, at["game"].str_or(""));
+        const std::string text = Json(Json::Object{{"profile", me->id}, {"place", at}}).dump();
+        write_file(file, text.data(), text.size());
+    } else {
+        std::error_code ec;
+        fs::remove(file, ec);
+    }
     finish_writes();
+}
+
+std::unique_ptr<Screen> App::resume() {
+    try {
+        const Json j = Json::parse(read_text(config_dir() / kResume));
+        const std::string id = j["profile"].str_or("");
+        const auto& all = profiles.all();
+        if (std::none_of(all.begin(), all.end(), [&](const Profile& p) { return p.id == id; }) || plays_elsewhere(id)) return nullptr;
+        use_profile(id);
+        return make_place(*this, j["place"]);
+    } catch (const std::exception&) {
+        return nullptr;
+    }
+}
+
+Json App::place_with(const std::string& screen, const fs::path& game) const {
+    const auto it = places_.find(screen);
+    Json::Object at = it == places_.end() ? Json::Object{} : it->second.obj();
+    at["screen"] = screen, at["game"] = game.string();
+    return Json(std::move(at));
+}
+
+std::unique_ptr<Screen> make_first(App& app) {
+    std::unique_ptr<Screen> back = std::getenv("CATUI_RESUMES") ? app.resume() : nullptr;
+    return back ? std::move(back) : make_boot(app);
+}
+
+std::unique_ptr<Screen> make_place(App& app, const Json& place) {
+    const std::string screen = place["screen"].str_or(""), game = place["game"].str_or("");
+    if (screen == "library") return make_library(app, game);
+    if constexpr (launcher::kBuilt)
+        if (screen == "apps") return make_apps(app, place["app"].str_or(""));
+    return make_home(app, game, place);
 }
 
 void App::close_games() {
@@ -1279,6 +1328,7 @@ void App::tick(double dt) {
     prompts.size(look.prompt_size);
     input.pad_areas.clear(), input.screen_pad = {};
     if (next_) {
+        if (const Json at = screen_ ? screen_->place() : Json(); !at.is_null() && on(at["screen"].str_or("").c_str())) places_[screen_->name()] = at;
         if (keep_) kept_ = std::move(screen_), keep_ = false;
         else screen_.reset();
         screen_ = std::move(next_);

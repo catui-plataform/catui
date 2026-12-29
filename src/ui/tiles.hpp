@@ -130,7 +130,8 @@ private:
 class LoadCard {
 public:
     // handed: the image of the game was animated here, so skip the opening animation.
-    LoadCard(App& app, const Game& game, bool handed);
+    // picture is used if the game has no logo.
+    LoadCard(App& app, const Game& game, bool handed, const fs::path& picture = {});
     // progress goes from 0 to 1 and is smoothed.
     void update(double dt, float progress, float speed = 10);
     // out is the closing animation, from 0 to 1.

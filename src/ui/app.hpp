@@ -311,7 +311,9 @@ public:
     virtual void draw_over(App&, Canvas&) {}
     virtual void reload(App&) {}
     // The system is suspending the app and may kill it (Android). Save everything here.
-    virtual void rest() {}
+    virtual void rest(App&) {}
+    // Where the player is, to come back to the same spot (make_place). "screen" is the one to open.
+    virtual Json place() const { return {}; }
     virtual const Frame* game() const { return nullptr; }
     virtual Rect game_place() const { return {}; }
     virtual GameFilter game_filter(const App&) const { return {}; }
@@ -347,6 +349,10 @@ public:
     void drop_kept_game();
     void go_home();  // The home button of the device was pressed (core/launcher).
     void rest();
+    // The place kept by rest(), or nullptr if the player has to start again.
+    std::unique_ptr<Screen> resume();
+    // Where the player last was on that screen. A game there gets the focus instead.
+    Json place_with(const std::string& screen, const fs::path& game) const;
     // Animates a closed game back to its position on the next screen (`landing()`).
     void close_game_juice(Image around, Image game, Rect at, int radius);
     // Shows the next screen behind an image that fades out. front draws that image on a canvas with
@@ -514,6 +520,7 @@ private:
     void with_friends(const Friend& me);
     void presence();
     unsigned returns_ = 0;  // launcher::returns
+    std::map<std::string, Json> places_;
     const Game* presence_game_ = nullptr;
     int64_t presence_since_ = 0;
     unsigned presence_changes_ = 0;
@@ -529,14 +536,17 @@ private:
 };
 
 std::unique_ptr<Screen> make_boot(App& app);
-std::unique_ptr<Screen> make_home(App& app, const fs::path& focus = {});
+std::unique_ptr<Screen> make_first(App& app);  // The boot, or where the player was (App::resume).
+std::unique_ptr<Screen> make_place(App& app, const Json& place);  // See Screen::place. "game" gets the focus.
+// place is used if focus isn't there.
+std::unique_ptr<Screen> make_home(App& app, const fs::path& focus = {}, const Json& place = {});
 std::unique_ptr<Screen> make_library(App& app, const fs::path& focus = {});
 // part and option are the English names of the section and option to open. Pass nothing for the
 // first section.
 std::unique_ptr<Screen> make_settings(App& app, std::string_view part = {}, std::string_view option = {});
 std::unique_ptr<Screen> make_saves(App& app);
 std::unique_ptr<Screen> make_store(App& app);
-std::unique_ptr<Screen> make_apps(App& app);  // Only while launcher::on().
+std::unique_ptr<Screen> make_apps(App& app, const std::string& focus = {});  // Only while launcher::on(). focus: DeviceApp::id.
 std::unique_ptr<Screen> make_profile_page(App& app);
 // from is the Screen::name the game was opened from.
 std::unique_ptr<Screen> make_back(App& app, const std::string& from, const fs::path& game);
@@ -554,5 +564,7 @@ struct Handoff {
 };
 // Returns to the previous screen and shows an alert if the game can't start.
 std::unique_ptr<Screen> make_loading(App& app, const Game& game, Handoff from = {});
+// The same for another app of the device. open returns false if it can't. picture replaces a missing logo.
+std::unique_ptr<Screen> make_opening(App& app, const Game& as, const std::string& name, const fs::path& picture, std::function<bool()> open, Handoff from = {});
 
 }  // namespace catui

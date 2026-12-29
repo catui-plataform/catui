@@ -1,4 +1,4 @@
-// The refresh rate of the screen, asked of CATui.java.
+// The refresh rate of the screen, asked of Main.java.
 #include "core/screen_rate.hpp"
 
 #include <SDL3/SDL_system.h>

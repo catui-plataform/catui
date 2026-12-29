@@ -35,6 +35,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 final class Launcher {
+    static final String OPENED = "opened";  // Sent by our icon, not by the home button.
     private static final int ASK = 2;
 
     private final Activity activity;
@@ -56,14 +57,14 @@ final class Launcher {
     // Also runs when the player returns from the system's question. If they chose another home
     // screen, there or in the system settings, stop offering CATui as one.
     void resumed() {
-        final boolean on = isHome();
+        final boolean on = isHome(activity);
         if (!on) offer(false);
         changed(on);
         if (on) worker.execute(this::list);
     }
 
     void received(Intent intent) {
-        if (intent.hasCategory(Intent.CATEGORY_HOME)) homePressed();
+        if (intent.hasCategory(Intent.CATEGORY_HOME) && !intent.hasExtra(OPENED)) homePressed();
     }
 
     void destroyed() { worker.shutdownNow(); }
@@ -148,8 +149,8 @@ final class Launcher {
         if (!start(new Intent(Settings.ACTION_HOME_SETTINGS))) start(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME));
     }
 
-    private boolean isHome() {
-        final ResolveInfo it = packages.resolveActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY);
+    static boolean isHome(Activity activity) {
+        final ResolveInfo it = activity.getPackageManager().resolveActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY);
         return it != null && it.activityInfo.packageName.equals(activity.getPackageName());
     }
 

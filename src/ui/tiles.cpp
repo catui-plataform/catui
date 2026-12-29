@@ -419,9 +419,10 @@ const Image& logo_placeholder() {
     return logo;
 }
 
-LoadCard::LoadCard(App& app, const Game& game, bool handed) : handed_(handed) {
+LoadCard::LoadCard(App& app, const Game& game, bool handed, const fs::path& picture) : handed_(handed) {
     const Rect box = logo_box(Canvas{});
-    const fs::path chosen = app.art.logo(game);
+    fs::path chosen = app.art.logo(game);
+    if (chosen.empty()) chosen = picture;
     Image logo = chosen.empty() ? Image{} : load_image(chosen.string());
     logo_ = logo.empty() ? logo_placeholder() : fit_inside(logo, box.w, box.h);
     // Blue tint for the part that isn't filled yet, like in the Godot version.

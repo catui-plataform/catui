@@ -171,6 +171,8 @@ const std::vector<Command>& commands() {
          }},
         {"home", "Skips the boot: the home, a second after it opened.", {},
          [](Host& h, const Json&) { return h.app.show(make_home(h.app)), h.play(1), done(h); }},
+        {"rest", "What happens as the system suspends CATui (Android): everything is saved, and where the player is, for CATUI_RESUMES=1 to open there.", {},
+         [](Host& h, const Json&) { return h.app.rest(), done(h); }},
         {"profiles", "Skips the boot: the start, where a profile is chosen, a second after it opened.", {},
          [](Host& h, const Json&) { return h.app.show(make_profiles(h.app)), h.play(1), done(h); }},
         {"welcome", "The first steps, as when CATui opens for the first time (the cat runs in and says hello: back skips it), a second after they opened. Nothing is kept until the last step.", {},
@@ -300,7 +302,7 @@ const std::vector<Command>& commands() {
 }
 
 Host::Host() {
-    app.show(make_boot(app));
+    app.show(make_first(app));
     app.tick(0);
 }
 
@@ -389,7 +391,7 @@ Reply Host::word(const std::string& word) {
     if (word.rfind("status:", 0) == 0) return a["name"] = word.substr(7), call("status", a);
     if (word.rfind("drop:", 0) == 0) return a["file"] = word.substr(5), call("drop", a);
     if (word == "home") return call("home", a);
-    if (word == "profiles" || word == "welcome") return call(word, a);
+    if (word == "profiles" || word == "welcome" || word == "rest") return call(word, a);
     if (word == "dark" || word == "light" || tint_of(word).id == word) return a["name"] = word, call("theme", a);
     if (word == "pt" || word == "en") return a["name"] = word, call("language", a);
     if (word == "keyboard" || word == "xbox" || word == "playstation" || word == "nintendo") return a["name"] = word, call("pad", a);
