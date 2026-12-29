@@ -56,6 +56,13 @@ static void* lookup(void* handle, const char* name) {
 }
 template <class T>
 static T original(const char* name) { return reinterpret_cast<T>(lookup(RTLD_NEXT, name)); }
+// RTLD_NEXT doesn't find libraries loaded with dlopen, as SDL does with these
+template <class T>
+static T original(const char* name, const char* library) {
+    if (auto real = original<T>(name)) return real;
+    void* const loaded = dlopen(library, RTLD_LAZY);
+    return loaded ? reinterpret_cast<T>(lookup(loaded, name)) : nullptr;
+}
 
 // Shared memory inherited from CATui. Proton's launcher closes inherited descriptors, so we also
 // look for it through CATui's own.
@@ -221,7 +228,9 @@ static void remember_invisible(Cursor cursor) {
     }
 }
 extern "C" Cursor XcursorImageLoadCursor(Display* d, const XcursorImage* image) {
-    Cursor cursor = original<Cursor (*)(Display*, const XcursorImage*)>("XcursorImageLoadCursor")(d, image);
+    static const auto real = original<Cursor (*)(Display*, const XcursorImage*)>("XcursorImageLoadCursor", "libXcursor.so.1");
+    if (!real) return None;
+    Cursor cursor = real(d, image);
     if (wine_input() && image && image->width > 0 && image->height > 0) {
         bool invisible = true;
         for (unsigned i = 0; i < image->width * image->height && invisible; ++i) invisible = !(image->pixels[i] >> 24);
@@ -264,12 +273,14 @@ extern "C" int XFreeCursor(Display* d, Cursor cursor) {
 extern "C" void XFixesHideCursor(Display* d, Window window) {
     if (state()) state()->cursor_hidden = 1;
     if (state() && window == DefaultRootWindow(d)) return;
-    original<void (*)(Display*, Window)>("XFixesHideCursor")(d, window);
+    static const auto real = original<void (*)(Display*, Window)>("XFixesHideCursor", "libXfixes.so.3");
+    if (real) real(d, window);
 }
 extern "C" void XFixesShowCursor(Display* d, Window window) {
     if (state()) state()->cursor_hidden = 0;
     if (state() && window == DefaultRootWindow(d)) return;
-    original<void (*)(Display*, Window)>("XFixesShowCursor")(d, window);
+    static const auto real = original<void (*)(Display*, Window)>("XFixesShowCursor", "libXfixes.so.3");
+    if (real) real(d, window);
 }
 
 static void raw_begin(Display* d) {
