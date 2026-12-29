@@ -27,17 +27,17 @@ struct Layout {
     int to_window(int canvas_px) const { return int(std::lround(float(canvas_px) * scale)); }
 };
 Layout canvas_layout(int window_w, int window_h, int lines);
-// Adjust: panel with rounded corners, up to `size` percent of the screen (kFitSizes), using integer
-// scaling for common aspect ratios. Fill: stretched to the whole screen. Whole: as large as
-// possible with black bars, for external programs.
-enum class Fit { Adjust, Fill, Whole };
+// Adjust: the whole picture, up to `size` percent of the screen (kFitSizes), using integer scaling for
+// common aspect ratios of small games. Below 100 it's a panel with rounded corners. Fill: stretched to
+// the whole screen.
+enum class Fit { Adjust, Fill };
 struct FitSizes {
     // 80 is the large panel of the Godot version (390 x 291 at 640 x 360).
     int least = 40, most = 100, step = 5, fallback = 80;
 };
 inline constexpr FitSizes kFitSizes{};
 Rect place_game(const Frame& frame, Fit fit, int size, int canvas_w, int canvas_h);
-bool is_rounded(Fit fit);
+bool is_rounded(Fit fit, int size);
 
 class Presenter {
 public:

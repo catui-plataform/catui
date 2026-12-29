@@ -150,23 +150,30 @@ Rect place_game(const Frame& f, Fit fit, int size, int cw, int ch) {
     if (f.width <= 0 || f.height <= 0 || cw <= 0 || ch <= 0) return {};
     if (fit == Fit::Fill) return {0, 0, cw, ch};
     const double aspect = f.aspect > 0 ? f.aspect : double(f.width) / f.height;
-    const int s = fit == Fit::Whole ? 100 : std::clamp(size, kFitSizes.least, kFitSizes.most);
+    const int s = std::clamp(size, kFitSizes.least, kFitSizes.most);
     const int bw = std::max(1, cw * s / 100), bh = std::max(1, ch * s / 100);
+    // An odd rest leaves one side larger than the other.
+    auto centered = [&](int w, int h) { return (cw - w) % 2 == 0 && (ch - h) % 2 == 0; };
     int w = 0, h = 0;
-    // Use exact aspect ratios of consoles, so integer multiples stay exact.
-    for (auto [x, y] : {std::pair{4, 3}, {3, 2}, {10, 9}, {16, 9}, {8, 7}, {5, 4}})
-        if (std::abs(aspect - double(x) / y) < 0.002 && bw >= x && bh >= y) {
-            const int k = std::min(bw / x, bh / y);
-            w = x * k, h = y * k;
-        }
+    // Use exact aspect ratios of consoles, so integer multiples stay exact. Larger pictures are scaled
+    // down anyway, and have to reach the edges at 100.
+    if (f.height <= ch)
+        for (auto [x, y] : {std::pair{4, 3}, {3, 2}, {10, 9}, {16, 9}, {8, 7}, {5, 4}})
+            if (std::abs(aspect - double(x) / y) < 0.002 && bw >= x && bh >= y) {
+                int k = std::min(bw / x, bh / y);
+                if (k > 1 && !centered(x * k, y * k) && centered(x * (k - 1), y * (k - 1))) --k;
+                w = x * k, h = y * k;
+            }
     if (!w) {
-        w = std::min(bw, int(bh * aspect));
+        w = std::min(bw, int(std::lround(bh * aspect)));
         h = std::min(bh, int(std::lround(w / aspect)));
+        if (w > 1 && (cw - w) % 2) --w;
+        if (h > 1 && (ch - h) % 2) --h;
     }
     return {(cw - w) / 2, (ch - h) / 2, w, h};
 }
 
-bool is_rounded(Fit fit) { return fit == Fit::Adjust; }
+bool is_rounded(Fit fit, int size) { return fit == Fit::Adjust && size < kFitSizes.most; }
 
 // Header for all shaders. OpenGL ES requires precision qualifiers.
 #ifdef __ANDROID__

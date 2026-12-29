@@ -87,6 +87,13 @@ struct GameOptions {
 
 bool says_yes(const std::string& value);
 bool is_switch(const GameOption& o);  // True if the values are a yes and a no. Shown as a toggle.
+// How large a game is shown at first (Settings::view).
+enum class GameShape {
+    Console,  // in a panel
+    Screen,  // as large as possible, for those that already have the size of a screen, like the Switch
+    Program,  // the same, and always: its window is rendered for the full screen
+};
+
 // Options grouped in the order given by the core. Ungrouped options go first (empty name), those
 // with an undeclared group last ("?").
 std::vector<std::pair<std::string, std::vector<const GameOption*>>> by_group(const GameOptions& options);
@@ -159,8 +166,7 @@ public:
     virtual bool goes_alone() const { return false; }
     // The game draws straight to the screen in full screen, so no frame will come: only show_alone shows it.
     virtual bool shows_itself() const { return false; }
-    // The window is rendered for the full screen, so only show it at that size (Fit::Whole).
-    virtual bool fills() const { return false; }
+    virtual GameShape shape() const { return GameShape::Console; }
     virtual Frame grab() { return frame(); }  // Image as pixels, even if it lives on the GPU. Slow.
     virtual const GameOptions* options() const { return nullptr; }
     virtual void set_option(const std::string&, const std::string&) {}

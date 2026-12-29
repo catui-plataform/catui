@@ -112,31 +112,31 @@ const Emulator* GameSettings::own_emulator(App& app) const {
 
 void GameSettings::screen_rows(App& app, Screen* game, const Game* g, std::vector<Row>& out) const {
     const bool own = game->own_program();
-    const GameView view = app.settings.view(*g);
-    const Fit fit_now = own && view.fit != Fit::Fill ? Fit::Whole : view.fit;
-    const std::vector<FitName> ways = ways_of(own);
+    const GameShape shape = game->shape();
+    const GameView view = app.settings.view(*g, shape);
+    const std::vector<FitName>& ways = fit_names();
     int at = 0;
     for (size_t i = 0; i < ways.size(); ++i)
-        if (ways[i].fit == fit_now) at = int(i);
+        if (ways[i].fit == view.fit) at = int(i);
     Row fit{Row::Choice, tr("imagem", "picture"), tr(ways[size_t(at)].pt, ways[size_t(at)].en)};
-    fit.change = [g, ways, at](App& app, int way) {
-        const int n = int(ways.size());
-        GameView v = app.settings.view(*g);
-        v.fit = ways[size_t((at + (way ? way : 1) + n) % n)].fit;
+    fit.change = [g, shape, at](App& app, int way) {
+        const int n = int(fit_names().size());
+        GameView v = app.settings.view(*g, shape);
+        v.fit = fit_names()[size_t((at + (way ? way : 1) + n) % n)].fit;
         app.settings.set_view(*g, v);
     };
-    fit.info = own ? tr("a imagem inteira, ou enchendo a tela", "the whole picture, or filling the screen") : tr("em um painel, ou enchendo a tela", "in a panel, or filling the screen");
+    fit.info = tr("a imagem inteira, ou esticada até encher a tela", "the whole picture, or stretched to fill the screen");
     out.push_back(std::move(fit));
-    if (fit_now == Fit::Adjust) {
+    if (view.fit == Fit::Adjust && !own) {
         Row size{Row::Slider, tr("tamanho", "size"), std::to_string(view.size)};
         size.amount = float(view.size - kFitSizes.least) / float(kFitSizes.most - kFitSizes.least);
-        size.change = [g](App& app, int way) {
+        size.change = [g, shape](App& app, int way) {
             if (!way) return;
-            GameView v = app.settings.view(*g);
+            GameView v = app.settings.view(*g, shape);
             v.size += kFitSizes.step * way;
             app.settings.set_view(*g, v);
         };
-        size.info = tr("quanto da tela o jogo ocupa", "how much of the screen the game takes");
+        size.info = tr("quanto da tela o jogo ocupa. em 100 ele vai até a borda", "how much of the screen the game takes. at 100 it reaches the edge");
         out.push_back(std::move(size));
     }
     if (own) {  // CATui draws the cursor of the game, so it can always be hidden.

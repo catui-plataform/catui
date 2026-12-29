@@ -1109,10 +1109,10 @@ In any other case it follows the clock and carries the remainder from one frame 
 
 The display mode is saved per game (`GameView` in `Settings::GameOwn`, `"games_own"` in `config.json`):
 
-- **Adjusted**: in a panel that occupies from 40 to 100 percent of the screen (80 by default, the large panel in the Godot version). It uses a whole multiple of the console's aspect when that is one of the usual ratios.
+- **Adjusted**: the whole picture, from 40 to 100 percent of the screen. Below 100 it is a panel with rounded corners, and at 100 it reaches the edges. Small games use a whole multiple of the console's aspect when that is one of the usual ratios. The rest is always even when it can be, so both sides are the same.
 - **Fill**: over the whole screen.
 
-Standalone programs (Seamless, `Session::fills`) are never in a panel (`ways_of`). By default they are as large as possible while keeping their aspect, with black around them (`Fit::Whole`). Their window is created for the screen, so they fill it if the shape is the same. They can also be set to fill it. The pointer CATui draws over them can be hidden per game ("hide the mouse").
+The size at first depends on the game (`GameShape`, `Settings::view`). Consoles start at 80, the large panel in the Godot version. The Switch cores already have the size of a screen, so they start at 100. Standalone programs (Seamless) are always at 100, with black around them: their window is created for the screen, so they fill it if the shape is the same. The pointer CATui draws over them can be hidden per game ("hide the mouse").
 
 `Play` draws around the game. In a panel, it draws the background and the corners (`Look::game_radius`, in F8) on whole canvas pixels and leaves the canvas clear over the game. Otherwise the area around the game is black. The background is `dark.jpeg` or `white.jpeg` from the Godot version, depending on the theme, converted to pixel art once per size (`game_background`): a short palette with ordered dithering and a curved halftone.
 

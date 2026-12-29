@@ -360,6 +360,7 @@ public:
     double sample_rate() const override { return av_.timing.sample_rate > 1 ? av_.timing.sample_rate : 48000; }
     bool running() const override { return !shutdown_; }
     bool own_threads() const override { return own_threads_; }
+    GameShape shape() const override { return own_threads_ ? GameShape::Screen : GameShape::Console; }
     std::function<std::vector<int>()> processes() const override {
         return [] { return std::vector<int>{process_id()}; };
     }

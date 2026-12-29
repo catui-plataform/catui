@@ -81,7 +81,7 @@ public:
         processes_ = session_->processes();
         // Otherwise the program plays its own audio.
         if (session_->sample_rate() > 0) app.mixer.game_start(session_->sample_rate());
-        hide_mouse_ = session_->fills() && app.settings.hides_mouse(game_);
+        hide_mouse_ = own_program() && app.settings.hides_mouse(game_);
         if (app.net && !session_->can_save_state()) app.end_net(), app.alert(tr("esse core não sincroniza com a party", "this core cannot be played by a party"));
         if ((along_ = app.net != nullptr)) app.net->opened(*session_);
     }
@@ -152,7 +152,7 @@ public:
 
     void rest() override { session_->flush(), session_->pause(true); }  // step() resumes it
     const GameOptions* game_options() const override { return session_->options(); }
-    bool own_program() const override { return session_->fills(); }
+    GameShape shape() const override { return session_->shape(); }
     bool goes_alone() const override { return session_->goes_alone(); }
     bool show_alone(bool on) override { return session_->show_alone(on && !waiting_ && !paused_ && !leaving_); }
     void set_game_option(App& app, const std::string& key, const std::string& value) override {
@@ -186,7 +186,7 @@ public:
         if (along_) return go_along(app, dt);
         // A game shown by its own window is covered first, so the dock opens over its picture.
         if (const bool open = app.dock.is_open(); open != paused_ && !(open && session_->alone() && session_->running())) pause(app, open);
-        if (paused_) return void(hide_mouse_ = session_->fills() && app.settings.hides_mouse(game_));
+        if (paused_) return void(hide_mouse_ = own_program() && app.settings.hides_mouse(game_));
         if (!session_->running()) return leave(app);
         step(app, dt, app.mixer, app.input.players(app.settings.mapping(app.library.runner(game_))));
     }
@@ -331,26 +331,25 @@ public:
     void draw(App& app, Canvas& c) override {
         if (waiting_) return c.clear(app.theme().back), card_.draw(app, c, status_, 0);
         const GameView view = view_of(app);
-        const Fit fit = view.fit;
         dark_ = app.settings.dark;
         under(c, view);
         shown_at_ = at_;
-        if (paused_ || app.dock.is_seen()) c.fill_round(at_, 0, radius(app, fit));
+        if (paused_ || app.dock.is_seen()) c.fill_round(at_, 0, radius(app, view));
         else if (shown_ < kIn && frame_.gpu) {
             // Reading back GPU frames is slow, so grow the visible area instead of scaling an
             // image.
             const float k = std::clamp(float(shown_ / kIn), 0.f, 1.f), grow = 0.86f + 0.14f * (1 - std::pow(1 - k, 3.f));
             const int w = int(std::lround(float(at_.w) * grow)), h = int(std::lround(float(at_.h) * grow));
             shown_at_ = {at_.cx() - w / 2, at_.cy() - h / 2, w, h};
-            c.fill_round(shown_at_, 0, int(std::lround(float(radius(app, fit)) * grow)));
+            c.fill_round(shown_at_, 0, int(std::lround(float(radius(app, view)) * grow)));
         } else if (shown_ < kIn && frame_.pixels) {
             const float k = std::clamp(float(shown_ / kIn), 0.f, 1.f), grow = 0.86f + 0.14f * (1 - std::pow(1 - k, 3.f));
             const float alpha = 1 - std::pow(1 - std::clamp(float(shown_ - 0.04) / 0.26f, 0.f, 1.f), 3.f);
             const int w = int(std::lround(float(at_.w) * grow)), h = int(std::lround(float(at_.h) * grow));
             entering_ = copy(frame_);
-            c.picture(entering_, {at_.cx() - w / 2, at_.cy() - h / 2, w, h}, int(std::lround(float(radius(app, fit)) * grow)), 1, 0, 0, alpha);
+            c.picture(entering_, {at_.cx() - w / 2, at_.cy() - h / 2, w, h}, int(std::lround(float(radius(app, view)) * grow)), 1, 0, 0, alpha);
         // Transparent, so the game is visible below the canvas.
-        } else c.fill_round(at_, 0, radius(app, fit));
+        } else c.fill_round(at_, 0, radius(app, view));
         if (shown_ < kOut) {
             const float under = 0.5f + 0.5f * std::cos(3.14159265f * std::clamp(float(shown_ - 0.065) / 0.295f, 0.f, 1.f));
             c.dim(app.theme().back, under);
@@ -380,17 +379,11 @@ public:
     GameFilter game_filter(const App& app) const override { return waiting_ ? GameFilter{} : app.settings.filter(game_); }
 
 private:
-    // External programs are never shown in a panel.
-    GameView view_of(const App& app) const {
-        GameView v = app.settings.view(game_);
-        if (session_->fills()) v.fit = v.fit == Fit::Fill ? Fit::Fill : Fit::Whole;
-        else if (v.fit == Fit::Whole) v.fit = Fit::Adjust;
-        return v;
-    }
-    static int radius(const App& app, Fit fit) { return is_rounded(fit) ? app.look.game() : 0; }
+    GameView view_of(const App& app) const { return app.settings.view(game_, session_->shape()); }
+    static int radius(const App& app, const GameView& view) { return is_rounded(view.fit, view.size) ? app.look.game() : 0; }
     void under(Canvas& c, const GameView& view) {
         at_ = place_game(frame_, view.fit, view.size, c.w(), c.h());
-        if (!is_rounded(view.fit)) return c.clear(brand::black);
+        if (view.fit == Fit::Fill || own_program()) return c.clear(brand::black);
         if (back_.w != c.w() || back_.h != c.h() || back_dark_ != dark_) back_ = game_background(c.w(), c.h(), back_dark_ = dark_);
         c.restore(back_);
     }
@@ -423,11 +416,10 @@ private:
         leaving_ = true, app.end_net();
         app.mixer.game_stop();
         const GameView view = view_of(app);
-        const Fit fit = view.fit;
         Canvas around;
         around.resize(app.canvas.w(), app.canvas.h());
         under(around, view);
-        app.close_game_juice(around.image(), paused_ ? still_ : copy(session_->grab()), at_, radius(app, fit));
+        app.close_game_juice(around.image(), paused_ ? still_ : copy(session_->grab()), at_, radius(app, view));
         app.show(make_back(app, back_to_, game_.path));
     }
 

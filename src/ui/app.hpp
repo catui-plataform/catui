@@ -132,13 +132,11 @@ struct DockSize {
 };
 const std::vector<DockSize>& dock_sizes();
 const std::vector<int>& interface_scales();  // In percent.
-// Regular games use the first two modes, external programs the last two (`ways_of`).
 struct FitName {
     Fit fit;
     const char *id, *pt, *en;
 };
 const std::vector<FitName>& fit_names();
-std::vector<FitName> ways_of(bool own_program);
 struct GameView {
     Fit fit = Fit::Adjust;
     int size = kFitSizes.fallback;
@@ -209,7 +207,7 @@ struct Settings {
         bool empty() const { return !viewed && !hide_mouse && filter.id.empty() && lossless == FrameGenLook{} && options.empty(); }
     };
     std::map<std::string, GameOwn> games_own;
-    GameView view(const Game& g) const;
+    GameView view(const Game& g, GameShape shape) const;
     void set_view(const Game& g, std::optional<GameView> view);
     bool hides_mouse(const Game& g) const;
     GameFilter filter(const Game& g) const;
@@ -310,7 +308,8 @@ public:
     virtual const Game* open_game() const { return nullptr; }
     virtual void game_menu(App&, std::vector<Menu::Item>&) {}
     virtual const GameOptions* game_options() const { return nullptr; }
-    virtual bool own_program() const { return false; }
+    virtual GameShape shape() const { return GameShape::Console; }  // Of the open game.
+    bool own_program() const { return shape() == GameShape::Program; }
     virtual bool show_alone(bool) { return false; }  // See Session.
     virtual bool goes_alone() const { return false; }
     virtual void set_game_option(App&, const std::string&, const std::string&) {}

@@ -1295,7 +1295,7 @@ public:
         return false;
     }
     bool running() const override { return !shared_->over; }
-    bool fills() const override { return true; }
+    GameShape shape() const override { return GameShape::Program; }
     std::function<std::vector<int>()> processes() const override {
         return [s = shared_] { return processes_in(s->job.get()); };
     }

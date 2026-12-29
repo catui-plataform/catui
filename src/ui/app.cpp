@@ -287,6 +287,7 @@ void Settings::load() {
                 for (const FitName& f : fit_names())
                     if (screen["fit"].str_or("") == f.id) own.view.fit = f.fit;
                 own.view.size = std::clamp(int(screen["size"].as_number(kFitSizes.fallback)), kFitSizes.least, kFitSizes.most);
+                if (screen["fit"].str_or("") == "whole") own.view.size = kFitSizes.most;  // from an older version
             }
             own.hide_mouse = kept["hide_mouse"].as_bool(false);
             if (const Json& l = kept["lossless"]; l.is_object()) {
@@ -401,21 +402,16 @@ const std::vector<FitName>& fit_names() {
     static const std::vector<FitName> all = {
         {Fit::Adjust, "adjust", "ajustar", "adjust"},
         {Fit::Fill, "fill", "preencher", "fill"},
-        {Fit::Whole, "whole", "encaixar", "fit"},
     };
     return all;
 }
 
-std::vector<FitName> ways_of(bool own_program) {
-    std::vector<FitName> out;
-    for (const FitName& f : fit_names())
-        if (f.fit == Fit::Fill || (f.fit == Fit::Whole) == own_program) out.push_back(f);
-    return out;
-}
-
-GameView Settings::view(const Game& g) const {
+GameView Settings::view(const Game& g, GameShape shape) const {
     const auto it = games_own.find(g.path.string());
-    return it == games_own.end() || !it->second.viewed ? GameView{} : it->second.view;
+    GameView out{Fit::Adjust, shape == GameShape::Console ? kFitSizes.fallback : kFitSizes.most};
+    if (it != games_own.end() && it->second.viewed) out = it->second.view;
+    if (shape == GameShape::Program) out.size = kFitSizes.most;
+    return out;
 }
 
 // Changes the settings of a game, removing the entry if everything is back to default.

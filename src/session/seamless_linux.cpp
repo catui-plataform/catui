@@ -370,7 +370,7 @@ public:
     double sample_rate() const override { return 0; }
     bool running() const override { return state_ && !state_->exited; }
     bool pointer() const override { return !(state_ && state_->cursor_hidden); }
-    bool fills() const override { return true; }
+    GameShape shape() const override { return GameShape::Program; }
     std::function<std::vector<int>()> processes() const override {
         return [token = token_] {
             std::vector<int> out;
