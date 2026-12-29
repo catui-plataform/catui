@@ -81,6 +81,25 @@ float edge_distance(float x, float y, float w, float h, float radius);
 bool in_round(int x, int y, int w, int h, int radius);
 bool on_rim(int x, int y, int w, int h, int radius);
 
+// Fade at the ends of a scrolling list (EdgeMelt): visible area, depth of the fade, and how much each end
+// fades from 0 to 1. sides is for horizontal lists.
+struct Melt {
+    float x = 0, y = 0, w = 0, h = 0, deep = 0, first = 0, last = 0;
+    bool sides = false;
+    float seen(float px, float py) const {  // Opacity at a position, from 0 to 1.
+        if (deep <= 0 || px < x || py < y || px >= x + w || py >= y + h) return 1;
+        const float at = sides ? px - x : py - y, end = (sides ? w : h) - at;
+        auto left = [&](float from, float strength) {
+            const float d = std::clamp(1 - from / deep, 0.f, 1.f);
+            return 1 - d * d * (3 - 2 * d) * strength;
+        };
+        return left(at, first) * left(end, last);
+    }
+    // The same, once the area it's in is scaled around cx, cy and moved down.
+    Melt stretched(float cx, float cy, float size, float tall, float down) const {
+        return {cx + (x - cx) * size, cy + (y - cy) * tall + down, w * size, h * tall, deep * (sides ? size : tall), first, last, sides};
+    }
+};
 // Glass panel (draw_panel). The presenter draws the blurred backdrop below the canvas, with
 // refraction and highlights at the edges depending on GlassLook. In canvas pixels, clip is the
 // visible area.
@@ -92,22 +111,7 @@ struct Glass {
     // for previews.
     std::shared_ptr<const Image> behind;
     float bx = 0, by = 0, bw = 0, bh = 0;
-    // Fade at the ends of a scrolling list (EdgeMelt): visible area, depth of the fade, and how
-    // much each end fades from 0 to 1. sides is for horizontal lists. The glass is drawn by the
-    // presenter, so it has to be faded separately.
-    struct Melt {
-        float x = 0, y = 0, w = 0, h = 0, deep = 0, first = 0, last = 0;
-        bool sides = false;
-    } melt = {};
-    float seen(float px, float py) const {  // Opacity at a position, from 0 to 1.
-        if (melt.deep <= 0 || px < melt.x || py < melt.y || px >= melt.x + melt.w || py >= melt.y + melt.h) return 1;
-        const float at = melt.sides ? px - melt.x : py - melt.y, end = (melt.sides ? melt.w : melt.h) - at;
-        auto left = [&](float from, float strength) {
-            const float d = std::clamp(1 - from / melt.deep, 0.f, 1.f);
-            return 1 - d * d * (3 - 2 * d) * strength;
-        };
-        return left(at, melt.first) * left(end, melt.last);
-    }
+    Melt melt = {};  // The glass is drawn by the presenter, so it has to be faded separately.
 };
 // Glass settings. 0 disables it, 1 is frosted (blur), 2 is liquid (blur, refraction and
 // highlights).
@@ -124,6 +128,14 @@ struct Fine {
     // Canvas content below an image with transparency, like a logo. Needed because the presenter
     // draws the image below the canvas. Null if the image is opaque.
     std::shared_ptr<const Image> under;
+    // The image fades by itself at the ends of a list, or what's behind the panel would show through it.
+    // panel: opacity of the panel, which the canvas already has over the image.
+    Melt melt = {};
+    float panel = 0;
+    float seen(float px, float py) const {
+        const float left = melt.seen(px, py);
+        return left / std::max(1e-4f, 1 - panel * (1 - left));
+    }
 };
 
 struct Sheet {
@@ -214,8 +226,8 @@ public:
     // replaces the backdrop.
     void glass(const Rect& r, int radius, float alpha = 1, std::shared_ptr<const Image> behind = nullptr, const Rect& at = {});
     const std::vector<Glass>& glasses() const { return glasses_; }
-    // Fades the glass panels added after `from`, except those that already fade.
-    void melt_glass(size_t from, const Glass::Melt& melt);
+    // Fades the glass panels and the fine images added after these, except those that already fade.
+    void melt(size_t glasses, size_t fines, const Melt& melt, float panel);
     // For each pixel, 1 + the index of the fine image below it, or 0.
     const std::vector<uint8_t>& holes() const { return holes_; }
     void forget_fines();
@@ -298,8 +310,8 @@ public:
 private:
     Rect band_;
     Image behind_;
-    // Number of glass panels before the list was drawn, so only the new ones fade.
-    size_t glasses_ = 0;
+    // How many there were before the list was drawn, so only the new ones fade.
+    size_t glasses_ = 0, fines_ = 0;
 };
 
 // Caches a drawing until its key changes. An empty key disables the cache.

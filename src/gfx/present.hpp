@@ -68,7 +68,7 @@ private:
     uint32_t post_ = 0, post_fbo_ = 0, target_ = 0;
     std::vector<Color> sent_;  // Last canvas uploaded, to skip identical frames.
     Rect post_size_;
-    int u_rect_ = -1, u_size_ = -1, u_sharp_ = -1, u_backdrop_ = -1, u_place_ = -1, u_part_ = -1, u_index_ = -1, u_clear_ = -1, u_dalton_ = -1;
+    int u_rect_ = -1, u_size_ = -1, u_sharp_ = -1, u_backdrop_ = -1, u_place_ = -1, u_part_ = -1, u_index_ = -1, u_clear_ = -1, u_dalton_ = -1, u_band_ = -1, u_melt_ = -1, u_panel_ = -1;
     std::string renderer_;
     uint64_t game_serial_ = ~0ull, backdrop_serial_ = ~0ull;
     bool backdrop_fine_ = false;  // The backdrop texture uses linear filtering (wallpaper).

@@ -584,6 +584,8 @@ It opens on the last part used. The rows are in groups, each in a darker box. Tw
 
 Every scrolling list fades at its ends (`EdgeMelt`). Each pixel near the end returns to what was there before the rows were drawn, including its alpha. It does not fade to the theme colour, because glass has a different colour over a game. The glass of the rows, which is drawn below the canvas, fades with them (`Glass::melt`); otherwise its edges were visibly cut. The fade is at full strength as soon as anything is hidden, because a row that is simply cut looks like a bug.
 
+A fine picture fades by itself (`Fine::melt`), as the glass does. The canvas alone cannot hide it: it is under a panel that may be see-through, and at a scale that is not whole the picture reaches a bit past its hole, so a line of it was left at the end of the list. The presenter shows as much of it in each window pixel as the canvas pixels blended there let through.
+
 ### Core options
 
 The options of a core are the ones it declares (`RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2`, v1 or the old variables, in the player's language if available), read in the same way as RetroArch. No list is written by hand for any core. They are stored as `GameOptions` (`session.hpp`): groups and options with their values, their default and whether they are currently visible (`SET_CORE_OPTIONS_DISPLAY`).

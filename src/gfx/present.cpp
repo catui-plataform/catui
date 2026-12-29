@@ -195,8 +195,8 @@ void main() {
 // 2: repeating backdrop. u_size is in window pixels, u_backdrop has the offset and scale.
 // 3: fine image, only where u_holes has its index. u_place is its position in canvas pixels, u_part
 //    the visible part and u_size its size relative to the drawn area. At fractional scales the
-//    canvas blends the edges of the hole with what's below, so the image has to extend a bit
-//    further.
+//    canvas blends the edges of the hole with what's around it, so the image covers those window
+//    pixels too, by as much as the canvas lets it through there.
 // 4: wallpaper, linear filtering over the whole window. u_part is the visible part.
 static const char* kFragment = R"(uniform sampler2D u_image;
 uniform sampler2D u_holes;
@@ -208,6 +208,10 @@ uniform vec4 u_part;
 uniform float u_index;
 uniform sampler2D u_under;
 uniform float u_clear;
+uniform sampler2D u_canvas;
+uniform vec4 u_band;  // Fine::melt, in canvas pixels
+uniform vec4 u_melt;  // depth, amount at the start and end, horizontal
+uniform float u_panel;
 uniform mat3 u_dalton;  // u_sharp 9: color blindness filter (daltonize)
 in vec2 v_uv;
 out vec4 o_color;
@@ -234,7 +238,16 @@ float hole(vec2 p) {  // 1 + index of the fine image at this position, or 0
     ivec2 cell = ivec2(floor(p)), size = textureSize(u_holes, 0);
     return any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, size)) ? 0.0 : texelFetch(u_holes, cell, 0).r * 255.0;
 }
-bool mine(vec2 p) { return abs(hole(p) - u_index) < 0.5; }
+float melted(float from, float strength) {
+    float d = clamp(1.0 - from / u_melt.x, 0.0, 1.0);
+    return 1.0 - d * d * (3.0 - 2.0 * d) * strength;
+}
+float seen(vec2 p) {  // Fine::seen
+    vec2 q = p - u_band.xy;
+    if (u_melt.x <= 0.0 || q.x < 0.0 || q.y < 0.0 || q.x >= u_band.z || q.y >= u_band.w) return 1.0;
+    float left = u_melt.w > 0.5 ? melted(q.x, u_melt.y) * melted(u_band.z - q.x, u_melt.z) : melted(q.y, u_melt.y) * melted(u_band.w - q.y, u_melt.z);
+    return left / max(1.0 - u_panel * (1.0 - left), 1e-4);
+}
 void main() {
     vec2 p = v_uv * u_size;
     if (u_sharp > 8.5) {  // color blindness filter
@@ -245,13 +258,24 @@ void main() {
         o_color = vec4(texture(u_image, mix(u_part.xy, u_part.zw, v_uv)).rgb, 1.0);
     } else if (u_sharp > 2.5) {
         vec2 uv = (v_uv - 0.5) * u_size + 0.5, at = u_place.xy + uv * u_place.zw;
-        vec2 e = 0.49 * fwidth(at);  // slightly less than half a window pixel, so nothing is blended at integer scales
-        if (!mine(at) && (hole(at) > 0.5 || !(mine(at - e) || mine(at + e) || mine(at + vec2(e.x, -e.y)) || mine(at + vec2(-e.x, e.y))))) discard;
+        // The canvas pixels blended here: how much they cover together, and how much of the image is
+        // seen through those that belong to it.
+        vec2 q = sharp(at) - 0.5, first = floor(q + 0.001), part = max(q - first, 0.0);
+        float cover = 0.0, shown = 0.0;
+        for (int i = 0; i < 4; ++i) {
+            vec2 to = vec2(float(i & 1), float(i >> 1)), w = mix(1.0 - part, part, to);
+            if (w.x * w.y < 0.002) continue;
+            vec2 cell = first + to + 0.5;
+            float a = texelFetch(u_canvas, clamp(ivec2(cell), ivec2(0), textureSize(u_canvas, 0) - 1), 0).a;
+            cover += w.x * w.y * a;
+            if (abs(hole(cell) - u_index) < 0.5) shown += w.x * w.y * (1.0 - a) * seen(cell);
+        }
+        if (shown <= 0.0) discard;
         vec4 c = texture(u_image, mix(u_part.xy, u_part.zw, uv));  // premultiplied alpha
         ivec2 last = textureSize(u_under, 0) - 1;
         vec4 under = u_clear > 0.5 ? texelFetch(u_under, clamp(ivec2(floor(uv * vec2(last + 1))), ivec2(0), last), 0) : vec4(0.0, 0.0, 0.0, 1.0);
         float a = c.a + under.a * (1.0 - c.a);  // below 1 the backdrop and the glass are visible
-        o_color = vec4((c.rgb + under.rgb * under.a * (1.0 - c.a)) / max(a, 1e-4), a);
+        o_color = vec4((c.rgb + under.rgb * under.a * (1.0 - c.a)) / max(a, 1e-4), a * min(shown / max(1.0 - cover, 1e-4), 1.0));
     } else if (u_sharp > 1.5) {
         o_color = vec4(smooth_at(sharp((p - u_backdrop.xy) / u_backdrop.z), true).rgb, 1.0);
     } else if (u_sharp > 0.5) {
@@ -296,7 +320,7 @@ uniform vec3 u_shape;       // radius, refraction width, alpha
 uniform vec3 u_kind;        // kind, refraction, sheen
 uniform float u_shadow;     // GlassLook::shadow
 uniform vec4 u_own;         // position of the custom background (Glass::behind), empty to use the backdrop
-uniform vec4 u_band;        // visible area of a fading list (Glass::Melt), in window pixels
+uniform vec4 u_band;        // visible area of a fading list (Melt), in window pixels
 uniform vec4 u_melt;        // depth, amount at the start and end, horizontal
 in vec2 v_uv;
 out vec4 o_color;
@@ -434,10 +458,12 @@ bool Presenter::init(SDL_Window* window) {
     u_index_ = gl::GetUniformLocation(program_, "u_index");
     u_clear_ = gl::GetUniformLocation(program_, "u_clear");
     u_dalton_ = gl::GetUniformLocation(program_, "u_dalton");
+    u_band_ = gl::GetUniformLocation(program_, "u_band"), u_melt_ = gl::GetUniformLocation(program_, "u_melt"), u_panel_ = gl::GetUniformLocation(program_, "u_panel");
     gl::UseProgram(program_);
     gl::Uniform1i(gl::GetUniformLocation(program_, "u_image"), 0);
     gl::Uniform1i(gl::GetUniformLocation(program_, "u_holes"), 1);
     gl::Uniform1i(gl::GetUniformLocation(program_, "u_under"), 2);
+    gl::Uniform1i(gl::GetUniformLocation(program_, "u_canvas"), 3);
     if (!(plain_ = build(kVertex, kPlain, error))) log("shader of a whole scale: %s", error.c_str());
     else u_plain_rect_ = gl::GetUniformLocation(plain_, "u_rect"), u_plain_part_ = gl::GetUniformLocation(plain_, "u_part");
     // Glass is optional, panels are drawn solid without it.
@@ -808,7 +834,7 @@ void Presenter::draw(const Canvas& canvas, const Layout& l, const Frame* game, c
     gl::BlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     // With i < 0, uses an existing `texture`. The game's screen filter replaces the default shader.
     Filter* through = wear.id.empty() ? nullptr : filter(wear.id);
-    auto layer = [&](int i, const uint32_t* pixels, int w, int h, int stride, bool fresh, const Rect& r, float mode, bool bgra = false, uint32_t texture = 0) {
+    auto send = [&](int i, const uint32_t* pixels, int w, int h, int stride, bool fresh, bool bgra, uint32_t texture) {
         gl::BindTexture(GL_TEXTURE_2D, i < 0 ? texture : textures_[i]);
         const GLenum format = bgra ? GL_BGRA : GL_RGBA;
         if (i >= 0) gl::PixelStorei(GL_UNPACK_ROW_LENGTH, stride);
@@ -823,6 +849,9 @@ void Presenter::draw(const Canvas& canvas, const Layout& l, const Frame* game, c
             gl::TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, format, GL_UNSIGNED_BYTE, pixels);
             sizes_[i] = {0, 0, w, h};
         } else if (fresh) gl::TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, format, GL_UNSIGNED_BYTE, pixels);
+    };
+    auto layer = [&](int i, const uint32_t* pixels, int w, int h, int stride, bool fresh, const Rect& r, float mode, bool bgra = false, uint32_t texture = 0) {
+        send(i, pixels, w, h, stride, fresh, bgra, texture);
         if (mode == 1 && through) {
             gl::UseProgram(through->program);
             gl::Uniform4f(through->u_rect, 2.f * r.x / ww - 1, 1 - 2.f * r.y / wh, 2.f * r.w / ww, -2.f * r.h / wh);
@@ -920,7 +949,6 @@ void Presenter::draw(const Canvas& canvas, const Layout& l, const Frame* game, c
             gl::ClearColor(0, 0, 0, 1), gl::Clear(GL_COLOR_BUFFER_BIT);
             if (!shared || texture) layer(shared ? -1 : 1, game->pixels, game->width, game->height, game->stride, false, r, 1, game->bgra, texture);
         });
-    draw_fines(canvas, l, ww, wh);  // Part of the interface, so draw them on top of the game.
     // Skip the upload if the canvas didn't change. Only checked when it's likely
     // (Canvas::maybe_same), otherwise the comparison costs more than it saves.
     const std::vector<Color>& px = canvas.image().px;
@@ -944,7 +972,9 @@ void Presenter::draw(const Canvas& canvas, const Layout& l, const Frame* game, c
             }
         }
     } else if (!sent_.empty()) sent_.clear(), sent_.shrink_to_fit();
-    layer(0, px.data(), canvas.w(), canvas.h(), canvas.w(), changed, whole, 0);
+    send(0, px.data(), canvas.w(), canvas.h(), canvas.w(), changed, false, 0);
+    draw_fines(canvas, l, ww, wh);  // Part of the interface, so draw them on top of the game.
+    layer(0, px.data(), canvas.w(), canvas.h(), canvas.w(), false, whole, 0);
     if (target_) {  // Apply the color blindness filter to the whole frame.
         gl::BindFramebuffer(GL_FRAMEBUFFER, 0);
         gl::Viewport(0, 0, ww, wh);
@@ -1062,6 +1092,7 @@ void Presenter::draw_fines(const Canvas& canvas, const Layout& l, int ww, int wh
         sizes_[3] = {0, 0, canvas.w(), canvas.h()};
     } else gl::TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, canvas.w(), canvas.h(), GL_RED, GL_UNSIGNED_BYTE, canvas.holes().data());
     gl::PixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    gl::ActiveTexture(GL_TEXTURE3), gl::BindTexture(GL_TEXTURE_2D, textures_[0]);
     gl::ActiveTexture(GL_TEXTURE0);
     gl::Uniform1f(u_sharp_, 3);
     for (size_t i = 0; i < fines.size(); ++i) {
@@ -1098,6 +1129,7 @@ void Presenter::draw_fines(const Canvas& canvas, const Layout& l, int ww, int wh
         gl::Uniform4f(u_part_, f.u0, f.v0, f.u1, f.v1);
         gl::Uniform1f(u_index_, float(i + 1));
         gl::Uniform1f(u_clear_, f.under ? 1.f : 0.f);
+        gl::Uniform4f(u_band_, f.melt.x, f.melt.y, f.melt.w, f.melt.h), gl::Uniform4f(u_melt_, f.melt.deep, f.melt.first, f.melt.last, f.melt.sides ? 1.f : 0.f), gl::Uniform1f(u_panel_, f.panel);
         if (f.under) {
             if (unders_.size() <= i) unders_.resize(i + 1, 0);
             gl::ActiveTexture(GL_TEXTURE2);
@@ -1194,7 +1226,7 @@ static void compose_glass(const Canvas& canvas, const Layout& l, Image& out) {
         for (int y = y0; y < y1; ++y)
             for (int x = x0; x < x1; ++x) {
                 const float px = float(x) + 0.5f, py = float(y) + 0.5f, qx = px - gx - gw / 2, qy = py - gy - gh / 2, d = sd(qx, qy);
-                const float cover = std::clamp(0.5f - d, 0.f, 1.f) * g.alpha * g.seen(px / s, py / s);
+                const float cover = std::clamp(0.5f - d, 0.f, 1.f) * g.alpha * g.melt.seen(px / s, py / s);
                 if (cover <= 0) continue;
                 float c[3];
                 if (look.kind < 2)
@@ -1332,7 +1364,7 @@ Image compose(const Canvas& canvas, const Layout& l, const Frame* game, const Re
                     const float mine = mean([&](int sx, int sy) { return float(p.at(sx, sy) >> i & 255) * float(p.at(sx, sy) >> 24) / 255; });
                     c |= uint32_t(std::clamp(mine + float(below >> i & 255) * (1 - a) + 0.5f, 0.f, 255.f)) << i;
                 }
-                out.at(x, y) = c;
+                out.at(x, y) = mix(out.at(x, y), c, f.seen(float(cx) + 0.5f, float(cy) + 0.5f));
             }
     for (int y = 0; y < wh; ++y)
         for (int x = 0; x < ww; ++x)

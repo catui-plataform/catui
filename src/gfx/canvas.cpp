@@ -233,9 +233,11 @@ void Canvas::glass(const Rect& r, int radius, float alpha, std::shared_ptr<const
                         float(at.x), float(at.y), float(at.w), float(at.h)});
 }
 
-void Canvas::melt_glass(size_t from, const Glass::Melt& melt) {
-    for (size_t i = from; i < glasses_.size(); ++i)
+void Canvas::melt(size_t glasses, size_t fines, const Melt& melt, float panel) {
+    for (size_t i = glasses; i < glasses_.size(); ++i)
         if (glasses_[i].melt.deep <= 0) glasses_[i].melt = melt;
+    for (size_t i = fines; i < fines_.size(); ++i)
+        if (fines_[i].melt.deep <= 0) fines_[i].melt = melt, fines_[i].panel = panel;
 }
 
 void Canvas::restore(const Image& whole) { image_ = whole, forget_fines(); }
@@ -445,9 +447,13 @@ void Canvas::toward(const Image& src, int x, int y, float amount) {
         const size_t row = size_t(dy) * size_t(image_.w) + size_t(a.x);
         // Premultiplied alpha, so transparent pixels don't add color.
         for (int i = 0; i < a.w; ++i) {
-            // Over a fine image, blend with the color that's visible there and fade the image by
-            // the same amount.
-            const Color f = !fines_.empty() && holes_[row + size_t(i)] ? over(from[i], backdrop_at(a.x + i, dy)) | 0xff000000u : from[i];
+            const Color f = from[i];
+            if (f == to[i]) continue;
+            // The fine image fades by itself (Fine::melt), but not its low resolution copy.
+            if (!fines_.empty() && holes_[row + size_t(i)]) {
+                const float left = (1 - k) / std::max(1e-4f, 1 - k * float(f >> 24) / 255);
+                small_.px[row + size_t(i)] = mix(backdrop_at(a.x + i, dy), small_.px[row + size_t(i)], left) | 0xff000000u;
+            }
             const float fa = float(f >> 24) / 255, ta = float(to[i] >> 24) / 255, oa = ta + (fa - ta) * k;
             if (oa <= 0) {
                 to[i] = 0;
@@ -632,8 +638,7 @@ void Canvas::stretch(const Canvas& src, const Rect& r, float size, float tall, f
         if (clip.w < 1 || clip.h < 1 || glasses_.size() >= 64 || g.alpha * alpha <= 0) continue;
         glasses_.push_back({cx + (g.x - cx) * size, cy + (g.y - cy) * tall + down, g.w * size, g.h * tall, g.radius * std::min(size, tall), clip, g.alpha * alpha,
                             g.behind, cx + (g.bx - cx) * size, cy + (g.by - cy) * tall + down, g.bw * size, g.bh * tall,
-                            {cx + (g.melt.x - cx) * size, cy + (g.melt.y - cy) * tall + down, g.melt.w * size, g.melt.h * tall, g.melt.deep * (g.melt.sides ? size : tall),
-                             g.melt.first, g.melt.last, g.melt.sides}});
+                            g.melt.stretched(cx, cy, size, tall, down)});
     }
     if (src.fines_.empty()) return stretch(src.image_, r, size, tall, down, alpha);
     uint8_t to[256] = {};  // New index of each fine image, assigned when it's first used.
@@ -650,6 +655,7 @@ void Canvas::stretch(const Canvas& src, const Rect& r, float size, float tall, f
             if (holes_.size() != image_.px.size()) holes_.assign(image_.px.size(), 0), small_ = Image(w(), h());
             Fine f = src.fines_[size_t(id) - 1];
             f.x = cx + (f.x - cx) * size, f.y = cy + (f.y - cy) * tall + down, f.w *= size, f.h *= tall;
+            f.melt = f.melt.stretched(cx, cy, size, tall, down);
             if (f.under) {  // Combine what's below the image in both canvases.
                 const Image& was = *f.under;
                 auto under = std::make_shared<Image>(std::max(1, int(std::lround(f.w))), std::max(1, int(std::lround(f.h))));
@@ -1034,20 +1040,20 @@ void drop_last_letter(std::string& s) {
 }
 
 void EdgeMelt::keep(const Canvas& c, const Rect& r) {
-    band_ = intersect(r, c.bounds()), glasses_ = c.glasses().size();
+    band_ = intersect(r, c.bounds()), glasses_ = c.glasses().size(), fines_ = c.fines().size();
     behind_ = Image(std::max(0, band_.w), std::max(0, band_.h));
     for (int y = 0; y < behind_.h; ++y) std::copy_n(&c.image().px[size_t(band_.y + y) * size_t(c.w()) + size_t(band_.x)], behind_.w, &behind_.px[size_t(y) * size_t(behind_.w)]);
 }
 
 void EdgeMelt::draw(Canvas& c, int above, int below, bool sides) const {
     const int deep = std::min(36, (sides ? band_.w : band_.h) / 4);
-    if (deep <= 0) return;
+    if (deep <= 0 || behind_.empty()) return;
     // Reaches full strength after 6 pixels, otherwise a slightly cut row looks broken.
     auto whole_at = [](int left) {
         const float k = std::clamp(float(left) / 6.f, 0.f, 1.f);
         return k * k * (3 - 2 * k);
     };
-    c.melt_glass(glasses_, {float(band_.x), float(band_.y), float(band_.w), float(band_.h), float(deep), whole_at(above), whole_at(below), sides});
+    c.melt(glasses_, fines_, {float(band_.x), float(band_.y), float(band_.w), float(band_.h), float(deep), whole_at(above), whole_at(below), sides}, float(behind_.at(band_.w / 2, band_.h / 2) >> 24) / 255);
     if (sides) {
         Image column(1, band_.h);
         auto melt = [&](bool left_end, int left) {
