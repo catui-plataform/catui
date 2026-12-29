@@ -109,11 +109,16 @@ void AccountSync::update(App& app) {
     if (step_ != Step::Idle || app.time < quiet_) return;
     for (const Doc doc : {Settings, Home, Page}) {
         if (!due_[doc]) continue;
-        // Don't replace what the player is changing.
-        if (doc == Settings ? screen == "settings" : (screen == "home" || screen == "profile") && app.screen().goes_back()) continue;
+        // Don't replace what the player is changing. Settings can still be sent if there is nothing new to take.
+        if (doc == Settings ? screen == "settings" && outdated(doc) : (screen == "home" || screen == "profile") && app.screen().goes_back()) continue;
         if (doc != Settings && app.library.scanning()) continue;
         return begin(app, doc);
     }
+}
+
+bool AccountSync::outdated(Doc doc) const {
+    const auto it = versions_.find(kNames[doc]);
+    return it != versions_.end() && it->second > 0 && it->second != int(state_[kNames[doc]]["version"].as_int());
 }
 
 void AccountSync::begin(App& app, Doc doc) {
@@ -125,7 +130,7 @@ void AccountSync::begin(App& app, Doc doc) {
     if (doc == Settings) data_ = settings_now(app), pieces_.clear(), changed = data_.dump() != known["data"].dump();
     else mark_ = mark(app, doc), changed = known["mark"].str_or("") != mark_ && fs::exists(HomeLayout::file(doc == Page), ec);
     // Settings are merged. A layout can't be, so the one changed last on this device wins.
-    if (theirs != mine && theirs > 0 && (doc == Settings || !mine || !changed)) {
+    if (outdated(doc) && (doc == Settings || !mine || !changed)) {
         step_ = Step::Take;
         return app.friends.ask_saved(Json(Json::Object{{"type", "take"}, {"what", kNames[doc]}}));
     }
@@ -164,7 +169,8 @@ void AccountSync::hear(App& app) {
         versions_[kNames[doc_]] = version;
         if (type == "took") {
             idle(app.time);
-            if (doc_ == Settings) take_settings(app, j["data"], version);
+            if (doc_ == Settings && app.on("settings")) due_[doc_] = true;
+            else if (doc_ == Settings) take_settings(app, j["data"], version);
             else if (std::as_const(state_)[kNames[doc_]]["version"].as_int() && std::as_const(state_)[kNames[doc_]]["mark"].str_or("") != mark(app, doc_)) due_[doc_] = true;
             else if (app.screen().goes_back() && (app.on("home") || app.on("profile"))) due_[doc_] = true;
             else take_layout(app, doc_, j["data"], version);

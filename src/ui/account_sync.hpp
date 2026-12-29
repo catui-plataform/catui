@@ -34,6 +34,7 @@ private:
     };
     void open(App& app);
     void begin(App& app, Doc doc);
+    bool outdated(Doc doc) const;  // The account has a version this device didn't take yet.
     void hear(App& app);
     void idle(double until) { step_ = Step::Idle, quiet_ = until; }
     void keep(App& app);

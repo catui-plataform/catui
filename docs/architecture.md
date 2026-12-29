@@ -1011,6 +1011,7 @@ Custom profile pictures are sent as pixels (32 x 32), never as a file, so nothin
 `AccountSync` (`ui/account_sync`) keeps three things in the account: `settings`, `home` and `page`. They are the same on every device, and come back after a new installation. Each has a version on the server, which only accepts a change made from the last one.
 
 - **Settings** are merged one by one with the last version both sides had (`synced.json`), so changes made on two devices are both kept. The lists of keys are beside `Settings::shared`. Folders, cores, wallpapers and the options of a single game are not included, because they only make sense where the files are.
+- While the settings screen is open, changes are sent but nothing is taken, so what the player is changing is never replaced. If the account has a newer version, both wait until the screen is closed.
 - **Settings that depend on the device** (low-end mode, core options, volumes) are kept for each system and only applied to a new installation. Two Android devices may need different values.
 - **The iiDB key** belongs to the profile that typed it (`own_iidb_key`). Otherwise signing in on the computer of a friend would copy their key to the account.
 - **The home and the page** cannot be merged. If both sides changed, the device that syncs last wins. The first time on a device the account wins, and what was there is kept as `home.json.before-account`.
