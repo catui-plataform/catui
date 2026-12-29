@@ -120,17 +120,8 @@ const std::vector<Command>& commands() {
         {"hold", "Buttons of the game held from now on, as on a pad: a b x y up down left right l r l2 r2 l3 r3 start select. Empty lets go.",
          {{"buttons", "string", "apart by spaces or commas: \"a start\""}},
          [](Host& h, const Json& a) {
-             uint16_t held = 0;
-             std::string list = a["buttons"].str_or("") + " ", one;
-             for (char c : list)
-                 if (c == ' ' || c == ',') {
-                     if (one.empty()) continue;
-                     int at = 0;
-                     while (at < int(Pad::Count) && one != name_of(Pad(at))) ++at;
-                     if (at == int(Pad::Count)) return fail("not a button of a pad: " + one);
-                     held |= uint16_t(1 << at), one.clear();
-                 } else one += c;
-             return h.app.input.held_outside = held, done(h);
+             const std::string wrong = h.app.input.hold_outside(a["buttons"].str_or(""));
+             return wrong.empty() ? done(h) : fail("not a button of a pad: " + wrong);
          }},
         {"plug", "Plugs in a controller that is not there: xbox, playstation or nintendo. It is seen in the order of the players and in the test of the controller.",
          {{"name", "string", "xbox, playstation or nintendo"}},

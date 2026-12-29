@@ -127,6 +127,7 @@ static int run(First first, std::vector<std::string> script = {}, const std::str
                             else log("no game like %s", word.substr(5).c_str());
                         } else if (word.rfind("enter:", 0) == 0) app.enter_party(party_code(word.substr(6)));
                         else if (word.rfind("party:", 0) == 0) app.fake_party(word.substr(6));
+                        else if (word.rfind("hold:", 0) == 0) app.input.hold_outside(word.substr(5));
                         else script_at = app.time + std::atof(word.c_str()), since = app.time, drawn = 0, std::fill(std::begin(spent), std::end(spent), 0.0);
                     }
                     const uint64_t t0 = SDL_GetTicksNS();

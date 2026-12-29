@@ -117,6 +117,9 @@ public:
     std::string typed;  // Text typed or pasted since it was last consumed.
     std::string dropped;
     uint16_t held_outside = 0;
+    // Holds these buttons of the game, named by name_of and separated by spaces, commas or +. Returns the
+    // name that is wrong, if there is one, and then nothing changes.
+    std::string hold_outside(const std::string& buttons);
     bool using_gamepad() const { return gamepad_last_; }
     // The last thing used was a finger. Unlike mouse.touch, typing on a keyboard also clears it.
     bool finger = false;

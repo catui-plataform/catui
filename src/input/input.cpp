@@ -80,6 +80,22 @@ static Act button_act(uint8_t button) {
     return Act::None;
 }
 
+std::string Input::hold_outside(const std::string& buttons) {
+    uint16_t held = 0;
+    for (size_t from = 0; from <= buttons.size();) {
+        const size_t to = std::min(buttons.find_first_of(" ,+", from), buttons.size());
+        const std::string one = buttons.substr(from, to - from);
+        from = to + 1;
+        if (one.empty()) continue;
+        int at = 0;
+        while (at < int(Pad::Count) && one != name_of(Pad(at))) ++at;
+        if (at == int(Pad::Count)) return one;
+        held |= uint16_t(1 << at);
+    }
+    held_outside = held;
+    return {};
+}
+
 const char* name_of(PadKind kind) { return kind == PadKind::PlayStation ? "playstation" : kind == PadKind::Nintendo ? "nintendo" : "xbox"; }
 
 static PadKind kind_of(SDL_JoystickID pad) {
