@@ -24,6 +24,7 @@
 #include "library/app_art.hpp"
 #include "library/art.hpp"
 #include "library/library.hpp"
+#include "library/drivers.hpp"
 #include "library/mods.hpp"
 #include "library/proton.hpp"
 #include "library/steam.hpp"
@@ -386,6 +387,7 @@ public:
     Updates updates;
     Mods mods;
     Placing placing;
+    Drivers drivers;
     Mixer mixer;
     Input input;
     Canvas canvas;

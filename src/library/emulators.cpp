@@ -549,6 +549,7 @@ void prepare_core(const Emulator& e, const fs::path& lossless) {
             if (f.is_symlink(ec)) fs::remove(f.path(), ec);  // The rest is of the core, like the clock of the console.
         for (const auto& f : fs::directory_iterator(bios_dir(e), ec))
             if (f.path().stem() == stem && !fs::exists(there / f.path().filename(), ec)) fs::create_symlink(f.path(), there / f.path().filename(), ec);
+        share(core_home(*core_files("eden")) / "gpu_drivers", core_home(e) / "gpu_drivers");
         return;
     }
     share(keys_dir(e), core_home(e) / "keys");

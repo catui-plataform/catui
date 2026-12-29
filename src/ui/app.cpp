@@ -1366,6 +1366,12 @@ void App::tick(double dt) {
         rescan();
     }
     if (!placing.trouble.empty()) alert(std::exchange(placing.trouble, ""));
+    drivers.update();
+    if (!drivers.done.empty()) {
+        notices.push(*this, NoticeKind::Download, tr("driver da gpu", "gpu driver"), tr("instalado: ", "installed: ") + std::exchange(drivers.done, ""));
+        for (const char* core : {"eden", "armsx2"}) library.forget_options(core);
+    }
+    if (!drivers.trouble.empty()) mixer.sfx("back"), alert(std::exchange(drivers.trouble, ""));
     // No background work while a game is running.
     if (visible && !open_game() && !on("loading")) {
         library.fetch_media(), animations.update();

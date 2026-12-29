@@ -638,6 +638,11 @@ const GameOptions& Library::core_options(const Core& core) {
     return now.options;
 }
 
+void Library::forget_options(const std::string& id) {
+    for (const Core& core : cores_)
+        if (core.id == id) core_options_.erase(core.path);
+}
+
 // PC games have thousands of small .bin files
 static bool too_small(const fs::directory_entry& file) {
     std::error_code ec;

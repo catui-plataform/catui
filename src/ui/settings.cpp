@@ -522,6 +522,10 @@ std::vector<Option> core_all_options(App& app, const std::string& id);
 
 void switch_files(std::vector<Option>& page, const std::string& id);
 void bios_files(std::vector<Option>& page, const Emulator& of);
+// Of the cores that can use the drivers of the player: "eden_gpu_driver"...
+bool is_driver(const GameOption& o) { return o.key.ends_with("_gpu_driver"); }
+std::string driver_name(App& app, const std::string& core);
+std::vector<Option> drivers_page(App& app, const std::string& core);
 
 std::vector<Option> core_page(App& app, const std::string& id) {
     const auto& cores = app.library.cores();
@@ -554,10 +558,15 @@ std::vector<Option> core_page(App& app, const std::string& id) {
                         },
                         nullptr, nullptr, kFolder});
     if (const Emulator* e = core_files(id)) e->needs & Emulator::Bios ? bios_files(page, *e) : switch_files(page, e->id);
+    if (Drivers::usable(id)) {
+        page.push_back(header("vídeo", "video"));
+        page.push_back({Option::Submenu, "driver da gpu", "gpu driver", "troque, baixe e importe; o certo muda muito o desempenho", "change, download and import; the right one changes the speed a lot",
+                        nullptr, nullptr, [id](App& app) { return driver_name(app, id); }, [id](App& app) { return drivers_page(app, id); }, kChip});
+    }
     page.push_back(header("opções", "options"));
     if (const GameOptions* options = options_of_core(app, id); options && !options->all.empty()) {
         for (const GameOption& o : options->all)
-            if (o.group == "video") page.push_back(core_option(id, o));
+            if (o.group == "video" && !(is_driver(o) && Drivers::usable(id))) page.push_back(core_option(id, o));
         page.push_back({Option::Submenu, "todas as opções do core", "all the options of the core", "o que ele declara, por grupo, como no retroarch",
                         "what it declares, by group, as in retroarch", nullptr, nullptr,
                         [options](App&) { return std::to_string(std::count_if(options->all.begin(), options->all.end(), [](const GameOption& o) { return o.group != kLosslessGroup; })); }, [id](App& app) { return core_all_options(app, id); }, kChip});
@@ -625,6 +634,100 @@ std::vector<Option> core_all_options(App& app, const std::string& id) {
         }
         for (const GameOption* o : in) page.push_back(core_option(id, *o));
     }
+    return page;
+}
+
+const GameOption* driver_option(App& app, const std::string& core) {
+    if (const GameOptions* options = options_of_core(app, core))
+        for (const GameOption& o : options->all)
+            if (is_driver(o)) return &o;
+    return nullptr;
+}
+
+std::string driver_name(App& app, const std::string& core) {
+    const GameOption* o = driver_option(app, core);
+    if (!o) return "";
+    const std::string chosen = app.settings.option(core, *o);
+    for (const auto& [id, name] : o->values)
+        if (id == chosen) return name;
+    return o->values.front().second;
+}
+
+std::vector<Option> installed_drivers(App& app, const std::string& core) {
+    std::vector<Option> page;
+    for (const GpuDriver& d : app.drivers.installed()) {
+        const std::string about = d.name + (d.version.empty() ? "" : " // " + d.version);
+        Option one{Option::Action, d.id, d.id, about, about, nullptr,
+                   [core, id = d.id](App& app, int way) {
+                       if (way) return;
+                       app.drivers.remove(id), app.library.forget_options(core);
+                       app.alert(tr("driver apagado: ", "driver deleted: ") + id);
+                   },
+                   nullptr, nullptr, kChip};
+        one.danger = true, one.button = {mask::trash, "apagar", "delete"};
+        page.push_back(one);
+    }
+    if (page.empty()) page.push_back({Option::Info, "nenhum driver instalado ainda", "no driver installed yet"});
+    return page;
+}
+
+std::vector<Option> drivers_page(App& app, const std::string& core) {
+    Drivers& drivers = app.drivers;
+    drivers.look();
+    const auto megabytes = [](int64_t bytes) { return std::to_string((bytes + (1 << 19)) >> 20) + " MB"; };
+    const std::string coming = drivers.coming(), gpu = Drivers::gpu();
+    Option card{Option::Card, gpu, gpu, "o driver que os jogos deste core usam", "the driver the games of this core use"};
+    card.icon = kChip;
+    card.chips = {std::to_string(drivers.installed().size()) + tr(drivers.installed().size() == 1 ? " instalado" : " instalados", " installed")};
+    if (!coming.empty()) card.progress = drivers.progress(), card.doing = coming;
+    std::vector<Option> page{card};
+    if (const GameOption* o = driver_option(app, core)) {
+        Option which = core_option(core, *o);
+        which.pt = "driver em uso", which.en = "driver in use", which.about_pt = "vale quando o jogo for aberto de novo", which.about_en = "applies when the game is opened again";
+        which.roomy = true;
+        page.push_back(which);
+    }
+    Option import{Option::Action, "importar um driver", "import a driver", "um zip do turnip, ou de outro driver do adrenotools", "a zip of turnip, or of another driver for adrenotools", nullptr,
+                  [](App&, int way) {
+                      if (!way) choose_file("driver", "zip", home_dir());
+                  },
+                  nullptr, nullptr, kFolder};
+    import.answer = [](App& app, const std::string& file) { app.drivers.bring(file); };
+    page.push_back(import);
+    // A page of its own, so the list below doesn't move when one is installed.
+    page.push_back({Option::Submenu, "instalados", "installed", "ver e apagar os que já estão aqui", "see and delete the ones already here", nullptr, nullptr,
+                    [](App& app) { return std::to_string(app.drivers.installed().size()); }, [core](App& app) { return installed_drivers(app, core); }, kLayers});
+    page.push_back(header("baixar", "download"));
+    Option search{Option::Field, "pesquisar", "search", "pelo nome, por quem fez ou pela data", "by name, by who made it or by date", nullptr, nullptr, [](App& app) { return app.drivers.search; }, nullptr, kGlobe};
+    search.answer = [](App& app, const std::string& typed) { app.drivers.search = typed; };
+    page.push_back(search);
+    if (drivers.looking()) page.push_back({Option::Info, "procurando drivers...", "looking for drivers..."});
+    const GameOption* const option = driver_option(app, core);
+    const std::string wanted = lower(drivers.search), used = option ? app.settings.option(core, *option) : "";
+    int shown = 0;
+    for (const DriverOffer& offer : drivers.offers) {
+        if (!wanted.empty() && lower(offer.id + " " + offer.from + " " + offer.date).find(wanted) == std::string::npos) continue;
+        ++shown;
+        const std::string about = offer.from + " // " + offer.date + " // " + megabytes(offer.size);
+        Option one{Option::Action, offer.id, offer.id, about, about, nullptr,
+                   [core, offer](App& app, int way) {
+                       if (way) return;
+                       if (app.drivers.coming() == offer.id) return app.drivers.cancel();
+                       if (const GameOption* o = driver_option(app, core); o && app.drivers.has(offer.id)) {
+                           app.settings.choose_option(core, *o, offer.id);
+                           return app.alert(tr("em uso: ", "in use: ") + offer.id);
+                       }
+                       if (!app.drivers.coming().empty()) return app.alert(tr("espere o que já está vindo", "wait for the one already coming"));
+                       app.drivers.download(offer);
+                   },
+                   nullptr, nullptr, kChip};
+        if (coming == offer.id) one.button = {mask::stop, "cancelar", "cancel"};
+        else if (offer.id == used) one.button = {kPlay, "em uso", "in use"};
+        else if (drivers.has(offer.id)) one.button = {kPlay, "usar", "use"};
+        else one.button = {kDown, "baixar", "download"};
+        page.push_back(one);
+    }
+    if (!shown && !drivers.looking()) page.push_back({Option::Info, "nenhum driver encontrado", "no driver found"});
     return page;
 }
 

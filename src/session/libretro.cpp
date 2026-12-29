@@ -165,6 +165,10 @@ GameOptions declared_options(const std::filesystem::path& core) {
             switch (cmd) {
                 case RETRO_ENVIRONMENT_GET_LANGUAGE: return *static_cast<unsigned*>(data) = portuguese() ? RETRO_LANGUAGE_PORTUGUESE_BRAZIL : RETRO_LANGUAGE_ENGLISH, true;
                 case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION: return *static_cast<unsigned*>(data) = 2, true;
+                case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY: {  // Eden lists the GPU drivers found there.
+                    static const std::string system = (data_dir() / "system").string();
+                    return *static_cast<const char**>(data) = system.c_str(), true;
+                }
                 case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2: return *into = read_v2(*static_cast<const retro_core_options_v2*>(data), nullptr), true;
                 case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL: {
                     const auto* both = static_cast<const retro_core_options_v2_intl*>(data);

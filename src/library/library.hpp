@@ -172,6 +172,7 @@ public:
     // (catui core-options) and caches the result until the next scan. Empty if it has none or
     // crashed.
     const GameOptions& core_options(const Core& core);
+    void forget_options(const std::string& core);  // Read again when they are needed.
     bool reading_options(const Core& core) const { return core_asked_.count(core.path) && !core_failed_.count(core.path); }
     // off without a window, so scripts always give the same image
     void read_apart(bool on) { apart_ = on; }
