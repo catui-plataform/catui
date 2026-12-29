@@ -77,7 +77,7 @@ class Play final : public Screen {
 public:
     const char* name() const override { return "play"; }
     Play(App& app, const Game& game, std::unique_ptr<Session> session, LoadCard card, const std::string& back_to, double loaded)
-        : game_(game), session_(std::move(session)), back_to_(back_to), card_(std::move(card)), loaded_(loaded) {
+        : game_(game), closings_(app.closings), session_(std::move(session)), back_to_(back_to), card_(std::move(card)), loaded_(loaded) {
         processes_ = session_->processes();
         // Otherwise the program plays its own audio.
         if (session_->sample_rate() > 0) app.mixer.game_start(session_->sample_rate());
@@ -86,6 +86,7 @@ public:
         if ((along_ = app.net != nullptr)) app.net->opened(*session_);
         tell_core(app);
     }
+    ~Play() override { closings_.add(std::move(session_)); }
     bool pointer() const override { return !waiting_ && !(hide_mouse_ && !paused_) && session_->pointer(); }
     bool busy() const override { return waiting_; }
 
@@ -476,6 +477,7 @@ private:
     // Some programs take this long to compile their shaders.
     static constexpr double kWaitMost = 60;
     Game game_;
+    Closings& closings_;
     std::unique_ptr<Session> session_;
     std::string back_to_;
     LoadCard card_;

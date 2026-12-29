@@ -13,6 +13,7 @@
 #include <cstring>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "core/pack.hpp"
@@ -259,10 +260,7 @@ class Libretro final : public Session {
 public:
     Libretro() { ++g_open; }
     ~Libretro() override {
-        // Some cores crash when they are unloaded without ever getting their context (Mupen64Plus,
-        // Dolphin) or while they are still starting in a thread (PPSSPP), so let them live for a moment
-        // first. If there is no context, it's better to leave them loaded.
-        constexpr uint64_t kLeast = 1000;
+        // If there is no context, it's better to leave them loaded.
         if (loaded_ && gl_.asked() && !gl_.ready() && !shutdown_ && !start_gl()) library_ = nullptr;
         else {
             const CoreGl::Inside inside(gl_);
@@ -277,6 +275,20 @@ public:
         if (library_) SDL_UnloadObject(library_);
         if (g_active == this) g_active = nullptr, g_shaders = Shaders{};
         --g_open;
+    }
+
+    bool can_wait() const override { return true; }
+    // The others may need their context, or the thread they run in, until the end.
+    bool detach() override {
+        if (!own_threads_ || !loaded_ || shutdown_ || !gl_.ready() || SDL_GetTicks() - gl_from_ < kLeast) return false;
+        const CoreGl::Inside inside(gl_);
+        flush(), gl_.stop();
+        return true;
+    }
+    void unload() override {
+        api_.unload_game(), api_.deinit();
+        loaded_ = ready_ = false;
+        SDL_UnloadObject(std::exchange(library_, nullptr));
     }
 
     bool open(const Launch& launch, std::string& error) {
@@ -671,6 +683,9 @@ private:
         return 0;
     }
 
+    // Some cores crash when they are unloaded without ever getting their context (Mupen64Plus, Dolphin)
+    // or while they are still starting in a thread (PPSSPP), so let them live for a moment first, in ms.
+    static constexpr uint64_t kLeast = 1000;
     Launch launch_;
     CoreGl gl_;
     uint64_t gl_from_ = 0;  // When it got its context.

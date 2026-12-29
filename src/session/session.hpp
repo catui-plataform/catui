@@ -170,6 +170,12 @@ public:
     virtual void flush([[maybe_unused]] bool wait = true) {}
     virtual void pause(bool) {}  // Called when the dock opens. External programs are suspended.
     virtual void desktop(const Desktop&) {}
+    // Used to close it (Closings). can_wait: it can stay paused for a moment first.
+    // detach: leaves everything that belongs to the main thread, or returns false if it has to be closed
+    // there. After it, unload does the slow part in any thread, and nothing else is called but the destructor.
+    virtual bool can_wait() const { return false; }
+    virtual bool detach() { return false; }
+    virtual void unload() {}
     virtual bool pointer() const { return true; }
     // Asks to show the game's own window instead of frame(), so nothing has to be drawn. Called every
     // frame, returns true while that window is what the player sees.

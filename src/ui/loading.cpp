@@ -26,6 +26,7 @@ struct Job {
     bool done = false;
     // Also checked by external programs while waiting for their first frame.
     std::atomic<bool> abandoned = false;
+    std::atomic<bool> closing = false;  // Waiting for the last game.
     std::atomic<bool> steam = false, through = false;  // Waiting for Steam to open, and then for it to open the game.
     std::unique_ptr<Session> session;
     std::string error;
@@ -38,7 +39,7 @@ public:
     bool pointer() const override { return false; }
     Loading(App& app, const Game& game, Handoff from)
         : game_(game), from_(std::move(from)), card_(app, game, !from_.icon.empty()), back_to_(app.on("library") ? "library" : "home"), job_(std::make_shared<Job>()) {
-        app.drop_kept_game();
+        app.drop_kept_game(), app.closings.hurry();
         const Emulator* files = game.emulator.empty() ? core_files(game.core_id) : nullptr;
         const Emulator* own = game.emulator.empty() ? files : emulator(game.emulator_id);
         if (own && own->app) {
@@ -54,13 +55,14 @@ public:
             launch.options = app.net->start().options;
             if (!app.net->hosts()) launch.save.clear();
         }
-        std::thread([job = job_, launch, own, files, lossless = app.lossless_dll, steam = app.steam.start_of(launch.game, app.settings.steam_opens)]() mutable {
+        std::thread([job = job_, launch, own, files, left = app.closings.left(), lossless = app.lossless_dll, steam = app.steam.start_of(launch.game, app.settings.steam_opens)]() mutable {
             std::string error;
             std::unique_ptr<Session> session;
             auto emulator = std::make_shared<Hold>();
-            bool free = !own || emulator->take(hold_of(*own));
+            while ((job->closing = *left > 0) && !job->abandoned) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            bool free = !job->closing && (!own || emulator->take(hold_of(*own)));
             // The previous instance may still be closing.
-            for (int i = 0; !free && i < 40 && !job->abandoned; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100)), free = emulator->take(hold_of(*own));
+            for (int i = 0; !free && own && i < 40 && !job->abandoned; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100)), free = emulator->take(hold_of(*own));
             if (!free) error = tr("esse emulador está aberto em outra janela", "that emulator is open in another window");
             else {
                 if (own) settle_saves(*own);
@@ -110,7 +112,7 @@ public:
         }
         // Fake progress that slows down over time, so it never reaches the end before the game
         // appears.
-        status_ = job_->steam ? tr("abrindo a steam...", "opening steam...") : job_->through && !ready_ ? tr("a steam está abrindo o jogo...", "steam is opening the game...") : time_ < 0.5 ? tr("iniciando o jogo", "starting the game") : tr("carregando...", "loading...");
+        status_ = job_->closing && time_ > 0.5 ? tr("fechando o jogo anterior...", "closing the last game...") : job_->steam ? tr("abrindo a steam...", "opening steam...") : job_->through && !ready_ ? tr("a steam está abrindo o jogo...", "steam is opening the game...") : time_ < 0.5 ? tr("iniciando o jogo", "starting the game") : tr("carregando...", "loading...");
         if (const Shaders s = shaders_building(); !ready_ && s.total) status_ = tr("montando shaders ", "building shaders ") + std::to_string(s.count) + "/" + std::to_string(s.total);
         card_.update(dt, 0.04f + 0.8f * (1 - float(std::exp(-time_ / 1.5))), 10.f);
         if (ready_ && time_ >= kHand) {

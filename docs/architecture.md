@@ -1082,6 +1082,16 @@ Cores for newer consoles (3DS, N64, PSP, Dreamcast, GameCube...) ask for OpenGL 
 
 `.iso`, `.bin`, `.cue`, `.chd`, `.cso`, `.pbp` and `.rvz` are used by several consoles, so `disc_system` (`library`) looks inside: the boot file of the PlayStation consoles, the `PSP_GAME` folder, or the mark of Nintendo discs. A `.chd` is compressed, so only its kind and size are known: a CD is PS1 and a DVD is PS2, unless the game is in a folder called `ps2` or `psp`.
 
+### Closing a game
+
+Unloading a heavy core takes seconds, and in the main thread it stopped everything, right at the start of the transition. `Play` gives its session to `Closings` (`session/closings`) instead:
+
+1. The game is paused and writes its battery memory.
+2. It stays loaded for 0.7 s, until the next screen is at rest.
+3. Eden, Suyu and ARMSX2, which emulate in threads of their own, leave their OpenGL in the main thread (`Session::detach`) and are unloaded in another one. The other cores are closed in the main thread, because they may need their context or their fibers until the end.
+
+The next game waits for the last one to be closed, since only one can be active. Where the game must be gone before going on (deleting a profile, a game of the party, quitting), `Closings::finish` closes it right away. Standalone programs are closed at once.
+
 ## Starting a game
 
 The animation and its timing come from the Godot version (`play_game_launch_juice` and `game_load.gd`). Every way of starting a game goes through `make_loading`: the buttons, `catui open` and the `open` command. Without a picture to hand over, the loading card appears by itself, growing slightly.

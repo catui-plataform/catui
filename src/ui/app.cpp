@@ -799,7 +799,7 @@ void App::wear_mods() {
 void App::remove_profile() {
     const Profile* me = profiles.active();
     if (!me) return;
-    drop_kept_game();
+    drop_kept_game(), closings.finish();
     sign_out();
     profiles.remove(std::string(me->id));
     forget_profile_pictures(), art.forget();
@@ -1199,6 +1199,7 @@ void App::close_games() {
     // This is never called from inside that screen.
     if (open_game() || on("loading")) screen_ = make_home(*this);
     keep_ = false, next_.reset(), mixer.game_stop();
+    closings.finish();
 }
 
 void App::join_run() {
@@ -1279,11 +1280,12 @@ void App::tick(double dt) {
     input.pad_areas.clear(), input.screen_pad = {};
     if (next_) {
         if (keep_) kept_ = std::move(screen_), keep_ = false;
-        else screen_.reset();  // Close the old session before opening a new one.
+        else screen_.reset();
         screen_ = std::move(next_);
         input.clear(), spots.forget();
         if (settings.inside == screen_->outside()) settings.wear(!screen_->outside());
     }
+    closings.update();
     if (launcher::take_home_press()) go_home();
     // Emulators are installed and removed while CATui is in the background.
     if (returns_ != launcher::returns() && !open_game() && !on("loading")) {
