@@ -29,6 +29,55 @@ static bool game_alone(App& app) {
     return s.show_alone(game && game->seen() && !app.canvas.colorblind && app.canvas.fines().empty() && app.canvas.glasses().empty() && s.game_filter(app).id.empty() &&
                         !(made.on && !made.dll.empty()) && app.canvas.open_in(s.game_place()));
 }
+// Lets the system show the game under the window (Session::show_below), if only the interface goes over it.
+static void game_below(App& app, const Layout& l) {
+    Screen& s = app.screen();
+    const Frame* game = s.game();
+    const Rect r = l.to_window(s.game_place());
+    const Session::Place at{r.x, r.y, r.w, r.h};
+    const FrameGenLook made = s.frame_gen(app);  // On if we generate the frames, from the pictures of the game.
+    const bool ours = app.canvas.colorblind || !s.game_filter(app).id.empty() || (made.on && !made.dll.empty());
+    s.show_below(game && game->seen() && !ours && at.w > 0 && at.h > 0 ? &at : nullptr);
+}
+// The interface over a game shown by the system: when it has to be given to the graphics card again. The
+// performance stats change all the time, so they go to the system too.
+class Over {
+public:
+    Rect patch;  // the part of the canvas that isn't in it, because the system shows it
+
+    // Draws it, and returns true if it isn't the one on the screen.
+    bool due(App& app, int w, int h, uint64_t now) {
+        if (now - drawn_ < kDraw) return false;
+        drawn_ = now, app.draw(w, h);
+        const Layout l = canvas_layout(w, h, app.lines());
+        Canvas& canvas = app.canvas;
+        Session* const session = app.screen().session();
+        Rect stats = app.screen().stats_place();
+        if (stats.w > 0) stats = intersect(stats.grown(kShadow), {0, 0, canvas.w(), canvas.h()});
+        Rect given;
+        if (session) {
+            const bool any = stats.w > 0 && stats.h > 0;
+            const Rect to = l.to_window(stats);
+            const Color* const from = any ? &canvas.image().px[size_t(stats.y) * size_t(canvas.w()) + size_t(stats.x)] : nullptr;
+            if (any && patch == stats && now - given_ < kStats) given = stats;  // too soon
+            else if (session->show_patch(from, canvas.w(), stats.w, stats.h, {to.x, to.y, to.w, to.h}) && any) given = stats, given_ = now;
+            canvas.erase(given);
+        }
+        const Image& image = canvas.image();
+        const bool moved = patch != given;
+        patch = given;
+        if (!moved && image.w == shown_w_ && image.px == shown_) return false;
+        shown_ = image.px, shown_w_ = image.w;
+        return true;
+    }
+
+private:
+    static constexpr uint64_t kDraw = 45'000'000, kStats = 95'000'000;
+    static constexpr int kShadow = 4;  // of its panel
+    std::vector<Color> shown_;
+    int shown_w_ = 0;
+    uint64_t drawn_ = 0, given_ = 0;
+};
 static std::string opening;
 static int run(First first, std::vector<std::string> script = {}, const std::string& picture = "", const char* id = "catui") {
     SDL_SetAppMetadata("CATui", kVersion, id);
@@ -54,6 +103,7 @@ static int run(First first, std::vector<std::string> script = {}, const std::str
 #ifdef __ANDROID__
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+        SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);  // see session/underlay
         app.settings.fullscreen = true;
         int screens = 0;
         SDL_free(SDL_GetTouchDevices(&screens));
@@ -85,14 +135,18 @@ static int run(First first, std::vector<std::string> script = {}, const std::str
                 int drawn = 0;
                 bool alone = false;  // See game_alone.
                 bool fast = false;  // See Screen::fast_screen.
+                Over over;
                 uint64_t looked = 0;
                 // Time spent on update, drawing, upload and swap, since the last delay of the
                 // script.
                 double spent[4] = {}, since = 0;
                 // Android suspends the app right after this event, before the main loop runs, and
                 // may kill it later.
+                static bool away;
+                away = false;
                 const SDL_EventFilter rest = [](void* app, SDL_Event* e) {
-                    if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND) static_cast<App*>(app)->rest();
+                    if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND) static_cast<App*>(app)->rest(), away = true;
+                    if (e->type == SDL_EVENT_DID_ENTER_FOREGROUND) away = false;
                     return true;
                 };
                 SDL_AddEventWatch(rest, &app);
@@ -114,6 +168,12 @@ static int run(First first, std::vector<std::string> script = {}, const std::str
                         if (e.type == SDL_EVENT_WINDOW_FOCUS_GAINED && fullscreen && !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN))
                             SDL_SetWindowFullscreen(window, true);
                         app.input.event(e);
+                    }
+                    // SDL goes around once more before it stops, and that would start the game again.
+                    if (away) {
+                        SDL_Delay(5), before = SDL_GetTicksNS();
+                        over = {};  // the window will be another one, with nothing on it
+                        continue;
                     }
                     if (fullscreen != app.settings.fullscreen) SDL_SetWindowFullscreen(window, fullscreen = app.settings.fullscreen);
                     if (const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window)); mode && mode->refresh_rate > 1)
@@ -148,15 +208,25 @@ static int run(First first, std::vector<std::string> script = {}, const std::str
                     // keys read by the session still last longer than a turn.
                     constexpr uint64_t kTurn = 33'000'000, kLook = 100'000'000;
                     const bool look = !alone || app.dock.is_open() || now - looked >= kLook;
-                    if (look) looked = now, app.draw(w, h), alone = picture.empty() && game_alone(app);
+                    // Over a game shown by the system there is only the interface. Every frame of ours stops
+                    // the game on the graphics card for a moment, so it is only given what changed.
+                    constexpr uint64_t kStep = 1'000'000'000 / 60;
+                    const bool below = app.screen().game() && app.screen().game()->below && !app.dock.is_seen();
+                    if (below && !over.due(app, w, h, now)) {
+                        if (const uint64_t spent_ns = SDL_GetTicksNS() - now; spent_ns < kStep) SDL_DelayNS(kStep - spent_ns);
+                        continue;
+                    }
+                    if (!below) over = {};
+                    if (look && !below) looked = now, app.draw(w, h), alone = picture.empty() && game_alone(app);
                     if (alone) {
                         if (const uint64_t spent_ns = SDL_GetTicksNS() - now; spent_ns < kTurn) SDL_DelayNS(kTurn - spent_ns);
                         continue;
                     }
                     const uint64_t t2 = SDL_GetTicksNS();
                     const Layout layout = canvas_layout(w, h, app.lines());
+                    game_below(app, layout);
                     cursor.set(window, app.screen().pointer() && app.input.pointer, app.pointer(), layout.whole(), app.theme().text, app.theme().back, app.time);
-                    presenter.draw(app.canvas, layout, app.screen().game(), app.screen().game_place(), w, h, app.screen().game_filter(app), app.screen().frame_gen(app), app.refresh);
+                    presenter.draw(app.canvas, layout, app.screen().game(), app.screen().game_place(), w, h, app.screen().game_filter(app), app.screen().frame_gen(app), app.refresh, over.patch);
                     app.frame_gen = presenter.frame_gen();
                     const uint64_t t3 = SDL_GetTicksNS();
                     ++drawn;
@@ -166,10 +236,10 @@ static int run(First first, std::vector<std::string> script = {}, const std::str
                         if (app.net) log("party: P%d, frame %lld, late %d, again %d, last mark %llu", app.net->player() + 1, (long long)app.net->frame(), app.net->behind(), app.net->resyncs(), (unsigned long long)app.net->marked());
                         app.quit = true;
                     }
-                    presenter.swap();
+                    presenter.swap(!below);
                     for (auto [i, ns] : {std::pair{0, t1 - t0}, {1, t2 - t1}, {2, t3 - t2}, {3, SDL_GetTicksNS() - t3}}) spent[i] += double(ns) / 1e6;
                     // Hidden windows don't wait for vsync, so limit the frame rate.
-                    uint64_t took = SDL_GetTicksNS() - now, least = uint64_t(0.7e9 / app.refresh);
+                    uint64_t took = SDL_GetTicksNS() - now, least = below ? kStep : uint64_t(0.7e9 / app.refresh);
                     if (took < least) SDL_DelayNS(least - took);
                 }
                 SDL_RemoveEventWatch(rest, &app);

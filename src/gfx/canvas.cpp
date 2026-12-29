@@ -198,6 +198,10 @@ void Canvas::resize(int w, int h) {
 }
 
 void Canvas::clear(Color c) { std::fill(image_.px.begin(), image_.px.end(), c), forget_fines(); }
+void Canvas::erase(const Rect& r) {
+    const Rect in = intersect(r, bounds());
+    for (int y = in.y; y < in.bottom(); ++y) std::fill_n(&image_.px[size_t(y) * size_t(w())] + in.x, in.w, Color(0));
+}
 bool Canvas::open_in(const Rect& r) const {
     const Rect in = intersect(r, bounds());
     for (int y = in.y; y < in.bottom(); ++y) {

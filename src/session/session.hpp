@@ -56,7 +56,9 @@ struct Frame {
     float aspect = 0;  // Display aspect ratio, 0 for square pixels.
     uint64_t serial = 0;
     double at = 0;  // Time of the frame in seconds (steady clock), or 0 if unknown.
-    bool seen() const { return (pixels || gpu) && width > 0 && height > 0; }
+    // The system shows it under the window, which only needs a hole there (session/underlay).
+    bool below = false;
+    bool seen() const { return (pixels || gpu || below) && width > 0 && height > 0; }
 };
 
 class AudioSink {
@@ -87,6 +89,13 @@ struct GameOptions {
 
 bool says_yes(const std::string& value);
 bool is_switch(const GameOption& o);  // True if the values are a yes and a no. Shown as a toggle.
+// Shaders the core is building, which can make the game stop for a moment (catui_libretro.h).
+struct Shaders {
+    unsigned count = 0;
+    unsigned total = 0;  // Known while a game opens, count of them are ready.
+};
+Shaders shaders_building();
+
 // How large a game is shown at first (Settings::view).
 enum class GameShape {
     Console,  // in a panel
@@ -97,6 +106,10 @@ enum class GameShape {
 // Options grouped in the order given by the core. Ungrouped options go first (empty name), those
 // with an undeclared group last ("?").
 std::vector<std::pair<std::string, std::vector<const GameOption*>>> by_group(const GameOptions& options);
+// Options of a core that generates frames by itself with Lossless Scaling. Set from the FrameGenLook of the
+// game (core_lossless), found by the end of their keys: _frame_gen (the multiplier), _frame_gen_target,
+// _frame_gen_flow. Any other is shown as it is. They only do LSFG 3.1, CATui does 4.
+inline constexpr const char* kLosslessGroup = "lossless";
 // Loads the core without a game to read its options. Run this in a separate process (catui
 // core-options), the core may crash.
 GameOptions declared_options(const std::filesystem::path& core);
@@ -166,6 +179,15 @@ public:
     virtual bool goes_alone() const { return false; }
     // The game draws straight to the screen in full screen, so no frame will come: only show_alone shows it.
     virtual bool shows_itself() const { return false; }
+    // Lets the game be shown under the window, at this place in pixels of the window, or null to get its
+    // frames as usual. Called every frame. Frame::below says when it is.
+    struct Place {
+        int x, y, w, h;
+    };
+    virtual void show_below(const Place*) {}
+    // Shows a small part of the interface with the game that is below, without using the graphics card. See
+    // Underlay::patch.
+    virtual bool show_patch(const uint32_t* /*from*/, int /*stride*/, int /*w*/, int /*h*/, const Place& /*to*/) { return false; }
     virtual GameShape shape() const { return GameShape::Console; }
     virtual Frame grab() { return frame(); }  // Image as pixels, even if it lives on the GPU. Slow.
     virtual const GameOptions* options() const { return nullptr; }

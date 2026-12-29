@@ -3,6 +3,7 @@
 #include "ui/avatar.hpp"
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -404,6 +405,40 @@ const std::vector<FitName>& fit_names() {
         {Fit::Fill, "fill", "preencher", "fill"},
     };
     return all;
+}
+
+const GameOption* lossless_option(const GameOptions* options, std::string_view end) {
+    if (options)
+        for (const GameOption& o : options->all)
+            if (o.group == kLosslessGroup && o.key.ends_with(end)) return &o;
+    return nullptr;
+}
+
+bool core_generates(const GameOptions* options, const FrameGenLook& look) {
+    return !look.dll.empty() && lossless_option(options, "_frame_gen") && lossless_has(look.dll, 3) && lossless_model(look.dll, look.model) == 3;
+}
+
+int option_number(const std::string& value) { return says_yes(value) ? 1 : std::atoi(value.c_str()); }
+
+std::vector<std::pair<std::string, std::string>> core_lossless(const GameOptions& options, const FrameGenLook& look, double refresh) {
+    std::vector<std::pair<std::string, std::string>> out;
+    const bool on = look.on && core_generates(&options, look);
+    auto set = [&](std::string_view end, int wanted) {
+        const GameOption* const o = lossless_option(&options, end);
+        if (!o) return;
+        int least = INT_MAX;
+        std::string best;
+        for (const auto& [value, _] : o->values) {
+            const int away = std::abs((value == "auto" ? 100 : option_number(value)) - wanted);
+            if (away < least) least = away, best = value;
+        }
+        out.push_back({o->key, best});
+    };
+    set("_frame_gen", !on ? 0 : look.adaptive ? 2 : look.multiplier);
+    if (!on) return out;
+    set("_frame_gen_target", !look.adaptive ? 0 : look.target ? look.target : int(std::lround(refresh)));
+    set("_frame_gen_flow", look.flow);
+    return out;
 }
 
 bool Screen::fast_screen(const App& app) const { return !app.settings.low_end; }

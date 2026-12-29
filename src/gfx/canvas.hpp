@@ -36,6 +36,7 @@ struct Rect {
     int cy() const { return y + h / 2; }
     Rect grown(int n) const { return {x - n, y - n, w + 2 * n, h + 2 * n}; }
     Rect moved(int dx, int dy) const { return {x + dx, y + dy, w, h}; }
+    bool operator==(const Rect&) const = default;
 };
 Rect intersect(const Rect& a, const Rect& b);
 
@@ -166,6 +167,7 @@ public:
     Rect clip() const { return clip_; }
 
     void clear(Color c);
+    void erase(const Rect& r);  // Makes it transparent.
     bool open_in(const Rect& r) const;  // True if everything inside is transparent.
     // Replaces all pixels with an image of the same size, without any fine images.
     void restore(const Image& whole);

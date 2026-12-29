@@ -15,7 +15,7 @@ namespace {
 std::vector<std::pair<fs::path, std::string>> places(const Emulator& e) {
     const fs::path home = emulator_home(e);
     const std::string mark = e.mark;
-    if (mark == "pcsx2") return {{home / "config/PCSX2/memcards", "pcsx2"}};
+    if (mark == "pcsx2") return {{&e == core_files("armsx2") ? core_home(e) / "memcards" : home / "config/PCSX2/memcards", "pcsx2"}};
     if (mark == "rpcs3") return {{home / "config/rpcs3/dev_hdd0/home/00000001/savedata", "rpcs3"}};
     if (mark == "shadps4") return {{home / "data/shadPS4/home/1000/savedata", "shadps4"}};
     if (mark == "cemu") return {{home / "data/Cemu/mlc01/usr/save/00050000", "cemu"}};

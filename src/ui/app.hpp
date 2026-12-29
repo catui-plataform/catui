@@ -137,6 +137,13 @@ struct FitName {
     const char *id, *pt, *en;
 };
 const std::vector<FitName>& fit_names();
+// True if the core generates the frames with this look. It does it with less work than CATui, but not
+// every core has LSFG 4.
+bool core_generates(const GameOptions* options, const FrameGenLook& look);
+const GameOption* lossless_option(const GameOptions* options, std::string_view end);  // "_frame_gen", see kLosslessGroup
+int option_number(const std::string& value);  // 2 for "2x", 0 for "off"
+// The values of the options of the core for this look, all off if CATui generates the frames.
+std::vector<std::pair<std::string, std::string>> core_lossless(const GameOptions& options, const FrameGenLook& look, double refresh);
 struct GameView {
     Fit fit = Fit::Adjust;
     int size = kFitSizes.fallback;
@@ -313,6 +320,9 @@ public:
     bool own_program() const { return shape() == GameShape::Program; }
     virtual bool show_alone(bool) { return false; }  // See Session.
     virtual bool goes_alone() const { return false; }
+    virtual void show_below(const Session::Place*) {}
+    virtual Rect stats_place() const { return {}; }  // In canvas pixels.
+    virtual Session* session() { return nullptr; }
     virtual void set_game_option(App&, const std::string&, const std::string&) {}
 };
 

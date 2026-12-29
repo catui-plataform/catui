@@ -19,7 +19,9 @@
 #include "core/platform.hpp"
 #include "core/worker.hpp"
 #include "libretro.h"
+#include "session/catui_libretro.h"
 #include "session/core_gl.hpp"
+#include "session/underlay.hpp"
 #include "session/session.hpp"
 
 namespace catui {
@@ -192,6 +194,7 @@ class Libretro;
 std::atomic<int> g_open{0};
 // Libretro callbacks have no user data, so only one session can run at a time.
 Libretro* g_active = nullptr;
+std::atomic<Shaders> g_shaders;
 
 struct Api {
     void (*init)();
@@ -268,13 +271,13 @@ public:
             if (ready_) api_.deinit();
         }
         if (library_) SDL_UnloadObject(library_);
-        if (g_active == this) g_active = nullptr;
+        if (g_active == this) g_active = nullptr, g_shaders = Shaders{};
         --g_open;
     }
 
     bool open(const Launch& launch, std::string& error) {
         if (g_active) return error = tr("já existe um jogo aberto", "a game is already open"), false;
-        launch_ = launch, own_threads_ = id_of(launch.core) == "suyu";
+        launch_ = launch, own_threads_ = id_of(launch.core) == "suyu" || id_of(launch.core) == "eden" || id_of(launch.core) == "armsx2";
         library_ = SDL_LoadObject(launch.core.string().c_str());
         if (!library_) return error = std::string(tr("o core não abriu: ", "the core did not open: ")) + SDL_GetError(), false;
         bool complete = true;
@@ -339,7 +342,7 @@ public:
             game.size = rom_.size();
         }
         if (!api_.load_game(&game))
-            return error = refused_gpu_ ? tr("este core só roda com vulkan, ainda não dá", "this core only runs with vulkan: not yet")
+            return error = !said_.empty() ? said_.c_str() : refused_gpu_ ? tr("este core só roda com vulkan, ainda não dá", "this core only runs with vulkan: not yet")
                                         : tr("o core recusou este jogo", "the core refused this game"), false;
         loaded_ = true;
         api_.get_system_av_info(&av_);
@@ -361,6 +364,12 @@ public:
     bool running() const override { return !shutdown_; }
     bool own_threads() const override { return own_threads_; }
     GameShape shape() const override { return own_threads_ ? GameShape::Screen : GameShape::Console; }
+    void show_below(const Place* at) override {
+        wants_below_ = at && underlay_.surface();
+        if (wants_below_ && width_ > 0) underlay_.place(width_, height_, at->x, at->y, at->w, at->h);
+    }
+    bool show_patch(const uint32_t* from, int stride, int w, int h, const Place& to) override { return below_ && underlay_.patch(from, stride, w, h, to); }
+    void take_pictures(std::vector<float>& since) override { since.clear(), since.swap(times_); }
     std::function<std::vector<int>()> processes() const override {
         return [] { return std::vector<int>{process_id()}; };
     }
@@ -388,6 +397,7 @@ public:
 
     // Cores that emulate in their own threads go on between frames, unless they are told to stop.
     void pause(bool on) override {
+        if (on && !resting_) underlay_.renew();
         if (own_audio_.set_state && on != resting_) own_audio_.set_state(!(resting_ = on));
     }
 
@@ -395,10 +405,16 @@ public:
         float aspect = av_.geometry.aspect_ratio;
         Frame f;
         if (drawn_) f.gpu = gl_.image();
+        f.below = below_;
         f.pixels = f.gpu ? nullptr : picture_.data(), f.width = width_, f.height = height_, f.stride = width_, f.aspect = aspect > 0 ? aspect : 0, f.serial = serial_;
         return f;
     }
     Frame grab() override {
+        if (below_) {  // The core draws its last picture for us, now that it isn't shown by the system.
+            wants_below_ = false;
+            const CoreGl::Inside inside(gl_);
+            api_.run();
+        }
         Frame f = frame();
         if (!f.gpu) return f;
         const CoreGl::Inside inside(gl_);
@@ -438,12 +454,17 @@ public:
     bool save_state(const fs::path& file) override {
         const CoreGl::Inside inside(gl_);
         std::vector<uint8_t> data(api_.serialize_size());
-        return !data.empty() && api_.serialize(data.data(), data.size()) && write_file(file, data.data(), data.size());
+        if (data.empty() || !api_.serialize(data.data(), data.size())) return false;
+        // Some cores ask for much more than they use. load_state puts the zeros back.
+        const auto used = std::find_if(data.rbegin(), data.rend(), [](uint8_t b) { return b != 0; });
+        return write_file(file, data.data(), size_t(data.rend() - used));
     }
     bool load_state(const fs::path& file) override {
         auto data = read_file(file);
+        if (!data) return false;
         const CoreGl::Inside inside(gl_);
-        return data && api_.unserialize(data->data(), data->size());
+        data->resize(std::max(data->size(), api_.serialize_size()));
+        return api_.unserialize(data->data(), data->size());
     }
     void reset() override {
         const CoreGl::Inside inside(gl_);
@@ -527,11 +548,25 @@ private:
                 return true;
             }
             case RETRO_ENVIRONMENT_SET_AUDIO_CALLBACK: own_audio_ = data ? *static_cast<const retro_audio_callback*>(data) : retro_audio_callback{}; return true;
+            case CATUI_ENVIRONMENT_SHADERS: {
+                const auto* now = static_cast<const catui_shaders*>(data);
+                return g_shaders = Shaders{now->count, now->total}, true;
+            }
+            case CATUI_ENVIRONMENT_UNDERLAY: {
+                auto* under = static_cast<catui_underlay*>(data);
+                underlay_.core_asks();
+                under->surface = wants_below_ ? underlay_.surface() : nullptr;
+                // The hole is only opened once there is something behind it.
+                if (under->count) below_ = wants_below_, serial_ += under->count;
+                for (unsigned i = 0; i < under->count; ++i) times_.push_back(under->times[i] / 1000);
+                if (times_.size() > 240) times_.clear();  // nobody is reading them
+                return under->surface != nullptr;
+            }
             case RETRO_ENVIRONMENT_SHUTDOWN: shutdown_ = true; return true;
             case RETRO_ENVIRONMENT_SET_HW_RENDER: return refused_gpu_ = !gl_.ask(*static_cast<retro_hw_render_callback*>(data)), !refused_gpu_;
             case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER: *static_cast<unsigned*>(data) = CoreGl::preferred(); return true;
             case RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT: return true;
-            case RETRO_ENVIRONMENT_SET_MESSAGE: log("core: %s", static_cast<const retro_message*>(data)->msg); return true;
+            case RETRO_ENVIRONMENT_SET_MESSAGE: said_ = static_cast<const retro_message*>(data)->msg, log("core: %s", said_.c_str()); return true;
             case RETRO_ENVIRONMENT_GET_LANGUAGE:
                 *static_cast<unsigned*>(data) = portuguese() ? RETRO_LANGUAGE_PORTUGUESE_BRAZIL : RETRO_LANGUAGE_ENGLISH;
                 return true;
@@ -571,6 +606,7 @@ private:
         ++serial_;
         width_ = w;
         height_ = h;
+        below_ = false;
         drawn_ = data == RETRO_HW_FRAME_BUFFER_VALID;
         if (drawn_) {
             gl_.take(w, h);
@@ -641,6 +677,10 @@ private:
     Api api_{};
     bool ready_ = false, loaded_ = false, shutdown_ = false, refused_gpu_ = false, own_threads_ = false;
     std::string system_dir_, save_dir_, game_path_, kind_;
+    Underlay underlay_;
+    bool wants_below_ = false, below_ = false;
+    std::vector<float> times_;  // in seconds, between the pictures shown below
+    std::string said_;  // Last message of the core, it may be why a game was refused.
     unsigned multitap_ = 0;
     std::vector<uint8_t> rom_, saved_, clock_;
     std::atomic<bool> unwritten_ = false;
@@ -661,6 +701,8 @@ private:
 };
 
 }  // namespace
+
+Shaders shaders_building() { return g_shaders; }
 
 std::unique_ptr<Session> open_libretro(const Launch& launch, std::string& error) {
     // Wait for the previous session to finish closing.

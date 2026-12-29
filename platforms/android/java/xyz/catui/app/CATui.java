@@ -6,6 +6,7 @@ import android.Manifest;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.graphics.PixelFormat;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
@@ -53,6 +54,8 @@ public class CATui extends SDLActivity {
         if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) new File(games, "roms").mkdirs();
         else requestPermissions(new String[] {Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE}, 1);
         super.onCreate(state);
+        // So a game can be seen through the window, from the layer under it (session/underlay).
+        if (Build.VERSION.SDK_INT >= 29 && Build.SUPPORTED_64_BIT_ABIS.length > 0 && mSurface != null) mSurface.getHolder().setFormat(PixelFormat.TRANSLUCENT);
     }
 
     @Override

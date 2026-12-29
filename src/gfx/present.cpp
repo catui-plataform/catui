@@ -25,7 +25,7 @@
     X(PFNGLBINDTEXTUREPROC, BindTexture) X(PFNGLTEXPARAMETERIPROC, TexParameteri) X(PFNGLTEXIMAGE2DPROC, TexImage2D) \
     X(PFNGLTEXSUBIMAGE2DPROC, TexSubImage2D) X(PFNGLPIXELSTOREIPROC, PixelStorei) X(PFNGLVIEWPORTPROC, Viewport) \
     X(PFNGLCLEARCOLORPROC, ClearColor) X(PFNGLCLEARPROC, Clear) X(PFNGLDRAWARRAYSPROC, DrawArrays) X(PFNGLENABLEPROC, Enable) \
-    X(PFNGLBLENDFUNCPROC, BlendFunc) X(PFNGLREADPIXELSPROC, ReadPixels) X(PFNGLGETSTRINGPROC, GetString) \
+    X(PFNGLBLENDFUNCSEPARATEPROC, BlendFuncSeparate) X(PFNGLSCISSORPROC, Scissor) X(PFNGLREADPIXELSPROC, ReadPixels) X(PFNGLGETSTRINGPROC, GetString) \
     X(PFNGLDELETETEXTURESPROC, DeleteTextures) X(PFNGLACTIVETEXTUREPROC, ActiveTexture) X(PFNGLUNIFORM1IPROC, Uniform1i) \
     X(PFNGLGENERATEMIPMAPPROC, GenerateMipmap) X(PFNGLDELETEPROGRAMPROC, DeleteProgram) X(PFNGLGETPROGRAMINFOLOGPROC, GetProgramInfoLog) \
     X(PFNGLGENFRAMEBUFFERSPROC, GenFramebuffers) X(PFNGLBINDFRAMEBUFFERPROC, BindFramebuffer) X(PFNGLDISABLEPROC, Disable) \
@@ -779,7 +779,7 @@ Presenter::~Presenter() {
     if (context_) SDL_GL_DestroyContext(static_cast<SDL_GLContext>(context_));
 }
 
-void Presenter::draw(const Canvas& canvas, const Layout& l, const Frame* game, const Rect& at, int ww, int wh, const GameFilter& wear, const FrameGenLook& look, double refresh) {
+void Presenter::draw(const Canvas& canvas, const Layout& l, const Frame* game, const Rect& at, int ww, int wh, const GameFilter& wear, const FrameGenLook& look, double refresh, const Rect& patch) {
     target_ = 0;
     if (canvas.colorblind) {  // Render to a texture first, so the filter can be applied at the end.
         if (!post_fbo_) {
@@ -804,7 +804,8 @@ void Presenter::draw(const Canvas& canvas, const Layout& l, const Frame* game, c
     gl::UseProgram(program_);
     gl::BindVertexArray(vao_);
     gl::Enable(GL_BLEND);
-    gl::BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    // The alpha of the window matters where the game is shown under it (Frame::below).
+    gl::BlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     // With i < 0, uses an existing `texture`. The game's screen filter replaces the default shader.
     Filter* through = wear.id.empty() ? nullptr : filter(wear.id);
     auto layer = [&](int i, const uint32_t* pixels, int w, int h, int stride, bool fresh, const Rect& r, float mode, bool bgra = false, uint32_t texture = 0) {
@@ -896,7 +897,13 @@ void Presenter::draw(const Canvas& canvas, const Layout& l, const Frame* game, c
         made_state_.error = between_->error, made_state_.since = between_->since, made_state_.fps = between_->each > 0 ? 1 / between_->each : 0;
     }
     const Rect r{l.to_window(at.x), l.to_window(at.y), l.to_window(at.right()) - l.to_window(at.x), l.to_window(at.bottom()) - l.to_window(at.y)};
-    if (made) layer(-1, nullptr, through ? game->width : between_->w, through ? game->height : between_->h, 0, false, r, 1, false, made);
+    if (game && game->below) {
+        gl::Enable(GL_SCISSOR_TEST);
+        gl::ClearColor(0, 0, 0, 0);
+        for (const Rect& hole : {r, l.to_window(patch)})
+            if (hole.w > 0 && hole.h > 0) gl::Scissor(hole.x, wh - hole.bottom(), hole.w, hole.h), gl::Clear(GL_COLOR_BUFFER_BIT);
+        gl::Disable(GL_SCISSOR_TEST);
+    } else if (made) layer(-1, nullptr, through ? game->width : between_->w, through ? game->height : between_->h, 0, false, r, 1, false, made);
     else if (game && game->gpu && game->width > 0) {
         if (const uint32_t texture = gpu_texture(*game)) layer(-1, nullptr, game->width, game->height, 0, false, r, 1, false, texture);
     } else {
@@ -907,7 +914,7 @@ void Presenter::draw(const Canvas& canvas, const Layout& l, const Frame* game, c
         }
     }
     // Over a game, the glass blurs the game instead of the backdrop.
-    if (blur_ && glass_ && !canvas.backdrop.on() && canvas.glass_look.kind > 0 && !canvas.glasses().empty() && game && game->seen()) draw_glass(canvas, l, ww, wh, [&] {
+    if (blur_ && glass_ && !canvas.backdrop.on() && canvas.glass_look.kind > 0 && !canvas.glasses().empty() && game && game->seen() && !game->below) draw_glass(canvas, l, ww, wh, [&] {
             const bool shared = made || game->gpu;
             const uint32_t texture = made ? made : game->gpu ? gpu_texture(*game) : 0;
             gl::ClearColor(0, 0, 0, 1), gl::Clear(GL_COLOR_BUFFER_BIT);
@@ -1110,7 +1117,8 @@ void Presenter::draw_fines(const Canvas& canvas, const Layout& l, int ww, int wh
         std::erase_if(pictures_, [&](Picture& p) { return p.used != frame_ && (gl::DeleteTextures(1, &p.texture), true); });
 }
 
-void Presenter::swap() {
+void Presenter::swap(bool wait) {
+    if (wait != waits_) SDL_GL_SetSwapInterval((waits_ = wait) ? 1 : 0);
     for (const Imported& i : imported_)
         if (i.image) card::done(static_cast<card::Image>(i.image));
     SDL_GL_SwapWindow(window_);

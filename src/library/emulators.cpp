@@ -42,7 +42,7 @@ const std::vector<Emulator>& emulators() {
         {"armsx2_app", "pcsx2", "ARMSX2", "armsx2", Emulator::None, &armsx2},
         {"nethersx2_app", "nethersx2", "NetherSX2", "nethersx2", Emulator::None, &nethersx2},
         {"eden_app", "eden", "Eden", "eden", Emulator::None, &eden},
-        {"suyu_app", "suyu", "Suyu (app)", "suyu", Emulator::None, &suyu},
+        {"suyu_app", "suyu", "Suyu", "suyu", Emulator::None, &suyu},
         {"kenji_app", "kenji", "Kenji-NX", "kenji", Emulator::None, &kenji},
         {"dolphin_app", "dolphin", "Dolphin", "dolphin", Emulator::None, &dolphin},
         {"cemu_app", "cemu", "Cemu", "cemu", Emulator::None, &cemu},
@@ -75,15 +75,19 @@ const std::vector<Emulator>& emulators() {
 const Emulator* emulator(std::string_view id) {
     for (const Emulator& e : emulators())
         if (id == e.id || id == e.mark) return &e;
-    const Emulator* const e = core_files("suyu");
-    return id == e->id ? e : nullptr;
+    for (const char* core : {"eden", "suyu", "armsx2"})
+        if (const Emulator* const e = core_files(core); id == e->id) return e;
+    return nullptr;
 }
 
 const Emulator* core_files(std::string_view core) {
     // The firmware is optional, only some games need it.
-    static const Emulator suyu{"suyu_core", "suyu", "Suyu", "switch", Emulator::Keys};
-    return core == "suyu" ? &suyu : nullptr;
+    static const Emulator eden{"eden_core", "eden", "Eden", "switch", Emulator::Keys}, suyu{"suyu_core", "suyu", "Suyu", "switch", Emulator::Keys};
+    static const Emulator armsx2{"armsx2_core", "pcsx2", "ARMSX2", "pcsx2", Emulator::Bios};  // The same folders and memory cards as PCSX2.
+    return core == "eden" ? &eden : core == "suyu" ? &suyu : core == "armsx2" ? &armsx2 : nullptr;
 }
+
+std::string emulator_title(const Emulator& e) { return e.app ? std::string(e.name) + " (app)" : e.name; }
 
 fs::path emulator_program(const Emulator& e) {
     if (e.app) {
@@ -526,7 +530,27 @@ Launch emulator_launch(const Emulator& e, const fs::path& program, const fs::pat
 
 fs::path core_home(const Emulator& e) { return data_dir() / "system" / e.mark; }
 
-void prepare_core(const Emulator& e) {
+static void link_lossless(const fs::path& link, const fs::path& lossless) {
+    std::error_code ec;
+    if (lossless.empty() || fs::read_symlink(link, ec) == lossless) return;
+    fs::create_directories(link.parent_path(), ec);
+    fs::remove(link, ec);
+    fs::create_symlink(lossless, link, ec);
+}
+
+void prepare_core(const Emulator& e, const fs::path& lossless) {
+    link_lossless(core_home(e) / "lossless" / "Lossless.dll", lossless);
+    if (e.needs & Emulator::Bios) {
+        // The core takes the first one it finds, so it only sees the chosen one, with its other files (NVM, MEC).
+        std::error_code ec;
+        const fs::path there = core_home(e) / "bios", stem = fs::path(chosen_bios(e)).stem();
+        fs::create_directories(there, ec);
+        for (const auto& f : fs::directory_iterator(there, ec))
+            if (f.is_symlink(ec)) fs::remove(f.path(), ec);  // The rest is of the core, like the clock of the console.
+        for (const auto& f : fs::directory_iterator(bios_dir(e), ec))
+            if (f.path().stem() == stem && !fs::exists(there / f.path().filename(), ec)) fs::create_symlink(f.path(), there / f.path().filename(), ec);
+        return;
+    }
     share(keys_dir(e), core_home(e) / "keys");
     share(firmware_dir(e), core_home(e) / "nand/system/Contents/registered");
 }

@@ -44,7 +44,7 @@ private:
     std::vector<Row> rows(App& app) const;
     void screen_rows(App& app, Screen* game, const Game* g, std::vector<Row>& out) const;
     void runner_rows(App& app, Screen* game, const Game* g, std::vector<Row>& out) const;
-    void lossless_rows(App& app, const Game& g, std::vector<Row>& out) const;
+    void lossless_rows(App& app, Screen* game, const Game& g, std::vector<Row>& out) const;
     void stats_rows(App& app, std::vector<Row>& out) const;
     void party_rows(App& app, std::vector<Row>& out) const;
     void panel_rows(App& app, std::vector<Row>& out) const;

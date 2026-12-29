@@ -54,7 +54,7 @@ public:
             launch.options = app.net->start().options;
             if (!app.net->hosts()) launch.save.clear();
         }
-        std::thread([job = job_, launch, own, files, steam = app.steam.start_of(launch.game, app.settings.steam_opens)]() mutable {
+        std::thread([job = job_, launch, own, files, lossless = app.lossless_dll, steam = app.steam.start_of(launch.game, app.settings.steam_opens)]() mutable {
             std::string error;
             std::unique_ptr<Session> session;
             auto emulator = std::make_shared<Hold>();
@@ -64,7 +64,7 @@ public:
             if (!free) error = tr("esse emulador está aberto em outra janela", "that emulator is open in another window");
             else {
                 if (own) settle_saves(*own);
-                if (files) prepare_core(*files);
+                if (files) prepare_core(*files, lossless);
                 prepare_prefix(launch);
                 start_steam(launch, steam, job->abandoned, job->steam);
                 job->through = launch.through;
@@ -111,6 +111,7 @@ public:
         // Fake progress that slows down over time, so it never reaches the end before the game
         // appears.
         status_ = job_->steam ? tr("abrindo a steam...", "opening steam...") : job_->through && !ready_ ? tr("a steam está abrindo o jogo...", "steam is opening the game...") : time_ < 0.5 ? tr("iniciando o jogo", "starting the game") : tr("carregando...", "loading...");
+        if (const Shaders s = shaders_building(); !ready_ && s.total) status_ = tr("montando shaders ", "building shaders ") + std::to_string(s.count) + "/" + std::to_string(s.total);
         card_.update(dt, 0.04f + 0.8f * (1 - float(std::exp(-time_ / 1.5))), 10.f);
         if (ready_ && time_ >= kHand) {
             if (!gone_) gone_ = true, app.show(make_play(app, game_, std::move(session_), card_, back_to_, time_));

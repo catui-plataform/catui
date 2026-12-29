@@ -521,6 +521,7 @@ const GameOptions* options_of_core(App& app, const std::string& id);
 std::vector<Option> core_all_options(App& app, const std::string& id);
 
 void switch_files(std::vector<Option>& page, const std::string& id);
+void bios_files(std::vector<Option>& page, const Emulator& of);
 
 std::vector<Option> core_page(App& app, const std::string& id) {
     const auto& cores = app.library.cores();
@@ -552,14 +553,14 @@ std::vector<Option> core_page(App& app, const std::string& id) {
                             if (!way) set_core_games(app, id, {});
                         },
                         nullptr, nullptr, kFolder});
-    if (const Emulator* e = core_files(id)) switch_files(page, e->id);
+    if (const Emulator* e = core_files(id)) e->needs & Emulator::Bios ? bios_files(page, *e) : switch_files(page, e->id);
     page.push_back(header("opções", "options"));
     if (const GameOptions* options = options_of_core(app, id); options && !options->all.empty()) {
         for (const GameOption& o : options->all)
             if (o.group == "video") page.push_back(core_option(id, o));
         page.push_back({Option::Submenu, "todas as opções do core", "all the options of the core", "o que ele declara, por grupo, como no retroarch",
                         "what it declares, by group, as in retroarch", nullptr, nullptr,
-                        [options](App&) { return std::to_string(options->all.size()); }, [id](App& app) { return core_all_options(app, id); }, kChip});
+                        [options](App&) { return std::to_string(std::count_if(options->all.begin(), options->all.end(), [](const GameOption& o) { return o.group != kLosslessGroup; })); }, [id](App& app) { return core_all_options(app, id); }, kChip});
     } else if (app.library.reading_options(*core)) {
         // leave out the rows below, or the focus moves when the options arrive
         page.push_back({Option::Info, "lendo as opções do core...", "reading the options of the core..."});
@@ -617,6 +618,7 @@ std::vector<Option> core_all_options(App& app, const std::string& id) {
     if (!options) return page;
     const auto groups = by_group(*options);
     for (const auto& [name, in] : groups) {
+        if (!in.empty() && in.front()->group == kLosslessGroup) continue;  // set in each game
         if (groups.size() > 1) {
             const std::string shown = name.empty() ? tr("gerais", "general") : name == "?" ? tr("outras", "others") : name;
             page.push_back({Option::Header, shown, shown});
@@ -755,6 +757,36 @@ void switch_files(std::vector<Option>& page, const std::string& id) {
                                 kLayers));
 }
 
+void bios_files(std::vector<Option>& page, const Emulator& of) {
+    const std::string id = of.id;
+    page.push_back(header("bios", "bios"));
+    page.push_back(console_file(id, Placing::Bios, "instalar bios", "install bios", "um zip de bios, ou o arquivo .bin de uma",
+                                "a zip of bioses, or the .bin file of one", "zip;bin;rom0",
+                                [](App&, const Emulator& e) {
+                                    const size_t n = bioses(e).size();
+                                    return n ? std::to_string(n) + tr(n == 1 ? " instalada" : " instaladas", " installed") : std::string(tr("nenhuma", "none"));
+                                },
+                                kChip));
+    if (!bioses(of).empty()) {
+        Option which{Option::Choice, "bios usada", "bios in use", "a que o ps2 liga; a região dela é a dos jogos", "the one the ps2 boots; its region is the games'"};
+        which.text = [id](App&) {
+            const Emulator* e = emulator(id);
+            const std::string chosen = e ? chosen_bios(*e) : "";
+            return chosen.empty() ? std::string(tr("nenhuma", "none")) : bios_name(chosen);
+        };
+        which.change = [id](App& app, int way) {
+            const Emulator* e = emulator(id);
+            if (!e) return;
+            const std::vector<std::string> all = bioses(*e);
+            if (all.empty()) return;
+            const auto at = std::find(all.begin(), all.end(), chosen_bios(*e));
+            const int now = at == all.end() ? -1 : int(at - all.begin()), n = int(all.size());
+            choose_bios(*e, all[size_t(((now + (way ? way : 1)) % n + n) % n)]), app.rescan();
+        };
+        page.push_back(which);
+    }
+}
+
 std::vector<Option> emulator_page(App& app, const std::string& id) {
     const Emulator* e = emulator(id);
     if (!e) return {};
@@ -763,7 +795,7 @@ std::vector<Option> emulator_page(App& app, const std::string& id) {
         for (const char* x : s.emulators)
             if (x == std::string(id)) plays += (plays.empty() ? "" : " // ") + std::string(s.name);
     const auto games = std::count_if(app.library.games().begin(), app.library.games().end(), [&](const Game& g) { return g.emulator_id == id; });
-    Option card{Option::Card, e->name, e->name, plays, plays};
+    Option card{Option::Card, emulator_title(*e), emulator_title(*e), plays, plays};
     card.art = e->mark;
     card.chips = {std::to_string(games) + tr(games == 1 ? " jogo" : " jogos", games == 1 ? " game" : " games"), e->app ? "app" : "seamless"};
     std::vector<Option> page{card};
@@ -774,34 +806,7 @@ std::vector<Option> emulator_page(App& app, const std::string& id) {
                             if (!way && e && !launcher::open_app(emulator_program(*e).string())) app.mixer.sfx("back"), app.alert(tr("esse app não abriu", "that app did not open"));
                         },
                         nullptr, nullptr, kPlay});
-    if (e->needs & Emulator::Bios) {
-        page.push_back(header("bios", "bios"));
-        page.push_back(console_file(id, Placing::Bios, "instalar bios", "install bios", "um zip de bios, ou o arquivo .bin de uma",
-                                    "a zip of bioses, or the .bin file of one", "zip;bin;rom0",
-                                    [](App&, const Emulator& e) {
-                                        const size_t n = bioses(e).size();
-                                        return n ? std::to_string(n) + tr(n == 1 ? " instalada" : " instaladas", " installed") : std::string(tr("nenhuma", "none"));
-                                    },
-                                    kChip));
-        if (!bioses(*e).empty()) {
-            Option which{Option::Choice, "bios usada", "bios in use", "a que o ps2 liga; a região dela é a dos jogos", "the one the ps2 boots; its region is the games'"};
-            which.text = [id](App&) {
-                const Emulator* e = emulator(id);
-                const std::string chosen = e ? chosen_bios(*e) : "";
-                return chosen.empty() ? std::string(tr("nenhuma", "none")) : bios_name(chosen);
-            };
-            which.change = [id](App& app, int way) {
-                const Emulator* e = emulator(id);
-                if (!e) return;
-                const std::vector<std::string> all = bioses(*e);
-                if (all.empty()) return;
-                const auto at = std::find(all.begin(), all.end(), chosen_bios(*e));
-                const int now = at == all.end() ? -1 : int(at - all.begin()), n = int(all.size());
-                choose_bios(*e, all[size_t(((now + (way ? way : 1)) % n + n) % n)]), app.rescan();
-            };
-            page.push_back(which);
-        }
-    }
+    if (e->needs & Emulator::Bios) bios_files(page, *e);
     if (e->needs & (Emulator::Keys | Emulator::Firmware)) switch_files(page, id);
     // Options we write to the emulator's config, starting with the console language.
     if (const GameOptions options = emulator_options(*e); !options.all.empty()) {
@@ -923,8 +928,8 @@ std::vector<Option> emulation(App& app) {
     }
     for (const Emulator& e : emulators()) {
         if (emulator_program(e).empty()) continue;
-        const std::string id = e.id;
-        Option o = half({Option::Submenu, e.name, e.name, "", "", nullptr, nullptr, nullptr, [id](App& app) { return emulator_page(app, id); }, kChip});
+        const std::string id = e.id, name = emulator_title(e);
+        Option o = half({Option::Submenu, name, name, "", "", nullptr, nullptr, nullptr, [id](App& app) { return emulator_page(app, id); }, kChip});
         o.ink = emulator_color(e), o.art = e.mark;
         page.push_back(o);
     }

@@ -84,6 +84,7 @@ public:
         hide_mouse_ = own_program() && app.settings.hides_mouse(game_);
         if (app.net && !session_->can_save_state()) app.end_net(), app.alert(tr("esse core não sincroniza com a party", "this core cannot be played by a party"));
         if ((along_ = app.net != nullptr)) app.net->opened(*session_);
+        tell_core(app);
     }
     bool pointer() const override { return !waiting_ && !(hide_mouse_ && !paused_) && session_->pointer(); }
     bool busy() const override { return waiting_; }
@@ -110,7 +111,7 @@ public:
             item.danger = saving && at;
             if (saving) item.run = [this, a, file, slot] {
                 const bool kept = session_->save_state(file);
-                if (kept) save_png(state_picture(file).string(), copy(session_->frame())), a->art.changed(state_picture(file));
+                if (kept) save_png(state_picture(file).string(), copy(session_->grab())), a->art.changed(state_picture(file));
                 a->mixer.sfx(kept ? "flash" : "back"), a->alert(kept ? tr("salvo no slot ", "saved in slot ") + std::to_string(slot) : tr("não deu pra salvar", "could not save"));
                 a->back_to_game();
             };
@@ -155,6 +156,9 @@ public:
     GameShape shape() const override { return session_->shape(); }
     bool goes_alone() const override { return session_->goes_alone(); }
     bool show_alone(bool on) override { return session_->show_alone(on && !waiting_ && !paused_ && !leaving_); }
+    Rect stats_place() const override { return stats_at_; }
+    Session* session() override { return session_.get(); }
+    void show_below(const Session::Place* at) override { session_->show_below(waiting_ || paused_ || leaving_ || shown_ < kIn ? nullptr : at); }
     void set_game_option(App& app, const std::string& key, const std::string& value) override {
         const GameOptions* all = session_->options();
         if (!all) return;
@@ -179,6 +183,8 @@ public:
     }
 
     void update(App& app, double dt) override {
+        // Not every change: drawing over the game costs it time.
+        if (app.time - told_ >= 0.25) told_ = app.time, building_ = shaders_building().count, tell_core(app);
         if (waiting_) return wait(app, dt);
         shown_ += dt;
         if (shown_ < kOut) card_.update(dt, 1);
@@ -261,7 +267,7 @@ public:
         if (going_ < 0 && seen_ && !others && loaded_ >= kShown - kFill) going_ = loaded_;
         const bool going = going_ >= 0;
         const Friend* who = others && seen_ ? app.party.find(net->waited()) : nullptr;
-        status_ = going ? tr("pronto", "ready") : who ? tr("esperando ", "waiting for ") + who->name : net && !net->hosts() ? std::string(tr("entrando no jogo da party", "joining the game of the party")) : std::string(tr("preparando os primeiros quadros", "preparing the first frames"));
+        status_ = going ? tr("pronto", "ready") : who ? tr("esperando ", "waiting for ") + who->name : net && !net->hosts() ? std::string(tr("entrando no jogo da party", "joining the game of the party")) : building_ ? building() : std::string(tr("preparando os primeiros quadros", "preparing the first frames"));
         card_.update(dt, going ? 1.f : 0.04f + 0.8f * (1 - float(std::exp(-loaded_ / 1.5))), going ? 16.f : 10.f);
         if (going && loaded_ >= going_ + kFill && net && net->hosts() && !net->begun()) net->begin(*session_);
         if (going && loaded_ >= going_ + kFill) waiting_ = false, session_->pause(false);
@@ -317,6 +323,9 @@ public:
         }
         if (since_ >= 0) since_ += dt;  // Negative while there is no previous frame.
         if (session_->own_threads()) {
+            session_->take_pictures(pictures_);
+            for (float t : pictures_) stats_.frames.add(t);
+            if (frame_.below) return void((since_ = -1, measured_ = frame_.serial));
             if (frame_.serial == measured_) return;
             if (since_ > 0) stats_.frames.add(float(since_));
             return void((since_ = 0, measured_ = frame_.serial));
@@ -369,14 +378,22 @@ public:
             const Rect box{c.w() / 2 - Canvas::text_width(wait) / 2 - 18, 14, Canvas::text_width(wait) + 36, 19};
             draw_panel(app, c, box, true), draw_loading(app, c, box.x + 11, box.cy(), 4), c.text(box.x + 23, box.cy() - 2, wait, app.theme().text);
         }
-        Rect stats;
+        if (!waiting_ && shown_ >= kOut && building_) {
+            const std::string what = building();
+            const StatsPlace& at = catui::stats_place(app.settings.stats.place);
+            const int w = Canvas::text_width(what) + 16;
+            const bool right = app.settings.stats.on && at.y > 0 && at.x <= 0;
+            const Rect box{right ? c.w() - w - 6 : 6, c.h() - 23, w, 17};
+            draw_panel(app, c, box, true), c.text(box.x + 8, box.cy() - 2, what, app.theme().text);
+        }
+        Rect& stats = stats_at_ = {};
         if (!waiting_ && shown_ >= kOut && app.settings.stats.on) stats = stats_.draw(app, c, app.reading(processes_), {frame_.width, frame_.height, app.visible ? work_ : 1.5f, shown_});
         if (!waiting_ && shown_ >= kOut) app.party_overlay.draw(app, c, stats);
     }
     const Frame* game() const override { return waiting_ ? nullptr : &frame_; }
     Rect game_place() const override { return shown_at_; }
     FrameGenLook frame_gen(const App& app) const override {
-        FrameGenLook look = waiting_ ? FrameGenLook{} : app.settings.lossless(game_);
+        FrameGenLook look = waiting_ || core_generates_ ? FrameGenLook{} : app.settings.lossless(game_);
         // The limit applies to the game, not to the generated frames.
         look.dll = app.lossless_dll, look.limit = 0;
         if (look.on && !look.dll.empty()) look.model = lossless_model(look.dll, look.model);
@@ -388,7 +405,17 @@ public:
     GameFilter game_filter(const App& app) const override { return waiting_ ? GameFilter{} : app.settings.filter(game_); }
 
 private:
+    // Gives the core its frame generation settings, or turns it off there if CATui does it.
+    void tell_core(const App& app) {
+        const GameOptions* const options = session_->options();
+        if (!lossless_option(options, "_frame_gen")) return;
+        FrameGenLook look = app.settings.lossless(game_);
+        look.dll = app.lossless_dll;
+        core_generates_ = core_generates(options, look);
+        for (const auto& [key, value] : core_lossless(*options, look, app.refresh)) session_->set_option(key, value);
+    }
     GameView view_of(const App& app) const { return app.settings.view(game_, session_->shape()); }
+    std::string building() const { return tr("compilando shaders: ", "building shaders: ") + std::to_string(building_); }
     static int radius(const App& app, const GameView& view) { return is_rounded(view.fit, view.size) ? app.look.game() : 0; }
     void under(Canvas& c, const GameView& view) {
         at_ = place_game(frame_, view.fit, view.size, c.w(), c.h());
@@ -402,7 +429,7 @@ private:
         since_ = -1;  // Don't count the time while paused as a frame.
         wait_release_ = !on;  // Don't pass the button that closed the dock to the game.
         app.mixer.game_pause(on);
-        if (on) session_->flush(false), still_ = copy(session_->grab());
+        if (on) session_->flush(false), still_ = copy(session_->grab()), frame_ = session_->frame();
         session_->pause(on);
     }
     Desktop desktop(App& app) const {
@@ -455,6 +482,10 @@ private:
     bool dark_ = true, back_dark_ = true;
     Rect at_;  // Position in canvas pixels.
     Rect shown_at_;  // Smaller than at_ during the opening animation.
+    Rect stats_at_;  // Of the performance stats, empty if off.
+    unsigned building_ = 0;  // Shaders, as last shown.
+    double told_ = 0;
+    bool core_generates_ = false;  // Not CATui.
     double shown_ = 0, owed_ = 0, pace_ = 0;
     // loaded_: time since the card opened. going_: when the logo started its final animation.
     double loaded_ = 0, waited_ = 0, going_ = -1, next_look_ = 0;

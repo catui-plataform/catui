@@ -189,7 +189,7 @@ void GameSettings::runner_rows(App& app, Screen* game, const Game* g, std::vecto
     for (const auto& [name, in] : groups) {
         bool any = false;
         for (const GameOption* o : in) {
-            if (!o->shown) continue;
+            if (!o->shown || o->group == kLosslessGroup) continue;
             if (!any) out.push_back({Row::Header, !name.empty() && name != "?" ? name : groups.size() < 2 ? tr("opções", "options") : name.empty() ? tr("gerais", "general") : tr("outras", "others")});
             any = true;
             Row r = option_row(app, *o);
@@ -208,7 +208,7 @@ void GameSettings::runner_rows(App& app, Screen* game, const Game* g, std::vecto
     if (out.empty()) out.push_back({Row::Note, tr("o que roda este jogo não tem opções", "what runs this game has no options")});
 }
 
-void GameSettings::lossless_rows(App& app, const Game& g, std::vector<Row>& out) const {
+void GameSettings::lossless_rows(App& app, Screen* game, const Game& g, std::vector<Row>& out) const {
     if (app.lossless_dll.empty())
         return out.push_back({Row::Note, launcher::kBuilt ? tr("escolha a sua Lossless.dll em ajustes, sistema, integrações", "choose your Lossless.dll in settings, system, integrations")
                                                           : tr("precisa do lossless scaling da steam. se já tem, escolha a dll em ajustes, sistema, integrações",
@@ -217,13 +217,16 @@ void GameSettings::lossless_rows(App& app, const Game& g, std::vector<Row>& out)
         return out.push_back({Row::Note, launcher::kBuilt ? tr("essa Lossless.dll não tem os shaders que o catui usa", "that Lossless.dll has no shaders catui can use")
                                                           : tr("esta versão não tem os shaders do vulkan. na steam: lossless scaling, propriedades, betas, lsfg-vk",
                                             "this version has no shaders for vulkan. on steam: lossless scaling, properties, betas, lsfg-vk")});
-    const FrameGenLook now = app.settings.lossless(g);
-    const Game* game = &g;
-    auto change = [game](auto set) {
-        return [game, set](App& app, int way) {
-            FrameGenLook look = app.settings.lossless(*game);
+    FrameGenLook now = app.settings.lossless(g);
+    now.dll = app.lossless_dll;
+    // A core that generates the frames itself has the same rows, with only the values it knows.
+    const GameOptions* const options = game->game_options();
+    const bool core = core_generates(options, now);
+    auto change = [one = &g](auto set) {
+        return [one, set](App& app, int way) {
+            FrameGenLook look = app.settings.lossless(*one);
             set(look, way ? way : 1);
-            app.settings.set_lossless(*game, look);
+            app.settings.set_lossless(*one, look);
         };
     };
     Row on{Row::Switch, tr("gerar quadros", "frame generation")};
@@ -239,29 +242,41 @@ void GameSettings::lossless_rows(App& app, const Game& g, std::vector<Row>& out)
     const int hz = int(std::lround(app.refresh));
     const std::string top = tr("sua tela mostra até ", "your screen shows up to ") + number(hz);
     if (now.adaptive) {
-        static const std::vector<int> targets{0, 48, 60, 72, 90, 120, 144, 165, 180, 240};
-        Row target{Row::Choice, tr("fps desejado", "target fps"), now.target ? std::to_string(now.target) : tr("monitor, ", "monitor, ") + std::to_string(hz)};
-        target.change = change([](FrameGenLook& l, int way) {
-            const auto it = std::find(targets.begin(), targets.end(), l.target);
+        std::vector<int> targets{0, 48, 60, 72, 90, 120, 144, 165, 180, 240};
+        int wanted = now.target;
+        if (const GameOption* const o = core ? lossless_option(options, "_frame_gen_target") : nullptr) {
+            targets = {0};
+            for (const auto& [value, _] : o->values)
+                if (const int fps = option_number(value)) targets.push_back(fps);
+            for (const auto& [key, value] : core_lossless(*options, now, app.refresh))
+                if (wanted && key == o->key) wanted = option_number(value);
+        }
+        Row target{Row::Choice, tr("fps desejado", "target fps"), wanted ? std::to_string(wanted) : tr("o da tela, ", "the screen's, ") + std::to_string(hz)};
+        target.change = change([targets, wanted](FrameGenLook& l, int way) {
+            const auto it = std::find(targets.begin(), targets.end(), wanted);
             const int n = int(targets.size()), at = it == targets.end() ? 0 : int(it - targets.begin());
             l.target = targets[size_t((at + way + n) % n)];
         });
         target.info = top + tr(" por segundo", " a second");
         out.push_back(std::move(target));
     } else {
-        Row times{Row::Choice, tr("multiplicador", "multiplier"), std::to_string(now.multiplier) + "x"};
-        times.change = change([](FrameGenLook& l, int way) {
-            constexpr int n = FrameGenLook::kMost - 1;
-            l.multiplier = 2 + (l.multiplier - 2 + way + n) % n;
-        });
-        times.info = top + tr(": com ", ": with ") + number(now.multiplier) + tr("x, o ideal é o jogo a ", "x, best with the game at ") + number(hz / now.multiplier);
+        int most = FrameGenLook::kMost;
+        if (core) {
+            most = 2;
+            for (const auto& [value, _] : lossless_option(options, "_frame_gen")->values) most = std::max(most, option_number(value));
+        }
+        const int shown = std::min(now.multiplier, most);
+        Row times{Row::Choice, tr("multiplicador", "multiplier"), std::to_string(shown) + "x"};
+        times.change = change([most, shown](FrameGenLook& l, int way) { l.multiplier = 2 + (shown - 2 + way + most - 1) % (most - 1); });
+        times.info = top + tr(": com ", ": with ") + number(shown) + tr("x, o ideal é o jogo a ", "x, best with the game at ") + number(hz / shown);
         out.push_back(std::move(times));
     }
     out.push_back({Row::Header, tr("qualidade", "quality")});
     const int model = lossless_model(app.lossless_dll, now.model);
     Row which{Row::Choice, tr("modelo", "model"), model == 4 ? "lsfg 4" : "lsfg 3.1"};
     which.change = change([model](FrameGenLook& l, int) { l.model = model == 4 ? 3 : 4; });
-    which.info = tr("o 4 é melhor em movimento rápido; o 3.1 é mais leve", "4 is better in fast movement; 3.1 is lighter");
+    which.info = lossless_option(options, "_frame_gen") ? tr("o 4 é melhor em movimento rápido, mas pesa bem mais: aqui o 3.1 é feito dentro do core", "4 is better in fast movement, but much heavier: here 3.1 is made inside the core")
+                        : tr("o 4 é melhor em movimento rápido; o 3.1 é mais leve", "4 is better in fast movement; 3.1 is lighter");
     if (lossless_has(app.lossless_dll, 3) && lossless_has(app.lossless_dll, 4)) out.push_back(std::move(which));
     Row flow{Row::Slider, tr("escala do fluxo", "flow scale"), std::to_string(now.flow)};
     flow.amount = float(now.flow - FrameGenLook::kFlowLeast) / float(100 - FrameGenLook::kFlowLeast);
@@ -271,7 +286,13 @@ void GameSettings::lossless_rows(App& app, const Game& g, std::vector<Row>& out)
     Row light{Row::Switch, tr("modo desempenho", "performance mode")};
     light.on = now.performance, light.change = change([](FrameGenLook& l, int) { l.performance = !l.performance; });
     light.info = model == 4 ? tr("mais leve: usa metade da escala do fluxo", "lighter: it uses half the flow scale") : tr("mais leve, com um pouco menos de qualidade", "lighter, with a little less quality");
-    out.push_back(std::move(light));
+    // LSFG 3.1 is always the lighter one in the cores.
+    if (!core) out.push_back(std::move(light));
+    if (core)
+        for (const GameOption& o : options->all) {
+            const auto ours = core_lossless(*options, now, app.refresh);
+            if (o.group == kLosslessGroup && o.shown && std::none_of(ours.begin(), ours.end(), [&](const auto& one) { return one.first == o.key; })) out.push_back(option_row(app, o));
+        }
 #ifndef _WIN32  // Held by DXVK and VKD3D (seamless_linux.cpp), which only Proton has.
     if (g.system && std::string_view(g.system->id) == "windows") {
         static const std::vector<int> limits{0, 24, 30, 36, 40, 45, 48, 60, 72, 80};
@@ -373,7 +394,7 @@ std::vector<GameSettings::Row> GameSettings::rows(App& app) const {
     switch (tab_) {
         case kScreen: screen_rows(app, game, g, out); break;
         case kRunner: runner_rows(app, game, g, out); break;
-        case kLossless: lossless_rows(app, *g, out); break;
+        case kLossless: lossless_rows(app, game, *g, out); break;
         case kStats: stats_rows(app, out); break;
         case kParty: party_rows(app, out); break;
         default: panel_rows(app, out); break;
@@ -392,10 +413,18 @@ void GameSettings::defaults(App& app) {
         else if (const GameOptions* options = game->game_options()) {
             // Changing an option may show or hide others.
             const std::vector<GameOption> all = options->all;
-            for (const GameOption& o : all) game->set_game_option(app, o.key, app.settings.option(g->core_id, o));
+            for (const GameOption& o : all)
+                if (o.group != kLosslessGroup) game->set_game_option(app, o.key, app.settings.option(g->core_id, o));
         }
     }
-    if (tab_ == kLossless) app.settings.set_lossless(*g, {});
+    if (tab_ == kLossless) {
+        app.settings.set_lossless(*g, {});
+        if (const GameOptions* options = game->game_options()) {
+            const std::vector<GameOption> all = options->all;
+            for (const GameOption& o : all)
+                if (o.group == kLosslessGroup) game->set_game_option(app, o.key, app.settings.option(g->core_id, o));
+        }
+    }
     if (tab_ == kStats) app.settings.stats = Stats{app.settings.stats.on}, app.settings.save();
     if (tab_ == kParty) app.settings.party_look = {}, app.settings.save();
     if (tab_ == kPanel) app.settings.game_panel = {}, app.settings.save();

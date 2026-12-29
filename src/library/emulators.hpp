@@ -36,11 +36,13 @@ const std::vector<Emulator>& emulators();
 const Emulator* emulator(std::string_view id);
 // Files of the console a core needs, shared with the emulators of that console. nullptr for most cores.
 const Emulator* core_files(std::string_view core);
-// Makes them available to the core. Call it before opening a game.
-void prepare_core(const Emulator& e);
+// Makes them available to the core. Call it before opening a game. lossless: the Lossless.dll of the player,
+// for the frame generation of Eden.
+void prepare_core(const Emulator& e, const fs::path& lossless);
 // Folder where that core keeps everything, inside the system folder.
 fs::path core_home(const Emulator& e);
 
+std::string emulator_title(const Emulator& e);  // Tells an app from the core of the same name.
 fs::path emulator_program(const Emulator& e);  // Empty if not installed. The activity of an EmulatorApp.
 fs::path emulator_home(const Emulator& e);  // data_dir()/emulators/<home>
 // Creates the launch info. chosen has the options changed by the player (emulator_options), which

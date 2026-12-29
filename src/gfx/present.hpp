@@ -25,6 +25,7 @@ struct Layout {
     int w = 1, h = 1;
     int whole() const { return std::max(1, int(std::lround(scale))); }
     int to_window(int canvas_px) const { return int(std::lround(float(canvas_px) * scale)); }
+    Rect to_window(const Rect& r) const { return {to_window(r.x), to_window(r.y), to_window(r.right()) - to_window(r.x), to_window(r.bottom()) - to_window(r.y)}; }
 };
 Layout canvas_layout(int window_w, int window_h, int lines);
 // Adjust: the whole picture, up to `size` percent of the screen (kFitSizes), using integer scaling for
@@ -47,9 +48,11 @@ public:
     // filter.
     void draw(const Canvas& canvas, const Layout& layout, const Frame* game, const Rect& game_at, int window_w, int window_h, const GameFilter& filter = {},
               // made: frame generation settings. refresh: refresh rate of the monitor.
-              const FrameGenLook& made = {}, double refresh = 60);
+              // patch: part of the canvas shown by the system too (Session::show_patch), empty if none.
+              const FrameGenLook& made = {}, double refresh = 60, const Rect& patch = {});
     const FrameGenState& frame_gen() const { return made_state_; }
-    void swap();
+    // wait: for the next refresh of the monitor.
+    void swap(bool wait = true);
     Image read_back(int window_w, int window_h);
     const std::string& renderer() const { return renderer_; }
     ~Presenter();
@@ -57,6 +60,7 @@ public:
 private:
     SDL_Window* window_ = nullptr;
     void* context_ = nullptr;
+    bool waits_ = true;
     // Canvas, game, backdrop, and the fine image index of each pixel.
     uint32_t program_ = 0, vao_ = 0, textures_[4] = {};
     // Color blindness filter. The frame is rendered to post_ first and then drawn to the window.

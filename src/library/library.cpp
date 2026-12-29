@@ -34,7 +34,8 @@ static std::vector<System> with_emulators(std::vector<System> all) {
         s.emulators.clear();
         for (const Emulator& e : emulators())
             if (std::any_of(e.app->systems.begin(), e.app->systems.end(), [&](const char* id) { return std::string_view(id) == s.id; })) s.emulators.push_back(e.id);
-        if (std::string_view(s.id) == "switch") s.cores = {"suyu"};
+        if (std::string_view(s.id) == "switch") s.cores = {"eden", "suyu"};
+        if (std::string_view(s.id) == "ps2") s.cores = {"armsx2"};
     }
 #endif
     return all;
@@ -132,7 +133,7 @@ std::string Game::missing() const {
     if (pc()) return std::string(system->id) == "windows" && proton.empty() ? tr("falta o Proton: veja em Emulação // Linux", "Proton is missing: see Emulation // Linux") : "";
     if (emulated()) {
 #ifdef __ANDROID__
-        if (emulator.empty()) return tr("instale o app ", "install the app ") + Library::runner_name(system->emulators.front());
+        if (emulator.empty()) return std::string(tr("instale o app ", "install the app ")) + catui::emulator(system->emulators.front())->name;
 #endif
         if (emulator.empty()) return std::string(tr("falta o emulador de ", "no emulator for ")) + system->name + tr(": baixe na loja", ": get it in the store");
         const Emulator* e = catui::emulator(emulator_id);
@@ -204,7 +205,8 @@ bool Library::run_with(Game& game, const std::string& id) const {
 }
 
 std::string Library::runner_name(const std::string& id) {
-    if (const Emulator* e = emulator(id)) return e->name;
+    // Also finds an app by the name of its core
+    if (const Emulator* e = emulator(id); e && id == e->id) return emulator_title(*e);
     std::string name = id;
     std::replace(name.begin(), name.end(), '_', ' ');
     return name;
@@ -847,7 +849,7 @@ bool Library::make_covers() {
         return !g.cover.empty();
     }
     // Running a Switch game in the background just for its cover takes too much memory.
-    while (next_ < games_.size() && (!games_[next_].cover.empty() || games_[next_].core.empty() || games_[next_].core_id == "suyu")) ++next_;
+    while (next_ < games_.size() && (!games_[next_].cover.empty() || games_[next_].core.empty() || core_files(games_[next_].core_id))) ++next_;
     if (next_ >= games_.size()) return false;
     const Game& g = games_[next_];
     if (!covers_.start({self_path().string(), "cover", g.core.string(), g.path.string(), g.cover_path().string()})) ++next_;
