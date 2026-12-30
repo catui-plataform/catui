@@ -1502,6 +1502,7 @@ void App::tick(double dt) {
     const Tune* tune = nullptr;
     if (!player_page.sings(*this, tune, of)) tune = screen_->tune();
     mixer.tune(tune, of);
+    input.end_frame();
 }
 
 // Updates the Discord activity: the current game with its image, or the menus. Nothing is sent

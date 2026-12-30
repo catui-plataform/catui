@@ -299,11 +299,19 @@ void Input::touch(uint64_t id, float x, float y, Touch what) {
     }
     if (at != fingers.end()) at->x = x, at->y = y;
     const bool on_pad = at != fingers.end() && at->on_pad;
-    if (what == Touch::Up && at != fingers.end()) fingers.erase(at);
+    if (what == Touch::Up && at != fingers.end()) {
+        if (at->fresh) at->gone = true;
+        else fingers.erase(at);
+    }
     if (on_pad || id != finger_id_) return;
     mouse.x = x, mouse.y = y, mouse.touch = finger = pointer = true;
     if (what == Touch::Down) mouse.from_x = mouse.x, mouse.from_y = mouse.y, mouse.down = true, buttons |= 1, clicked |= 1;
     else if (what == Touch::Up) mouse.down = false, buttons &= uint8_t(~1), finger_id_ = 0;
+}
+
+void Input::end_frame() {
+    std::erase_if(fingers, [](const Finger& f) { return f.gone; });
+    for (Finger& f : fingers) f.fresh = false;
 }
 
 void Input::click(Act a) { by_mouse(), push(a), mouse_act_ = a; }
