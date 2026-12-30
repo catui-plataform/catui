@@ -6,6 +6,7 @@
 #include <SDL3/SDL_timer.h>
 
 #include <algorithm>
+#include <utility>
 
 namespace catui {
 
@@ -105,11 +106,22 @@ finally:
     shutil.rmtree(staging, ignore_errors=True)
 )";
 
-// There is no Python on Android, and only cores to install, which are single files.
+// There is no Python on Android.
 [[maybe_unused]] const char* const kPlaceFile = R"sh(
 trap 'rm -rf "$4"' EXIT
 [ "$(sha256sum "$1" | cut -d ' ' -f 1)" = "$2" ] || exit 3
 mkdir -p "$(dirname "$3")" && chmod 700 "$1" && mv -f "$1" "$3"
+)sh";
+[[maybe_unused]] const char* const kPlaceZip = R"sh(
+zip=$1 sha=$2 to=$3 entry=$4 staging=$5
+trap 'rm -rf "$staging"' EXIT
+[ "$(sha256sum "$zip" | cut -d ' ' -f 1)" = "$sha" ] || exit 3
+mkdir -p "$staging/payload" "$(dirname "$to")" && unzip -oq "$zip" -d "$staging/payload" </dev/null || exit 1
+[ -f "$staging/payload/$entry" ] && [ -z "$(find "$staging/payload" -type l)" ] || exit 1
+chmod -R u+rwX "$staging/payload" && chmod 700 "$staging/payload/$entry"
+rm -rf "$to.old"
+[ ! -e "$to" ] || mv "$to" "$to.old"
+mv "$staging/payload" "$to" && rm -rf "$to.old"
 )sh";
 
 }  // namespace
@@ -135,6 +147,7 @@ std::vector<std::string> headers_command(const std::string& url, const fs::path&
 std::vector<std::string> place_package(const fs::path& package, const std::string& sha256, bool file, const fs::path& to, const std::string& entry, const fs::path& staging) {
 #ifdef __ANDROID__
     if (file) return {"/system/bin/sh", "-c", kPlaceFile, "sh", package.string(), sha256, to.string(), staging.string()};
+    return {"/system/bin/sh", "-c", kPlaceZip, "sh", package.string(), sha256, to.string(), entry, staging.string()};
 #endif
     return {"python3", "-c", kPlace, package.string(), sha256, file ? "file" : "zip", to.string(), entry, staging.string()};
 }
@@ -193,6 +206,7 @@ bool Store::run(const std::vector<std::string>& args) {
 
 void Store::fail(const std::string& why) {
     clean();
+    if (step_ == Step::List) wanted.clear();
     step_ = Step::Idle, failed = true, status = trouble = why, progress = -1;
     next();
 }
@@ -207,7 +221,7 @@ void Store::cancel() {
     // Let the extraction finish, it only takes a few seconds.
     if (step_ == Step::Place) return;
     clean();
-    step_ = Step::Idle, status.clear(), progress = -1;
+    step_ = Step::Idle, status.clear(), progress = -1, wanted.clear();
     next();
 }
 
@@ -242,7 +256,7 @@ void Store::load() {
 void Store::refresh() {
     load();
     if (busy()) return;
-    if (!*kPlatform) return failed = true, void(status = tr("a loja ainda não tem nada pra este sistema", "the store has nothing for this system yet"));
+    if (!*kPlatform) return wanted.clear(), failed = true, void(status = tr("a loja ainda não tem nada pra este sistema", "the store has nothing for this system yet"));
     std::error_code ec;
     staging_ = store_dir() / ".list";
     fs::create_directories(staging_, ec);
@@ -265,7 +279,18 @@ void Store::install(const StoreItem& it) {
 }
 
 void Store::update() {
-    if (!job_.busy()) return;
+    if (!job_.busy()) {
+        if (wanted.empty() || busy()) return;
+        load();
+        const StoreItem* w = find(wanted);
+        if (!w) {
+            refresh();
+            if (!busy()) wanted.clear();
+            return;
+        }
+        const StoreItem item = *w;
+        return wanted.clear(), install(item);
+    }
     if (step_ == Step::Package && item_.size > 0) {
         std::error_code ec;
         const auto got = fs::file_size(staging_ / "package", ec);
@@ -280,7 +305,10 @@ void Store::update() {
     if (!job_.ended(code)) return;
     if (code != 0) {
         // We are offline, keep the cached catalog.
-        if (step_ == Step::List && read) return clean(), void(step_ = Step::Idle), void(status.clear());
+        if (step_ == Step::List && read) {
+            if (!std::exchange(wanted, "").empty()) trouble = tr("sem conexão com a loja: tente mais tarde", "no connection to the store: try later");
+            return clean(), void(step_ = Step::Idle), void(status.clear());
+        }
         if (step_ == Step::Place) {
             // Already deleted by the script.
             staging_.clear();
@@ -300,10 +328,8 @@ void Store::update() {
             clean();
             step_ = Step::Idle, progress = -1;
             failed = !read, status = read ? "" : tr("a loja não respondeu direito", "the store gave a wrong answer");
-            if (const StoreItem* w = wanted.empty() ? nullptr : find(wanted)) {
-                const StoreItem item = *w;
-                wanted.clear(), install(item);
-            }
+            // Otherwise update() installs it.
+            if (!wanted.empty() && !find(wanted)) wanted.clear(), trouble = tr("a loja ainda não tem isso", "the store doesn't have it yet");
             break;
         }
         case Step::Package: {

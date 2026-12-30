@@ -96,7 +96,7 @@ public:
     bool updated = false;
     // Last error, also cleared by the UI.
     std::string trouble;
-    // Item to install as soon as the catalog is available.
+    // Item to install, looking for it in a newer catalog if needed. Cleared when it starts or fails.
     std::string wanted;
 
 private:

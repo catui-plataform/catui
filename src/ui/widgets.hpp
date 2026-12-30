@@ -155,9 +155,8 @@ private:
 void draw_switch(App& app, Canvas& c, int right, int mid, bool on, float since, bool quiet = false);
 // Download icon for items that aren't downloaded yet, or a ring while downloading.
 void draw_download(App& app, Canvas& c, const Rect& r, bool coming);
-// Page shown when something needs ffmpeg (Animations::NoTool). bring_ffmpeg installs it, waiting
-// for the catalog if needed, or returns false and shows an alert. The caller should continue once
-// Animations::has_tool is true.
+// Page shown when something needs ffmpeg (Animations::NoTool). bring_ffmpeg installs it, or
+// returns false if it's already coming. The caller should continue once Animations::has_tool is true.
 void draw_ffmpeg(App& app, Canvas& c, const Rect& r);
 bool bring_ffmpeg(App& app);
 

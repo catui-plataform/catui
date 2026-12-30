@@ -260,13 +260,8 @@ void draw_ffmpeg(App& app, Canvas& c, const Rect& r) {
 }
 
 bool bring_ffmpeg(App& app) {
-    if (app.store.bringing() == kFfmpeg || app.store.queued(kFfmpeg)) return app.mixer.sfx("back"), false;
-    const StoreItem* ffmpeg = app.store.find(kFfmpeg);
-    if (!ffmpeg && app.store.read && !app.store.busy()) return app.store.refresh(), app.mixer.sfx("back"), app.alert(tr("a loja ainda não tem o ffmpeg", "the store has no ffmpeg yet")), false;
-    if (!ffmpeg) {  // The catalog is still loading. It will be installed when it's ready.
-        app.store.wanted = kFfmpeg;
-        if (!app.store.busy()) app.store.refresh();
-    } else app.store.install(*ffmpeg);
+    if (app.store.bringing() == kFfmpeg || app.store.queued(kFfmpeg) || app.store.wanted == kFfmpeg) return app.mixer.sfx("back"), false;
+    app.store.wanted = kFfmpeg;
     return app.mixer.sfx("ok"), true;
 }
 
