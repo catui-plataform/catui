@@ -561,7 +561,7 @@ The icon in focus grows and the others move aside for it, so the gap between the
 
 In a game, the dock works as the pause menu. The game stops and stays in place on the window. It is the real game, not a screenshot: for a core or a standalone program, its last frame remains below the canvas, with its screen filter, so changes made in the panel are visible immediately. The dock blurs the area around the game, opens the hole over it again (`Canvas::reopen`) and darkens it like the rest.
 
-The picture of the open game is the first place on the dock (`Screen::open_game`). Ok returns to the game. Edit opens its quick menu above it (from `quick_menu.gd`): load, save, restart, settings and close. The menu is made of glass, rises 9 pixels in 0.2 s and highlights the selected button. The game provides the buttons (`Screen::game_menu`).
+The picture of the open game is the first place on the dock (`Screen::open_game`). Ok returns to the game. Edit opens its quick menu above it (from `quick_menu.gd`): load, save, restart, settings and close. Left and right do not close it, only Back does. The menu is made of glass, rises 9 pixels in 0.2 s and highlights the selected button. The game provides the buttons (`Screen::game_menu`).
 
 Going to another place keeps the game paused in the background (`App::leave_game`, `back_to_game`). Only one game can be open, so starting another closes it (`drop_kept_game`).
 

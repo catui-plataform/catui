@@ -72,7 +72,7 @@ void Dock::act(App& app, Act a) {
     }
     const bool game = order_[size_t(at_)] == kGame;
     if (quick_open_) {
-        if (!quick_under_.empty() || (a != Act::Left && a != Act::Right && a != Act::PrevPage && a != Act::NextPage)) return quick_act(app, a);
+        if (!quick_under_.empty() || (a != Act::PrevPage && a != Act::NextPage)) return quick_act(app, a);
         quick_open_ = false, quick_t_ = 0;
     }
     const bool back = a == Act::Back || a == Act::Menu;
