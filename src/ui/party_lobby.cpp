@@ -227,10 +227,11 @@ PartyLobby::Went PartyLobby::act(App& app, Act a) {
         const Game& g = app.library.games()[size_t(picker_->chosen())];
         PartySetup set = app.party.setup;
         set.game = g.name, set.system = g.system ? g.system->id : "", picking_ = false, part_ = Part::Play;
-        const bool another = !(set == app.party.setup), made = std::exchange(making_, false);
+        const bool another = !(set == app.party.setup);
+        making_ = false;
         app.set_party(set), app.mixer.sfx("ok");
         if (another && app.plays_run()) app.play_party();
-        return made ? Went::Made : Went::Stay;
+        return Went::Stay;
     }
     const bool leads = app.leads(), ok = a == Act::Ok;
     if (a == Act::Start || (ok && part_ == Part::Play)) return play(app);

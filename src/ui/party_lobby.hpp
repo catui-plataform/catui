@@ -28,8 +28,7 @@ public:
     bool making() const { return making_; }
     bool picking() const { return picking_; }
     bool typing() const;
-    // Made: the mode and the game of a new party were chosen. Game: back to the one that is open.
-    enum class Went { Stay, Made, Game };
+    enum class Went { Stay, Game };  // Game: back to the one that is open.
     Went act(App& app, Act a);
     void update(App& app, double dt, bool here);  // here: it has the focus.
     void draw(App& app, Canvas& c, const Rect& r, float lit);  // lit: opacity of the focus.

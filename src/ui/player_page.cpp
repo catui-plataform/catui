@@ -321,16 +321,9 @@ void PlayerPage::turn_tab(App& app) {
     app.mixer.sfx("page");
 }
 
-// The party is set up, so now it's who to invite.
-void PlayerPage::to_friends(App& app) {
-    const auto& friends = app.friends.friends();
-    part_ = Part::List, choose(app, !friends.empty() && friends.front().here ? friends.front().address : "all");
-}
-
 void PlayerPage::act_setup(App& app, Act a) {
     switch (lobby_->act(app, a)) {
         case PartyLobby::Went::Stay: return;
-        case PartyLobby::Went::Made: return to_friends(app);
         case PartyLobby::Went::Game: return close(app), app.back_to_game();
     }
 }

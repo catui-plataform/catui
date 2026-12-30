@@ -101,7 +101,6 @@ private:
     void to_setup(App& app, bool making = false);
     void draw_setup(App& app, Canvas& c, const Rect& r);
     void to_party(App& app);
-    void to_friends(App& app);
     void turn_tab(App& app);
     // Title, tabs and code of the party.
     void draw_title(App& app, Canvas& c, const Rect& r);
