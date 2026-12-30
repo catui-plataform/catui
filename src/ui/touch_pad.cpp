@@ -131,38 +131,75 @@ public:
         key(TouchPad::Kind::Menu, pill(146, 345, 48, 20), grey, kHome, 2), key(TouchPad::Kind::Hurry, pill(202, 345, 48, 20), grey, kHurry, 2);
     }
 
-    void ps2(bool wide) {
-        const Color body = rgb(0x202126), dish = rgb(0x272932), button = rgb(0x363a45), smoke = rgb(0x585a62), print = rgb(0x9599a8);
+    // Gray in the light theme and graphite in the dark one.
+    void ps1(bool wide, bool dark) {
+        if (dark) dual_shock({rgb(0x46474d), rgb(0x4e4f56), rgb(0x3a3b41), rgb(0x202024), rgb(0x65666e), rgb(0x2f3036), rgb(0x73747c), rgb(0x73747c), rgb(0x1d1e22), rgb(0xb3b4bb), rgb(0x5cf06a), -0.16f, 0.12f, 0.3f}, wide);
+        else dual_shock({rgb(0xc6c5c3), rgb(0xb9b8b7), rgb(0xa9a8a8), rgb(0x5d5c5c), rgb(0x4b4c52), rgb(0x4b4c52), rgb(0x6d6e74), rgb(0x5a5b62), rgb(0x2a2b30), rgb(0x5c5c62), rgb(0x5cf06a), -0.16f, 0.12f, 0.3f}, wide);
+    }
+    void ps2(bool wide) { dual_shock({rgb(0x202126), rgb(0x272932), rgb(0x202126), rgb(0x0c0d11), rgb(0x363a45), rgb(0x363a45), rgb(0x585a62), rgb(0x484b56), rgb(0x121318), rgb(0x9599a8), rgb(0x5b86ff), -0.3f, 0.3f, 0.15f}, wide); }
+
+    struct Dress {
+        Color body, dish, well, arrow, button, face, shoulder, cap, gate, print, lamp;
+        float bottom, depth, rim;  // Light at the bottom of the body, depth of the wells and light of their edges.
+    };
+    void dual_shock(const Dress& d, bool wide) {
         constexpr float kMargin = 8;
         // The sides take what a 4:3 or a 16:9 screen leaves.
         const float side = std::max(150.f, (w - (wide ? 580 : 438)) / 2), edge = side - 9, inner = edge - kMargin;
         const float cross_x = edge / 2, m = std::min(1.f, (cross_x - 10) / 77);
         const float cross_y = 188 - 44 * m, stick_x = cross_x + 28 * m, stick_y = cross_y + 122 * m;
         body_ = true;
-        case_of(body, 0.12f, -0.3f);
+        case_of(d.body, 0.12f, d.bottom);
         for (const bool right : {false, true}) {
             auto x = [&](float v) { return right ? w - v : v; };
-            plate_.plastic(circle(x(cross_x), cross_y, 77 * m), dish, {0.12f, -0.16f, 6, 0.4f, 0.16f});
-            plate_.recess(Solid::cross(x(cross_x) * k_, cross_y * k_, 138 * m * k_, 50 * m * k_, 7 * k_), body, 0.3f, 0.14f);
-            plate_.recess(circle(x(stick_x), stick_y, 35 * m), rgb(0x121318), 0.55f);
-            ribs(right ? w - inner : 60, 316, inner - 60, 7, body);
+            plate_.plastic(circle(x(cross_x), cross_y, 77 * m), d.dish, {0.12f, -0.16f, 6, 0.4f, d.rim});
+            plate_.recess(Solid::cross(x(cross_x) * k_, cross_y * k_, 138 * m * k_, 50 * m * k_, 7 * k_), d.well, d.depth, d.rim);
+            plate_.recess(circle(x(stick_x), stick_y, 35 * m), d.gate, 0.55f);
+            ribs(right ? w - inner : 60, 316, inner - 60, 7, d.body);
         }
-        for (const auto& way : kWays) plate_.triangle((cross_x + float(way[0]) * 59 * m) * k_, (cross_y + float(way[1]) * 59 * m) * k_, 10 * m * k_, way[0], way[1], rgb(0x0c0d11), 1);
+        for (const auto& way : kWays) plate_.triangle((cross_x + float(way[0]) * 59 * m) * k_, (cross_y + float(way[1]) * 59 * m) * k_, 10 * m * k_, way[0], way[1], d.arrow, 1);
         lens({side - 7, 10, w - 2 * side + 14, 340}, {10, 10, 10, 10}, rgb(0x0b0b0e));
         room({side, 17, w - 2 * side, 326});
-        print_at(28, 339, "SELECT", print), print_at(w - 28, 339, "START", print);
-        lamp(w - 18, 70, rgb(0x5b86ff));
+        print_at(28, 339, "SELECT", d.print), print_at(w - 28, 339, "START", d.print);
+        lamp(w - 18, 70, d.lamp);
         ready();
         const float third = std::min(40.f, stick_x - 35 * m - 2 * kMargin);
         const float half = (inner - kMargin - 4) / 2, second = kMargin + half + 4;
-        key(Pad::L2, box(kMargin, kMargin, half, 34, {22, 3, 3, 10}), smoke, 4, false, "L2"), key(Pad::R2, box(w - kMargin - half, kMargin, half, 34, {3, 22, 10, 3}), smoke, 4, false, "R2");
-        key(Pad::L, box(second, kMargin, half, 34, {3, 6, 17, 3}), smoke, 4, false, "L1"), key(Pad::R, box(w - second - half, kMargin, half, 34, {6, 3, 3, 17}), smoke, 4, false, "R1");
-        split_cross(cross_x, cross_y, 31 * m, 27 * m, button, false);
-        for (const Face& f : kSymbols) key(f.pad, circle(w - cross_x + f.dx * 43 * m, cross_y + f.dy * 43 * m, 20 * m), button, 4, true, "", f.icon, f.color);
-        stick(Pad::L3, stick_x, stick_y, 27 * m, 35 * m, rgb(0x484b56)), stick(Pad::R3, w - stick_x, stick_y, 27 * m, 35 * m, rgb(0x484b56));
-        key(Pad::L3, box(kMargin, stick_y - 13, third, 26, 8), button, 3, false, "L3"), key(Pad::R3, box(w - kMargin - third, stick_y - 13, third, 26, 8), button, 3, false, "R3");
-        key(Pad::Select, box(13, 311, 30, 16, 3), button, 3, false), key(Pad::Start, box(w - 43, 311, 30, 16, 3), button, 3, false);
-        key(TouchPad::Kind::Menu, circle(inner - 15, 70, 15), button, kHome), key(TouchPad::Kind::Hurry, circle(w - inner + 15, 70, 15), button, kHurry);
+        key(Pad::L2, box(kMargin, kMargin, half, 34, {22, 3, 3, 10}), d.shoulder, 4, false, "L2"), key(Pad::R2, box(w - kMargin - half, kMargin, half, 34, {3, 22, 10, 3}), d.shoulder, 4, false, "R2");
+        key(Pad::L, box(second, kMargin, half, 34, {3, 6, 17, 3}), d.shoulder, 4, false, "L1"), key(Pad::R, box(w - second - half, kMargin, half, 34, {6, 3, 3, 17}), d.shoulder, 4, false, "R1");
+        split_cross(cross_x, cross_y, 31 * m, 27 * m, d.button, false);
+        for (const Face& f : kSymbols) key(f.pad, circle(w - cross_x + f.dx * 43 * m, cross_y + f.dy * 43 * m, 20 * m), d.face, 4, true, "", f.icon, f.color);
+        stick(Pad::L3, stick_x, stick_y, 27 * m, 35 * m, d.cap), stick(Pad::R3, w - stick_x, stick_y, 27 * m, 35 * m, d.cap);
+        key(Pad::L3, box(kMargin, stick_y - 13, third, 26, 8), d.button, 3, false, "L3"), key(Pad::R3, box(w - kMargin - third, stick_y - 13, third, 26, 8), d.button, 3, false, "R3");
+        key(Pad::Select, box(13, 311, 30, 16, 3), d.button, 3, false), key(Pad::Start, box(w - 43, 311, 30, 16, 3), d.button, 3, false);
+        key(TouchPad::Kind::Menu, circle(inner - 15, 70, 15), d.button, kHome), key(TouchPad::Kind::Hurry, circle(w - inner + 15, 70, 15), d.button, kHurry);
+    }
+
+    // Light gray or graphite, with the four colors of the Super Famicom.
+    void snes(bool dark) {
+        const Color body = dark ? rgb(0x3a3a41) : rgb(0xd3d2d6), dish = dark ? rgb(0x47474f) : rgb(0x9b9aa3), well = dark ? rgb(0x2c2c32) : rgb(0xc4c3c9);
+        const Color pad = dark ? rgb(0x5e5e68) : rgb(0x45464d), shoulder = dark ? rgb(0x66666f) : rgb(0x7f7e88), small = dark ? rgb(0x66666f) : rgb(0x5b5b64), print = dark ? rgb(0xb0b0ba) : rgb(0x5f5e68);
+        constexpr float kMargin = 8, kHigh = 190;
+        const float side = std::max(150.f, (w - 438) / 2), edge = side - 9, inner = edge - kMargin, left = edge / 2, right = w - left;
+        const float m = std::min(1.f, (left - 10) / 77), apart = 41 * m;
+        body_ = true;
+        case_of(body, 0.14f, -0.16f);
+        for (const float x : {left, right}) plate_.plastic(circle(x, kHigh, 77 * m), dish, {0.1f, -0.12f, 6, 0.4f, 0.3f});
+        plate_.recess(circle(left, kHigh, 66 * m), dish, 0.08f, 0.2f);
+        for (const float s : {-0.5f, 0.5f}) plate_.recess(pill(right + s * apart, kHigh + s * apart, 110 * m, 52 * m, -45), well, 0.06f, 0.35f);
+        lens({side - 7, 10, w - 2 * side + 14, 340}, {10, 10, 10, 10}, rgb(0x141418));
+        room({side, 17, w - 2 * side, 326});
+        print_at(left, 332, "SELECT", print), print_at(right, 332, "START", print);
+        lamp(w - 18, 70, rgb(0xff5a4a));
+        ready();
+        key(Pad::L, box(kMargin, kMargin, inner - kMargin, 34, {22, 6, 17, 10}), shoulder, 4, false, "L"), key(Pad::R, box(w - inner, kMargin, inner - kMargin, 34, {6, 22, 10, 17}), shoulder, 4, false, "R");
+        cross(left, kHigh, 116 * m, 38 * m, pad);
+        for (const Face& f : kNintendo) {
+            const Color c = f.pad == Pad::X ? rgb(0x3f6fd1) : f.pad == Pad::A ? rgb(0xd8433f) : f.pad == Pad::B ? rgb(0xe3b32e) : rgb(0x2f9e63);
+            key(f.pad, circle(right + f.dx * apart, kHigh + f.dy * apart, 21 * m), c, 4, true, f.label);
+        }
+        key(Pad::Select, pill(left, 306, 46, 17, -28), small, 3, false), key(Pad::Start, pill(right, 306, 46, 17, -28), small, 3, false);
+        key(TouchPad::Kind::Menu, circle(inner - 15, 70, 15), small, kHome), key(TouchPad::Kind::Hurry, circle(w - inner + 15, 70, 15), small, kHurry);
     }
 
     // The Switch and the Switch 2. They follow the theme: black with a color around each stick, or white.
@@ -457,7 +494,7 @@ const char* name_of(TouchLook::Show show) {
 }
 
 bool TouchPad::has_body(const System* system) {
-    static constexpr const char* kBodies[] = {"gba", "psp", "ps2", "switch", "switch2"};
+    static constexpr const char* kBodies[] = {"snes", "gba", "psp", "ps1", "ps2", "switch", "switch2"};
     return system && std::any_of(std::begin(kBodies), std::end(kBodies), [&](const char* id) { return std::strcmp(system->id, id) == 0; });
 }
 bool TouchPad::plays(const System* system) { return kit_of(system) != nullptr; }
@@ -471,6 +508,8 @@ void TouchPad::make(const System* system, const Wear& wear, const TouchLook& loo
     if (!wear.body || !has_body(system) || maker.w < kNarrowest) maker.glass(*kit, float(look.size) / 100);
     else if (std::strcmp(system->id, "gba") == 0) maker.gba();
     else if (std::strcmp(system->id, "psp") == 0) maker.psp();
+    else if (std::strcmp(system->id, "snes") == 0) maker.snes(wear.dark);
+    else if (std::strcmp(system->id, "ps1") == 0) maker.ps1(wear.wide, wear.dark);
     else if (std::strcmp(system->id, "ps2") == 0) maker.ps2(wear.wide);
     else maker.joycons(wear.dark);
     maker.done();
