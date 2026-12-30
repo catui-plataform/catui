@@ -285,20 +285,23 @@ std::vector<Hint> PartyLobby::hints(App& app) const {
 PartyLobby::Ticket PartyLobby::ticket_in(const Rect& r) const {
     Ticket t;
     t.all = r, t.upright = r.w >= 300;
-    const int mosaic_w = kAcross * kTile, mosaic_h = kDown * kTile;
+    // the drawing of the mode doesn't fit in fewer rows
+    constexpr int kLeastRows = 5, kLeastArt = 30;
+    const int mosaic_w = kAcross * kTile, room = r.h - kLeastArt - (t.upright ? 2 * kInside + 8 : 8 + kBelow + 10 + 30 + 6);
+    const int mosaic_h = std::clamp(room / kTile, t.upright ? kLeastRows : 0, kDown) * kTile;
     if (t.upright) {
         const int inner = r.w - kStub - 2 * kInside;
         t.stub = {r.right() - kStub, r.y, kStub, r.h};
         t.mosaic = {r.x + kInside + inner - mosaic_w, r.bottom() - kInside - mosaic_h, mosaic_w, mosaic_h};
-        t.art = {r.x + kInside, r.y + kInside, inner, t.mosaic.y - 8 - r.y - kInside};
+        t.art = {r.x + kInside, r.y + kInside, inner, std::max(1, t.mosaic.y - 8 - r.y - kInside)};
         t.words = {r.x + kInside + 2, t.mosaic.y, inner - mosaic_w - 8, mosaic_h};
         return t;
     }
-    const int inside = 8, inner = r.w - 2 * inside, wide = std::min(mosaic_w, inner / kTile * kTile);
+    const int inside = 8, inner = r.w - 2 * inside, wide = std::min(mosaic_w, inner / kTile * kTile), high = mosaic_h < kLeastRows * kTile ? 0 : mosaic_h;
     t.stub = {r.x, r.bottom() - kBelow, r.w, kBelow};
-    t.mosaic = {r.cx() - wide / 2, t.stub.y - 10 - mosaic_h, wide, mosaic_h};
+    t.mosaic = {r.cx() - wide / 2, t.stub.y - (high ? 10 : 4) - high, wide, high};
     t.words = {r.x + inside, t.mosaic.y - 30, inner, 26};
-    t.art = {r.x + inside, r.y + inside, inner, t.words.y - 6 - r.y - inside};
+    t.art = {r.x + inside, r.y + inside, inner, std::max(1, t.words.y - 6 - r.y - inside)};
     return t;
 }
 
@@ -418,6 +421,7 @@ void PartyLobby::draw_words(App& app, Canvas& c, const Rect& r, bool narrow) {
 
 void PartyLobby::draw_mosaic(App& app, Canvas& c, const Rect& r) const {
     const int across = r.w / kTile, down = r.h / kTile;
+    if (!down) return;
     auto turned = [&](float late) { return still() ? 1.f : std::clamp((since_ - late) / kFlip, 0.f, 1.f); };
     for (int b = 0; b < down; ++b)
         for (int a = 0; a < across; ++a) {
