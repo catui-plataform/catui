@@ -28,8 +28,8 @@ Still::Key Room::key(App& app, const Canvas& c, const Rect& panel, int x) const 
     return key;
 }
 float Room::strength(const App& app, const Entrance& entrance) const { return app.look.room * entrance.seen(turn::panel); }
-void Room::light_waves(App& app, const Rect& focus, const Entrance& entrance) const {
-    app.wave_light = {light(), float(focus.cx()), float(focus.cy()), strength(app, entrance), app.time};
+void Room::light_waves(App& app, const Rect& focus, const Entrance& entrance, float amount) const {
+    app.wave_light = {light(), float(focus.cx()), float(focus.cy()), strength(app, entrance) * amount, app.time};
 }
 void Room::draw(App& app, Canvas& c, const Rect& panel, int x, Entrance& entrance, bool paneled) {
     Still::Key same = entrance.done() ? key(app, c, panel, x) : Still::Key{};

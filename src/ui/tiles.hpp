@@ -18,7 +18,7 @@ public:
     // paneled: false if the screen draws its own panels.
     void draw(App& app, Canvas& c, const Rect& panel, int x, Entrance& entrance, bool paneled = true);
     // Puts the light in the waves, around `focus`.
-    void light_waves(App& app, const Rect& focus, const Entrance& entrance) const;
+    void light_waves(App& app, const Rect& focus, const Entrance& entrance, float amount = 1) const;
 
 private:
     Color light() const { return 0xff000000u | uint32_t(light_[0]) | uint32_t(light_[1]) << 8 | uint32_t(light_[2]) << 16; }

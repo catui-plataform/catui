@@ -68,6 +68,8 @@ public:
             if (open == &edit_) layout_.save();
             if (a != Act::Menu || open != &edit_) return app.mixer.sfx("back");
         }
+        // after a press outside the tiles the first button only brings the focus back
+        if (away_ && ((a >= Act::Up && a <= Act::Right) || a == Act::Ok || a == Act::Edit)) return away_ = false, app.mixer.sfx("nav");
         const int tile = focused();
         // Some TV remotes have no menu button, or the system keeps it.
         if (a == Act::Menu || (a == Act::Back && app.input.remote())) app.dock.open(app);
@@ -84,16 +86,17 @@ public:
         pull(app);
         if (!pulling_) slide_ += (float(page_) - slide_) * (1 - std::exp(-14 * float(dt)));
         if (!pulling_ && std::fabs(slide_ - float(page_)) < 0.002f) slide_ = float(page_);
-        glow_ = catui::still() ? float(!pulling_) : follow(glow_, pulling_ ? 0.f : 1.f, dt, pulling_ ? 16 : 9), left_.glow = catui::still() ? 0 : follow(left_.glow, 0, dt, 16);
+        glow_ = catui::still() ? float(lights()) : follow(glow_, lights() ? 1.f : 0.f, dt, lights() ? 9 : 16), left_.glow = catui::still() ? 0 : follow(left_.glow, 0, dt, 16);
+        light_ = catui::still() ? float(!away_) : follow(light_, away_ ? 0.f : 1.f, dt, 9);
         for (Glide& g : glide_) g.x = follow(g.x, 0, dt, 18), g.y = follow(g.y, 0, dt, 18), g.w = follow(g.w, 0, dt, 18), g.h = follow(g.h, 0, dt, 18);
         light_x_ = follow(light_x_, float(focus_rect().right()), dt, 22);
         if (const Rect f = focus_rect(); !lit_set_ || moving_) lit_ = {float(f.x), float(f.y), float(f.w), float(f.h)}, lit_set_ = unit_ > 0;
         else lit_ = {follow(lit_.x, float(f.x), dt, 22), follow(lit_.y, float(f.y), dt, 22), follow(lit_.w, float(f.w), dt, 22), follow(lit_.h, float(f.h), dt, 22)};
         cross_edge(app, dt);
         const int tile = focused();
-        come_closer(near_, arranging() && !pulling_ ? tile : -1, dt);
+        come_closer(near_, arranging() && lights() ? tile : -1, dt);
         room_.update(app, game_of(app, tile), dt);
-        const bool named = arranging() && !pulling_ && tile >= 0 && !is_words(tile) && !is_divider(tile) && !open_menu() && !launching_.running() && !game_edit_.is_seen() && !add_home_.is_seen() && !media_edit_.is_seen() &&
+        const bool named = arranging() && lights() && tile >= 0 && !is_words(tile) && !is_divider(tile) && !open_menu() && !launching_.running() && !game_edit_.is_seen() && !add_home_.is_seen() && !media_edit_.is_seen() &&
                            !collection_edit_.is_seen() && !shelf_.is_seen();
         bubble_.update(app, named ? ellipsis(name_of(app, layout_.tiles()[size_t(tile)]), 190) : "", focus_rect().moved(0, moving_ ? -6 : 0), dt);
         bubble_.slide(slid(page_));
@@ -112,7 +115,7 @@ public:
         arrival_.update(app, dt);
         launching_.update(app, dt);
         for (int i = 0; i < int(casinos_.size()); ++i)
-            if (is_casino(i)) casinos_[size_t(i)].update(app, dt, i == tile && !open_menu() && !launching_.running() ? i : -1, won(app));
+            if (is_casino(i)) casinos_[size_t(i)].update(app, dt, i == tile && !away_ && !open_menu() && !launching_.running() ? i : -1, won(app));
     }
 
     void draw(App& app, Canvas& c) override {
@@ -162,7 +165,7 @@ protected:
             entrance_.piece(c, panel.grown(14), turn::panel, [&](Canvas& on) { draw_panel(app, on, panel); });
         });
     }
-    void light_backdrop(App& app, const Canvas& c) override { settle(app, c), room_.light_waves(app, {int(lit_.x), int(lit_.y), int(lit_.w), int(lit_.h)}, entrance_); }
+    void light_backdrop(App& app, const Canvas& c) override { settle(app, c), room_.light_waves(app, {int(lit_.x), int(lit_.y), int(lit_.w), int(lit_.h)}, entrance_, light_); }
     virtual void draw_around(App& app, Canvas& c) {
         entrance_.piece(c, clock_rect(app, panel_.right()).grown(14), turn::clock, [&](Canvas& on) { draw_clock(app, on, panel_.right()); });
         draw_foot(app, c, c.h() - 18);
@@ -241,6 +244,7 @@ protected:
         return {r.x + x, r.y + y, r.w + int(std::lround(g.w)), r.h + int(std::lround(g.h))};
     }
     Rect landing(int& radius) const override { return radius = -1, unit_ && focused() >= 0 ? focus_rect() : Rect{}; }
+    bool lights() const { return !pulling_ && !away_; }  // The focus is seen.
     int pitch() const { return panel_.w + (peeks_ ? kBeside : 0); }
     int slid(int page) const { return int(std::lround((float(page) - slide_) * float(pitch()))); }
     // Calls draw(page, dx) for every page that is seen.
@@ -525,7 +529,7 @@ protected:
     }
     void draw_home(App& app, Canvas& c) {
         settle(app, c);
-        const int light = int(light_x_) - unit_;
+        const int light = away_ ? -c.w() : int(light_x_) - unit_;
         const Rect panel = panel_;
         // Cache the background and the static tiles.
         scene_.draw(c, entrance_.done() && is_still() ? room_key(app, c, light) : Still::Key{}, [&] {
@@ -585,14 +589,19 @@ protected:
             }
             return;
         }
+        if (!busy()) app.spots.add(c, c.bounds(), nullptr, [this](App& app) {
+            if (!std::exchange(away_, true)) app.mixer.sfx("back");
+        });
         if (peeks_) each_page(c, [&](int p, int dx) {
             if (p != page_) app.spots.add(c, panel_.moved(dx, 0), nullptr, [this, way = p - page_](App& app) { turn(app, way, at_.y); });
         });
         for (const Spot& s : spots(page_)) {
+            const bool here = !away_ && focus_cells().touches(s.at);
             app.spots.add(c, rect(s.at).grown(kGap / 2), [this, to = s.at](App& app) {
-                if (focus_cells().touches(to)) return;
+                if (!std::exchange(away_, false) && focus_cells().touches(to)) return;
                 at_ = {to.x, to.y}, scene_.drop(), app.mixer.sfx("nav");
-            });
+            // an empty cell takes two taps, the first one only moves the focus
+            }, s.tile < 0 && !here ? Spots::Do([](App&) {}) : nullptr);
             if (s.tile < 0) continue;
             if (is_casino(s.tile) && casinos_[size_t(s.tile)].holds()) {
                 app.spots.holds();
@@ -763,7 +772,7 @@ protected:
 
         if (!moving_) draw_hints(app, c, menu, from + hints_width(app, menu), bottom - (apart ? hints_height(app) + 29 : 0), entrance_, turn::menu);
         if (!game_edit_.is_open() && !add_home_.is_open() && !media_edit_.is_open() && !words_edit_.is_open() && !collection_edit_.is_open() &&
-                 !shelf_.is_open())
+                 !shelf_.is_open() && !away_)
             draw_hints(app, c, moving_ ? done : edit_.is_open() ? choose : focused() < 0 ? add : is_divider(focused()) ? options : is_media(focused()) || is_words(focused()) ? set : is_collection(focused()) ? look
                                : is_casino(focused()) ? casinos_[size_t(focused())].hints() : play, to, bottom, entrance_, turn::actions);
         hints_right_ = to, hints_bottom_ = bottom;
@@ -806,8 +815,9 @@ protected:
     float slide_ = 0, light_x_ = 0;
     static constexpr float kPull = 36;
     bool peeks_ = false, pulling_ = false;
+    bool away_ = false;  // Nothing has the focus, after a press outside the tiles.
     // The focus fades when the page is moved. left_ is the one of the page that is leaving.
-    float glow_ = 1;
+    float glow_ = 1, light_ = 1;  // light_: of the background around it.
     struct { Rect at; int page = 0; float glow = 0; } left_;
     float pull_ = 0;  // How far a finger moved the page, in pixels.
     Entrance entrance_;

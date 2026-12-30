@@ -421,6 +421,19 @@ A new profile starts with an empty home, saved in `home.json` in the settings fo
 
 A game whose file is missing keeps its tile, because its drive may simply be disconnected.
 
+### Pressing outside the tiles
+
+A press outside the tiles takes the focus away (`away_`): its light, its name and the hints of the tile. Any direction, Ok or a press on a tile brings it back, and that first button does nothing else.
+
+An empty cell opens what can be added only if it already had the focus. With a finger that is a second tap, because there is no hover, and the empty cells are most of the screen.
+
+### Pages side by side
+
+The pages can be seen beside each other (`Settings::home_peek`, the last part of the visuals): the panels of the previous and the next page are cut by the edges of the screen. It is off by default, because on a 16:9 screen the tiles get smaller for it. A window narrower than 440 has no room and ignores it.
+
+- The pages beside are drawn as the current one, with no fade and no other size (`each_page`): they are the same thing, only out of the screen. A press on one goes to it.
+- With or without it, the page follows the finger and turns when it is let go more than 36 pixels away (`pull`). The focus fades while the page is moved and comes back where it lands, and when it turns the one of the page that leaves fades with it (`glow_`, `left_`).
+
 ### Name bubble
 
 `Bubble` (`ui/bubble`) shows the name of the focused game. It appears after 0.4 s, growing out of its dot, contracts when the focus moves and leaves after `Look::bubble_time`. The player can set whether it appears, its size, how long it stays and its delay in settings > interface > focus bubble (`Settings::bubble_*`).
