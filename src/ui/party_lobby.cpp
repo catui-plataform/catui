@@ -56,9 +56,9 @@ fs::path wide_art(App& app, const Game& g) {
 }
 
 // Text with pixels of `times` x `times`, larger than the fonts are.
-void large_text(Canvas& c, int x, int y, std::string_view text, int times, Color ink) {
+void large_text(Canvas& c, int x, int y, std::string_view text, int times, Color ink, Font font = Font::Big) {
     Canvas small;
-    small.resize(Canvas::text_width(text, Font::Big) + 1, 13), small.fill(small.bounds(), 0), small.text(0, 2, text, ink, Font::Big);
+    small.resize(Canvas::text_width(text, font) + 1, 13), small.fill(small.bounds(), 0), small.text(0, 2, text, ink, font);
     for (int py = 0; py < small.h(); ++py)
         for (int px = 0; px < small.w(); ++px)
             if (small.image().at(px, py) >> 24) c.fill({x + px * times, y + (py - 2) * times, times, times}, ink);
@@ -461,18 +461,20 @@ void PartyLobby::draw_stub(App& app, Canvas& c, const Ticket& t) {
         draw_seat(c, sx + i * apart, sy, seat, i, taken, mix(kPaper, kInk, 0.12f), mix(kPaper, kInk, 0.4f));
     }
     const Rect room = t.upright ? Rect{r.x, sy + seat + 6, r.w, r.bottom() - 25 - sy - seat - 6} : Rect{r.x + 68, r.y + 5, r.w - 76, r.h - 10};
-    const int pitch = std::min(t.upright ? room.h / n : room.w / n, 30), times = t.upright && pitch >= 24 ? 2 : 1, tall = 10 * times;
+    const int pitch = std::min(t.upright ? room.h / n : room.w / n, 30);
+    // the font of what is typed, as large as it fits
+    const int times = std::clamp(std::min(pitch - 2, t.upright ? r.w - 12 : room.h) / 7, 1, 3), tall = 7 * times;
     const int from = t.upright ? room.cy() - pitch * n / 2 : room.cx() - pitch * n / 2;
     for (int i = 0; i < n; ++i) {
         const float in = still() ? 1.f : std::clamp((coded_ - 0.045f * float(i)) / 0.16f, 0.f, 1.f);
         const int cx = t.upright ? r.cx() : from + pitch * i + pitch / 2, cy = t.upright ? from + pitch * i + pitch / 2 : room.cy();
         const bool letter = (shown_ == (in >= 0.5f) || full) && !code.empty();
         const float open = full ? 1.f : std::fabs(2 * in - 1);
-        const int w = 8 * times, h = std::max(1, int(std::lround(float(tall) * open)));
+        const int w = tall, h = std::max(1, int(std::lround(float(tall) * open)));
         if (!letter || open < 1) c.fill_round({cx - w / 2, cy - h / 2, w, h}, code.empty() ? empty : kInk, 2);
         else {
             const std::string one = code.substr(size_t(i), 1);
-            large_text(c, cx - Canvas::text_width(one, Font::Big) * times / 2 + times / 2, cy - tall / 2, one, times, kInk);
+            large_text(c, cx - tall / 2, cy - tall / 2, one, times, kInk, Font::Cased);
         }
     }
     // How to see it. It isn't part of what can be focused, only a shortcut or a press.
