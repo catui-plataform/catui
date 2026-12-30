@@ -1157,7 +1157,7 @@ Unloading a heavy core takes seconds, and in the main thread it stopped everythi
 
 1. The game is paused and writes its battery memory.
 2. It stays loaded for 0.7 s, until the next screen is at rest.
-3. Eden, Suyu and ARMSX2, which emulate in threads of their own, leave their OpenGL in the main thread (`Session::detach`) and are unloaded in another one. The other cores are closed in the main thread, because they may need their context or their fibers until the end.
+3. Eden and ARMSX2, which emulate in threads of their own, leave their OpenGL in the main thread (`Session::detach`) and are unloaded in another one. The other cores are closed in the main thread, because they may need their context or their fibers until the end.
 
 The next game waits for the last one to be closed, since only one can be active. Where the game must be gone before going on (deleting a profile, a game of the party, quitting), `Closings::finish` closes it right away. Standalone programs are closed at once.
 
@@ -1681,19 +1681,16 @@ Without a window (tests, `shot`), CATui never connects to Discord.
   - The app reads the game through `GameFiles`, a content provider that gives it that one file, so the player does not have to give it access to the games folder. Discs made of several files (`.cue`, `.gdi`) only open if the app can read their folder by itself.
   - Since Android 13 an intent that does not match a filter of the app is refused, as if the app was not there. Each emulator gets exactly the action and extra it declares, the same as in ES-DE.
   - What is installed is asked again when the player comes back to CATui (`launcher::returns`), so the games of a new emulator appear without a restart.
-- **Switch games run in a core too**, Suyu, only for 64-bit devices with about 8 GB of memory: a game takes more than 4 GB.
-  - It only draws with Vulkan, which CATui does not offer to cores. It then renders by itself and gives each frame as pixels.
-  - It keeps everything in `system/suyu` (`core_home`). The keys and the firmware there are links to the ones of the Switch emulators, and the saves a link to the profile, as with the emulators (`prepare_core`, `settle_saves`).
-  - It emulates in threads of its own, which go on when CATui stops asking for frames. `SET_AUDIO_CALLBACK` is how it is told to stop, under the dock and in the background. The core released for Android with v0.1.4 does not ask for it, so it cannot be paused.
+- **Switch games run in a core too**, Eden, only for 64-bit devices with about 8 GB of memory: a game takes more than 4 GB. It is built from its own repository, `catui-eden`.
+  - It keeps everything in `system/eden` (`core_home`). The keys and the firmware there are links to the ones of the Switch emulators, and the saves a link to the profile, as with the emulators (`prepare_core`, `settle_saves`).
   - The frame rate in the stats is the one of the game (`Session::own_threads`): CATui asks for 60 frames per second, and the core repeats the last one until there is another.
   - No cover is made by running it (`make_covers`): it would take all the memory while the player is in the library.
-- **Eden is a core too** (64-bit devices), built from its own repository, `catui-eden`. It shares the keys, the firmware and the saves in the same way (`system/eden`), and is preferred to Suyu.
   - Eden draws with Vulkan to what it takes for a window: a queue of GPU buffers (`AImageReader`). A frame never goes through the processor, and `CoreGl` needs no Vulkan.
   - **The game is shown by Android, not by CATui** (`session/underlay`, Android 10 and later). Each buffer goes to a layer of the system under the window (`CATUI_ENVIRONMENT_UNDERLAY`, `session/catui_libretro.h`), and the window has a transparent hole there (`Frame::below`). Drawing the frames with OpenGL took the graphics card from the game: 38 frames per second instead of 60.
   - **Nothing is drawn while only the game changes.** The interface is given to the graphics card only when it is different (`Over`, in `main.cpp`). The performance stats change all the time, so they have a layer of their own, written by the processor (`Underlay::patch`). Drawn with the rest, they cost about 9 frames per second.
   - With a screen filter, the colour blind mode or the dock, and before Android 10, the core draws its last buffer into the framebuffer of `CoreGl`, as any other core.
   - **In the background** Android destroys the window, and the layer goes with it. The main loop stops until the app returns (`away`), because SDL runs it once more and that would start the game again, and `pause` makes a new layer.
-  - It is told to pause with `SET_AUDIO_CALLBACK`, like Suyu.
+  - It emulates in threads of its own, which go on when CATui stops asking for frames. `SET_AUDIO_CALLBACK` is how it is told to stop, under the dock and in the background.
   - **Shaders.** The core says how many it is building (`CATUI_ENVIRONMENT_SHADERS`): the loading screen counts the ones kept from other times, and the game has a small notice, updated 4 times per second at most.
   - **GPU drivers** (`library/drivers`): packages of adrenotools in `system/eden/gpu_drivers`, one folder each. The core lists them as the option `eden_gpu_driver`, so the settings and the panel of the game change it like any other option. They are found in the releases of the repositories the app of Eden uses, and the SHA-256 GitHub gives is checked. The driver is loaded when the game opens, so a change waits for the next time.
 - **PlayStation 2 games run in a core**, ARMSX2 (64-bit devices), built from its own repository, `catui-armsx2`, with the parts it shares with Eden: the window (`AImageReader`), the layer under CATui and the GPU drivers (`armsx2_gpu_driver`, the same packages, by a link).

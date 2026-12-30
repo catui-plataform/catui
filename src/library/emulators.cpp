@@ -75,16 +75,16 @@ const std::vector<Emulator>& emulators() {
 const Emulator* emulator(std::string_view id) {
     for (const Emulator& e : emulators())
         if (id == e.id || id == e.mark) return &e;
-    for (const char* core : {"eden", "suyu", "armsx2"})
+    for (const char* core : {"eden", "armsx2"})
         if (const Emulator* const e = core_files(core); id == e->id) return e;
     return nullptr;
 }
 
 const Emulator* core_files(std::string_view core) {
     // The firmware is optional, only some games need it.
-    static const Emulator eden{"eden_core", "eden", "Eden", "switch", Emulator::Keys}, suyu{"suyu_core", "suyu", "Suyu", "switch", Emulator::Keys};
+    static const Emulator eden{"eden_core", "eden", "Eden", "switch", Emulator::Keys};
     static const Emulator armsx2{"armsx2_core", "pcsx2", "ARMSX2", "pcsx2", Emulator::Bios};  // The same folders and memory cards as PCSX2.
-    return core == "eden" ? &eden : core == "suyu" ? &suyu : core == "armsx2" ? &armsx2 : nullptr;
+    return core == "eden" ? &eden : core == "armsx2" ? &armsx2 : nullptr;
 }
 
 std::string emulator_title(const Emulator& e) { return e.app ? std::string(e.name) + " (app)" : e.name; }

@@ -35,7 +35,7 @@ static std::vector<System> with_emulators(std::vector<System> all) {
         s.emulators.clear();
         for (const Emulator& e : emulators())
             if (std::any_of(e.app->systems.begin(), e.app->systems.end(), [&](const char* id) { return std::string_view(id) == s.id; })) s.emulators.push_back(e.id);
-        if (std::string_view(s.id) == "switch") s.cores = {"eden", "suyu"};
+        if (std::string_view(s.id) == "switch") s.cores = {"eden"};
         if (std::string_view(s.id) == "ps2") s.cores = {"armsx2"};
     }
 #endif

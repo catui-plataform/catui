@@ -93,10 +93,6 @@ GameOptions read_v1(const retro_core_option_definition* us, const retro_core_opt
     return out;
 }
 
-// Better defaults: the sound with our volume and pause, no message every second, and the same folders
-// in every version of the core (core_home).
-constexpr std::pair<const char*, const char*> kBetter[] = {{"suyu_audio_output", "Frontend (libretro)"}, {"suyu_show_perf", "Off"}, {"suyu_use_frontend_dirs", "Disabled"}};
-
 // Format: "Name; first|second|third". The first value is the default.
 GameOptions read_v0(const retro_variable* list) {
     GameOptions out;
@@ -113,8 +109,6 @@ GameOptions read_v0(const retro_variable* list) {
         }
         if (o.values.empty()) continue;
         o.fallback = o.values.front().first;
-        for (const auto& [key, value] : kBetter)
-            if (o.key == key && std::any_of(o.values.begin(), o.values.end(), [&](const auto& v) { return v.first == value; })) o.fallback = value;
         out.all.push_back(std::move(o));
     }
     return out;
@@ -293,7 +287,7 @@ public:
 
     bool open(const Launch& launch, std::string& error) {
         if (g_active) return error = tr("já existe um jogo aberto", "a game is already open"), false;
-        launch_ = launch, own_threads_ = id_of(launch.core) == "suyu" || id_of(launch.core) == "eden" || id_of(launch.core) == "armsx2";
+        launch_ = launch, own_threads_ = id_of(launch.core) == "eden" || id_of(launch.core) == "armsx2";
         library_ = SDL_LoadObject(launch.core.string().c_str());
         if (!library_) return error = std::string(tr("o core não abriu: ", "the core did not open: ")) + SDL_GetError(), false;
         bool complete = true;
