@@ -91,6 +91,13 @@ std::string png_bytes(const Image& image) {
     return out;
 }
 
+std::string jpg_bytes(const Image& image, int quality) {
+    std::string out;
+    stbi_write_jpg_to_func([](void* to, void* data, int size) { static_cast<std::string*>(to)->append(static_cast<char*>(data), size_t(size)); },
+                           &out, image.w, image.h, 4, image.px.data(), quality);
+    return out;
+}
+
 void crop_part(const Crop& crop, float want, float have, float& u0, float& v0, float& u1, float& v1) {
     const float zoom = std::clamp(crop.zoom, 1.f, kMostCrop);
     const float w = std::min(1.f, want / have) / zoom, h = std::min(1.f, have / want) / zoom;

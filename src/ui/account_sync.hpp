@@ -3,13 +3,17 @@
 // Games are kept by console and name, images as the URL of the service they came from. Only custom
 // images are uploaded, scaled down.
 #pragma once
+#include <atomic>
 #include <deque>
 #include <map>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/json.hpp"
 #include "core/shared_page.hpp"
+#include "core/worker.hpp"
 #include "library/home_layout.hpp"
 
 namespace catui {
@@ -32,6 +36,12 @@ private:
         fs::path file;
         bool cover = false;  // Of the profile.
     };
+    // Made by worker_.
+    struct Paper {
+        std::atomic<bool> done = false;
+        bool good = false;
+        std::vector<std::pair<std::string, std::string>> files;  // extension and contents
+    };
     void open(App& app);
     void begin(App& app, Doc doc);
     bool outdated(Doc doc) const;  // The account has a version this device didn't take yet.
@@ -42,6 +52,14 @@ private:
     void take_settings(App& app, const Json& theirs, int version);
     void gather_layout(App& app, Doc doc);
     void gather(App& app);
+    std::string web_address(const fs::path& file);
+    Json wallpaper_now(App& app) const;  // null while the account can't have it
+    bool wallpaper_unknown(App& app) const;
+    void begin_wallpaper(App& app);
+    void gather_wallpaper(App& app);
+    void take_wallpaper(App& app, const Json& theirs);
+    void wear_wallpaper(App& app);
+    void want_ffmpeg(App& app);
     void add_picture(Json at, std::string key, const Tile& tile, fs::path file, size_t index = 0);
     std::string address_of(App& app, const Picture& p, bool& waiting);
     void take_layout(App& app, Doc doc, const Json& theirs, int version);
@@ -50,7 +68,7 @@ private:
     void bring(App& app);
     void brought(App& app, bool good);
     void wear_cover(App& app);
-    void forget_unused();
+    void forget_unused(App& app);
     void save() const;
 
     std::string of_;
@@ -74,6 +92,12 @@ private:
     Job job_;
     bool refresh_ = false;
     double bring_next_ = 0, refresh_at_ = 0;
+    std::string paper_of_, paper_failed_;  // wallpaper_mark
+    bool paper_waits_ = false;
+    std::shared_ptr<Paper> packing_, joining_;
+    Job shrinking_;
+    fs::path small_video_;
+    Worker worker_;
 };
 
 }  // namespace catui

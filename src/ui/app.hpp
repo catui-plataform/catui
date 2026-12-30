@@ -160,9 +160,9 @@ struct Wallpaper {
     fs::path file;
     Motion motion;
     int veil = 30;
-    // Files the player added, newest first. Removing one doesn't delete the file.
+    // Files the player added, newest first, up to kMost. Removing one doesn't delete the file.
     std::vector<fs::path> mine;
-    static constexpr int kVeilStep = 10, kVeilMost = 80;
+    static constexpr int kVeilStep = 10, kVeilMost = 80, kMost = 24;
 };
 
 enum class InGame { News, Always, Never, Count };
@@ -269,7 +269,8 @@ struct Settings {
     void save_defaults();
     mutable unsigned changes = 0;  // Incremented by save().
     // Settings kept in the account (ui/account_sync), read from the files. device: those that depend on
-    // the device, like low_end. Folders, wallpapers and options of a single game are not included.
+    // the device, like low_end. Folders and options of a single game are not included, and AccountSync
+    // adds the wallpaper.
     Json shared(bool alone) const;  // alone: this is the only profile on the computer.
     static Json shared_device();
     void take(const Json& shared, const Json& device);  // device may be null.

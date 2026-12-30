@@ -25,6 +25,8 @@ inline constexpr const char* kSeenKinds = "png;jpg;jpeg;bmp;gif;webp;apng;mp4;we
 fs::path ffmpeg_program();  // Empty if not installed.
 // Implements `catui animate`. Returns 0 on success.
 int make_animation(const fs::path& ffmpeg, const fs::path& file, const fs::path& out);
+// Makes a small mp4 with the size, speed and length that make_animation keeps, so nothing seen is lost.
+std::vector<std::string> small_video_command(const fs::path& ffmpeg, const fs::path& file, const fs::path& out, size_t most);
 
 // Playback settings: loop or ping-pong, how it fits its area, and speed.
 struct Motion {

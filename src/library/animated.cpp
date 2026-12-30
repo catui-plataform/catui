@@ -151,6 +151,13 @@ int make_animation(const fs::path& ffmpeg, const fs::path& file, const fs::path&
     return ec ? 1 : 0;
 }
 
+std::vector<std::string> small_video_command(const fs::path& ffmpeg, const fs::path& file, const fs::path& out, size_t most) {
+    const std::string side = std::to_string(kSide), rate = std::to_string(most * 8 / 1000 * 85 / 100 / kSeconds);
+    return {ffmpeg.string(), "-v", "error", "-nostdin", "-y", "-t", std::to_string(kSeconds), "-i", file.string(), "-an", "-sn", "-map_metadata", "-1",
+            "-vf", "fps=" + std::to_string(kFps) + ",scale=w=min(" + side + "\\,iw):h=min(" + side + "\\,ih):force_original_aspect_ratio=decrease:force_divisible_by=2:flags=area",
+            "-c:v", "libx264", "-preset", "slow", "-crf", "20", "-maxrate", rate + "k", "-bufsize", rate + "k", "-pix_fmt", "yuv420p", "-fs", std::to_string(most), out.string()};
+}
+
 int Media::slide(double time, double& since, float& gone) const {
     const int n = std::max<int>(1, int(files.size()));
     const double each = double(std::max(1, seconds));

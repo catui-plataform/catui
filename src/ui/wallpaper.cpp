@@ -4,15 +4,13 @@
 #include <cctype>
 #include <cmath>
 
+#include "library/media.hpp"
 #include "ui/app.hpp"
 #include "ui/waves.hpp"
 #include "ui/widgets.hpp"
 
 namespace catui {
 namespace {
-
-// Maximum number of files in the grid. Adding more removes the oldest from the list.
-constexpr int kMost = 24;
 
 // Gets the image, or the current frame of an animation, scaled to w x h.
 bool shape(App& app, Showing& s, const Wallpaper& w, int width, int height, Color back) {
@@ -22,6 +20,13 @@ bool shape(App& app, Showing& s, const Wallpaper& w, int width, int height, Colo
         if (!picture) return false;
         app.animations.show_still(s, picture, w.motion, width, height, back);
         return bool(s.fine);
+    }
+    // still until it's converted, or without ffmpeg. One from another device comes with an image (AccountSync)
+    const bool gif = picture_extension(w.file.string()) == ".gif", sent = w.file.parent_path() == data_dir() / "account";
+    if ((gif || sent) && app.animations.state(w.file) != Animations::Ready) {
+        const std::shared_ptr<const Image> first = app.art.image(gif ? w.file : fs::path(w.file).replace_extension(".jpg"), kScreenPicture);
+        if (first) app.animations.show_still(s, first, w.motion, width, height, back);
+        return first && s.fine;
     }
     return app.animations.state(w.file) == Animations::Ready && app.animations.show(s, w.file, app.time, w.motion, width, height, back);
 }
@@ -197,7 +202,7 @@ void WallpaperPage::bring(App& app, const fs::path& file) {
     std::vector<fs::path>& mine = app.settings.wallpaper.mine;
     if (const auto it = std::find(mine.begin(), mine.end(), file); it != mine.end()) thumbs_.erase(thumbs_.begin() + (it - mine.begin())), mine.erase(it);
     mine.insert(mine.begin(), file), thumbs_.insert(thumbs_.begin(), MediaShown{});
-    if (int(mine.size()) > kMost) mine.pop_back(), thumbs_.pop_back(), app.alert(tr("cabem 24: o mais antigo saiu", "24 fit: the oldest one left"));
+    if (int(mine.size()) > Wallpaper::kMost) mine.pop_back(), thumbs_.pop_back(), app.alert(tr("cabem 24: o mais antigo saiu", "24 fit: the oldest one left"));
     pick_ = kAdds;
     if (file == app.settings.wallpaper.file) app.settings.wallpaper.file.clear();
     wear(app, file);

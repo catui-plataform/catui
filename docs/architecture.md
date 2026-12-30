@@ -226,6 +226,7 @@ The player's wallpaper (`Settings::wallpaper`, `ui/wallpaper`) replaces the wave
 - GIFs and videos use the same animations as media tiles (`library/animated`). They stay small (320 pixels on the longest side), and each new frame costs one pass to apply the veil.
 - The veil blends the wallpaper towards the theme colour. It is applied to both versions once per wallpaper frame, never once per screen frame.
 - The waves are shown until the file is ready.
+- A GIF, or a video that came from another device (Account sync), shows a still image while it's converted or there is no ffmpeg here. For one that came from another device ffmpeg is installed without asking (`want_ffmpeg`), because the player already chose it there.
 - The light of the focus is a smooth glow over it (`Room::draw`), since there are no waves to light.
 - When the wallpaper changes, the new one opens in a circle from the centre of the screen, in 0.7 s, at canvas size. This is the only time it is recreated every frame.
 
@@ -1010,7 +1011,12 @@ Custom profile pictures are sent as pixels (32 x 32), never as a file, so nothin
 
 `AccountSync` (`ui/account_sync`) keeps three things in the account: `settings`, `home` and `page`. They are the same on every device, and come back after a new installation. Each has a version on the server, which only accepts a change made from the last one.
 
-- **Settings** are merged one by one with the last version both sides had (`synced.json`), so changes made on two devices are both kept. The lists of keys are beside `Settings::shared`. Folders, cores, wallpapers and the options of a single game are not included, because they only make sense where the files are.
+- **Settings** are merged one by one with the last version both sides had (`synced.json`), so changes made on two devices are both kept. The lists of keys are beside `Settings::shared`. Folders, cores and the options of a single game are not included, because they only make sense where the files are.
+- **The wallpaper** is part of the settings (`wallpaper_now`): its options, and its picture instead of its file. One from iiDB or LaunchBox is its URL, so the other devices get the original, moving if it moves. Any other is a small file made for it, of up to 448 KB:
+  - a picture is a JPG of up to 1920 pixels, the largest size CATui shows, with the best quality that fits, or a PNG if that isn't larger (pixel art);
+  - a video or a large GIF is an mp4 with the size, frame rate and length `make_animation` keeps, so nothing that was seen is lost, made by ffmpeg (`small_video_command`). A picture of its first frame goes with it, for a device without ffmpeg. A small GIF is sent as it is.
+
+  The server only takes blocks of an exact size (`keep_piece`), so a file is cut in parts and each one is sent as if it was an image (`part_of`). While the settings are open a new wallpaper waits, so only the one the player stays with is sent. The device that has the original keeps using it, and the previous wallpaper stays until the new one has arrived. The list of wallpapers of each device isn't sent. A file that can't be found or read doesn't change the account, or a drive that isn't connected would take the wallpaper away everywhere.
 - While the settings screen is open, changes are sent but nothing is taken, so what the player is changing is never replaced. If the account has a newer version, both wait until the screen is closed.
 - **Settings that depend on the device** (low-end mode, core options, volumes) are kept for each system and only applied to a new installation. Two Android devices may need different values.
 - **The iiDB key** belongs to the profile that typed it (`own_iidb_key`). Otherwise signing in on the computer of a friend would copy their key to the account.
@@ -1512,7 +1518,7 @@ Cores, standalone emulators (Seamless) and the tools CATui uses (`category` "too
 
 ### Installing
 
-`Store` works like `ProtonStore`: `catui_media` downloads the file (curl on Windows, see `download_command`), and python3 checks its SHA-256 and puts it in place. Each step is a separate process, so the network never delays a frame.
+`Store` works like `ProtonStore`: `catui_media` downloads the file (curl on Windows, see `download_command`), and python3 (a shell script on Android) checks its SHA-256 and puts it in place. Each step is a separate process, so the network never delays a frame.
 
 | Type | Destination |
 |---|---|
