@@ -82,19 +82,25 @@ bool system_portuguese();
 bool portuguese();
 void set_portuguese(bool on);
 
-// Opens the system file picker. kind is the label of the filter ("Pictures") and extensions its
-// list ("png;jpg"). The result is returned by take_chosen_file().
+// Opens the file manager over the current screen (App::pick_files), or the picker of the system if the
+// player prefers it. kind says what is wanted ("Pictures") and
+// extensions which files ("png;jpg"). The result is returned by take_chosen_file().
 void choose_file(const std::string& kind, const std::string& extensions, const fs::path& from);
 void choose_folder(const fs::path& from);
 inline void choose_image_file() { choose_file("Pictures", "png;jpg;jpeg;bmp", home_dir() / "Pictures"); }
 std::string take_chosen_file();
-// Only one picker can be open at a time. Screens should ignore gamepad input while it is, since it
-// still reaches CATui.
 bool choosing_file();
+struct FileWanted {
+    bool folder = false;
+    std::string kind, extensions;
+    fs::path from;
+};
+std::optional<FileWanted> take_file_wanted();  // For the file manager, once for each request.
+void end_choosing(const std::string& path, const std::string& trouble = "");  // Empty if the player gave up.
 std::string take_choosing_trouble();  // Why the last picker gave nothing, or an empty string.
-// For pickers that are not in SDL (platforms/android/folders.cpp). begin: false if one is already open.
-bool begin_choosing();
-void end_choosing(const std::string& path, const std::string& trouble = "");
+// If it can't be opened, the file manager is used anyway.
+void use_system_picker(bool on);
+bool open_folder_picker(const fs::path& from);  // Of the system. False if there is none.
 void open_in_system(const std::string& url);
 void open_folder(const fs::path& folder);
 std::string lower(std::string s);  // ASCII only.

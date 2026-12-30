@@ -32,9 +32,9 @@ void draw_words(App& app, Canvas& c, const Rect& r, const std::string& words, in
     for (const std::string& line : lines) c.text(x, y, line, t.text, font), y += step;
 }
 
-void WordsEdit::open(App& app, const std::string& now, Done done) {
-    done_ = std::move(done), open_ = true, since_ = 0;
-    app.input.typed.clear(), entry_.start(now, kMostWords);
+void WordsEdit::open(App& app, const std::string& now, Done done, std::string title, std::string empty, int most) {
+    done_ = std::move(done), title_ = std::move(title), empty_ = std::move(empty), open_ = true, since_ = 0;
+    app.input.typed.clear(), entry_.start(now, most);
     app.mixer.sfx("open");
 }
 
@@ -55,7 +55,7 @@ void WordsEdit::draw(App& app, Canvas& c) {
     if (!is_seen()) return;
     const int w = std::min(kTypingW, c.w() - 20), h = std::min(kTypingH + popup_foot(app), c.h() - 24);
     draw_popup(app, c, layer_, {(c.w() - w) / 2, (c.h() - h) / 2, w, h}, out_, open_, entry_.hints(app, tr("voltar", "back")), [&](Canvas& on, const Rect& r) {
-        entry_.draw(app, on, r.grown(-12), tr("texto", "text"), tr("escreva algo", "write something"), since_);
+        entry_.draw(app, on, r.grown(-12), title_.empty() ? tr("texto", "text") : title_.c_str(), empty_.empty() ? tr("escreva algo", "write something") : empty_.c_str(), since_);
     });
 }
 

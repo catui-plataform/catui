@@ -1,5 +1,6 @@
 #include "library/library.hpp"
 
+#include "core/files.hpp"
 #include "core/json.hpp"
 #include "core/profiles.hpp"
 #include "core/windows_program.hpp"
@@ -433,7 +434,7 @@ static bool is_disc(const std::string& extension) {
     return std::any_of(disc_extensions().begin(), disc_extensions().end(), [&](const char* e) { return extension == e; });
 }
 
-static const System* system_of(const fs::path& file) {
+const System* system_of(const fs::path& file) {
     const std::string extension = lower(file.extension().string()), name = lower(file.filename().string());
     if (name == "eboot.bin") {  // Loose files: PS3_GAME/USRDIR on PS3, next to sce_sys on PS4.
         const fs::path folder = file.parent_path();
@@ -666,7 +667,9 @@ std::vector<Library::Found> Library::walk(const fs::path& folder, const std::ato
             while (rest && !stop) SDL_Delay(50);
             // string() throws for some names on Windows
             try {
-                if (it->symlink_status(ec).type() == fs::file_type::directory) left.push_back(it->path());
+                if (it->symlink_status(ec).type() == fs::file_type::directory) {
+                    if (!is_trash(it->path().filename().string())) left.push_back(it->path());
+                }
                 else if (it->is_regular_file(ec) && !too_small(*it))
                     if (const System* s = system_of(it->path()); s && !it->path().string().empty()) out.push_back({it->path(), s});
             } catch (const std::exception&) {
@@ -728,19 +731,19 @@ void Library::list_games() {
     const auto& [folders, installed, pc_games, proton, chosen] = wanted_;
     pause();
     ++scans_, core_failed_.clear();
-    games_.clear(), waiting_.clear(), cores_.clear(), ++changes_;
+    games_.clear(), waiting_.clear(), cores_.clear(), places_.clear(), met_.clear(), looked_at_.clear(), ++changes_;
     next_ = media_next_ = 0, media_stop_ = MediaState::Off, launchbox_offline_ = false;
     std::error_code ec;
     for (const Core& c : installed)
         if (fs::is_regular_file(c.path, ec)) cores_.push_back({c.id, c.path, c.games, {}});
     std::sort(cores_.begin(), cores_.end(), [](const Core& a, const Core& b) { return lower(a.id) < lower(b.id); });
     // Core for each system, the first one installed from its list.
-    std::vector<int> core_of(systems().size(), -1);
+    core_of_.assign(systems().size(), -1);
     for (size_t i = 0; i < systems().size(); ++i)
         for (const char* id : systems()[i].cores) {
             const auto it = std::find_if(cores_.begin(), cores_.end(), [&](const Core& c) { return c.id == id; });
             if (it == cores_.end()) continue;
-            core_of[i] = int(it - cores_.begin()), it->systems.push_back(&systems()[i]);
+            core_of_[i] = int(it - cores_.begin()), it->systems.push_back(&systems()[i]);
             break;
         }
     // Shared folders, plus the folders assigned to a single core.
@@ -753,30 +756,17 @@ void Library::list_games() {
     std::unordered_set<std::string> seen;
     for (const auto& [folder, own] : places)
         for (const auto& [file, s] : found_[folder]) {
-            const int core = core_of[size_t(s - systems().data())];
+            const int core = core_of_[size_t(s - systems().data())];
             if (own >= 0 ? core != own : core >= 0 && !cores_[size_t(core)].games.empty()) continue;
             if (!seen.insert(file.string()).second) continue;
-            Game g;
-            const bool files = lower(file.filename().string()) == "eboot.bin";
-            g.name = g.named = clean_name(files ? game_folder(file).filename().string() : file.stem().string());
-            g.path = file;
-            g.system = s;
-            if (core >= 0) g.core = cores_[size_t(core)].path, g.core_id = cores_[size_t(core)].id;
-            if (core < 0)
-                for (const char* id : s->emulators)
-                    if (g.emulator.empty() && programs_.count(id)) g.emulator = programs_[id], g.emulator_id = id;
-            // Use the player's choice if it's still installed.
-            if (const auto c = chosen.find(g.path.string()); c != chosen.end()) run_with(g, c->second);
+            Game g = made(file, *s);
             // Without a core or emulator the game stays out of the library, and nothing is
             // downloaded for it.
             if (!g.runner()) {
                 waiting_.push_back(std::move(g));
                 continue;
             }
-            g.cover = load_image(g.cover_path().string());
-            know(g);
-            note_arrivals(g), g.art = first_art(g, steam_art_);
-            games_.push_back(std::move(g));
+            learn(g), games_.push_back(std::move(g));
         }
     const auto add_pc = [&](const fs::path& exe, const SteamGame* steam) {
         if (!fs::is_regular_file(exe, ec) || !seen.insert(exe.string()).second) return;
@@ -787,9 +777,7 @@ void Library::list_games() {
         g.system = &*std::find_if(systems().begin(), systems().end(), [&](const System& s) { return std::string(s.id) == (windows ? "windows" : "linux"); });
         if (windows) g.proton = proton;
         if (const auto c = chosen.find(exe.string()); c != chosen.end()) run_with(g, c->second);
-        g.cover = load_image(g.cover_path().string());
-        know(g);
-        note_arrivals(g), g.art = first_art(g, steam_art_);
+        learn(g);
         if (windows) g.icon = program_icon(exe);
         games_.push_back(std::move(g));
     };
@@ -800,6 +788,47 @@ void Library::list_games() {
         if (std::none_of(pc_games.begin(), pc_games.end(), [&](const fs::path& exe) { return exe.generic_string().starts_with(root); })) add_pc(s.ways.front().program, &s);
     }
     std::sort(games_.begin(), games_.end(), [](const Game& a, const Game& b) { return lower(a.name) < lower(b.name); });
+    for (size_t i = 0; i < games_.size(); ++i) places_[games_[i].path] = i;
+}
+
+Game Library::made(const fs::path& file, const System& system) const {
+    Game g;
+    const bool files = lower(file.filename().string()) == "eboot.bin";
+    g.name = g.named = clean_name(files ? game_folder(file).filename().string() : file.stem().string());
+    g.path = file, g.system = &system;
+    const size_t at = size_t(&system - systems().data());
+    if (const int core = at < core_of_.size() ? core_of_[at] : -1; core >= 0) g.core = cores_[size_t(core)].path, g.core_id = cores_[size_t(core)].id;
+    else
+        for (const char* id : system.emulators)
+            if (const auto p = programs_.find(id); g.emulator.empty() && p != programs_.end()) g.emulator = p->second, g.emulator_id = id;
+    // Use the player's choice if it's still installed.
+    if (const auto c = wanted_.chosen.find(file.string()); c != wanted_.chosen.end()) run_with(g, c->second);
+    return g;
+}
+
+void Library::learn(Game& g) const {
+    g.cover = load_image(g.cover_path().string());
+    know(g), note_arrivals(g), g.art = first_art(g, steam_art_);
+}
+
+int Library::index_of(const fs::path& file) const {
+    const auto it = places_.find(file);
+    return it == places_.end() ? -1 : int(it->second);
+}
+
+const Game& Library::meet(const fs::path& file, const System& system) {
+    if (const int i = index_of(file); i >= 0) return games_[size_t(i)];
+    const auto it = met_.find(file);
+    if (it != met_.end()) return it->second;
+    Game g = made(file, system);
+    learn(g);
+    return met_.emplace(file, std::move(g)).first->second;
+}
+
+void Library::want_media(const Game& game) {
+    if ((game.media && game.launchbox) || !met_.count(game.path) || std::find(looked_at_.begin(), looked_at_.end(), game.path) != looked_at_.end()) return;
+    looked_at_.push_front(game.path);
+    if (looked_at_.size() > 64) looked_at_.pop_back();
 }
 
 bool Job::start(const std::vector<std::string>& args, const char* variable, const std::string& value) {
@@ -958,7 +987,7 @@ void Library::fetch_media() {
         gets_.pop_front(), ++art_changes_;
     }
     // Not while another process is writing to the same iidb.json.
-    if (!get_.busy() && !gets_.empty() && !(media_.busy() && gets_.front().first == games_[media_next_].media_dir())) {
+    if (!get_.busy() && !gets_.empty() && !(media_.busy() && gets_.front().first == asked_->media_dir())) {
         const fs::path program = media_program();
         const auto& [folder, id] = gets_.front();
         if (!(id ? get_.start({program.string(), kMediaGet, folder.string(), std::to_string(id)})
@@ -968,7 +997,7 @@ void Library::fetch_media() {
     const bool iidb = !media_key_.empty() && media_stop_ == MediaState::Off, launchbox = launchbox_on_ && !launchbox_offline_;
     if (int code = 0; media_.busy()) {
         if (!media_.ended(code)) return;
-        Game& g = games_[media_next_];
+        Game& g = *asked_;
         const char* who = asking_launchbox_ ? "launchbox" : "iidb";
         if (choosing(g) && !asking_launchbox_) {
             choice_ = {}, media_next_ = 0, ++art_changes_, ++changes_;
@@ -992,7 +1021,7 @@ void Library::fetch_media() {
     if (!choice_.first.empty()) {
         const auto it = std::find_if(games_.begin(), games_.end(), [&](const Game& g) { return g.path == choice_.first; });
         if (it == games_.end()) return void(choice_ = {});
-        media_next_ = size_t(it - games_.begin()), asking_launchbox_ = false;
+        asked_ = &*it, asking_launchbox_ = false;
         if (!media_.start({media_program().string(), "iidb", it->system->iidb, it->path.string(), it->named, it->media_dir().string(), std::to_string(choice_.second)},
                           kMediaKeyVariable, media_key_))
             choice_ = {}, media_next_ = 0, ++art_changes_;
@@ -1001,16 +1030,20 @@ void Library::fetch_media() {
     // iiDB goes before LaunchBox for each game, and both finish before moving on to the next.
     auto wants_iidb = [&](const Game& g) { return iidb && !g.media && *g.system->iidb; };
     auto wants_launchbox = [&](const Game& g) { return launchbox && !g.launchbox && *g.system->launchbox && !wants_iidb(g); };
-    while (media_next_ < games_.size() && !wants_iidb(games_[media_next_]) && !wants_launchbox(games_[media_next_])) ++media_next_;
-    if (media_next_ >= games_.size()) return;
-    const Game& g = games_[media_next_];
+    auto wants = [&](const Game& g) { return wants_iidb(g) || wants_launchbox(g); };
+    while (!looked_at_.empty() && !wants(met_.at(looked_at_.front()))) looked_at_.pop_front();
+    while (media_next_ < games_.size() && !wants(games_[media_next_])) ++media_next_;
+    const bool looked_at = !looked_at_.empty();
+    if (!looked_at && media_next_ >= games_.size()) return;
+    asked_ = looked_at ? &met_.at(looked_at_.front()) : &games_[media_next_];
+    const Game& g = *asked_;
     asking_launchbox_ = !wants_iidb(g);
     const std::vector<std::string> args = {media_program().string(), asking_launchbox_ ? "launchbox" : "iidb", asking_launchbox_ ? g.system->launchbox : g.system->iidb,
                                            g.path.string(), asking_launchbox_ ? g.name : g.named, g.media_dir().string()};
-    if (!(asking_launchbox_ ? media_.start(args) : media_.start(args, kMediaKeyVariable, media_key_))) ++media_next_;
+    if (!(asking_launchbox_ ? media_.start(args) : media_.start(args, kMediaKeyVariable, media_key_))) looked_at ? looked_at_.pop_front() : void(++media_next_);
 }
 
-const Game* Library::fetching() const { return media_.busy() && media_next_ < games_.size() ? &games_[media_next_] : nullptr; }
+const Game* Library::fetching() const { return media_.busy() ? asked_ : nullptr; }
 
 MediaState Library::launchbox() const {
     MediaState s;
@@ -1018,7 +1051,7 @@ MediaState Library::launchbox() const {
         if (*g.system->launchbox) ++s.total, s.have += g.launchbox;
     if (!launchbox_on_) s.kind = MediaState::Off;
     else if (launchbox_offline_) s.kind = MediaState::Offline;
-    else if (media_.busy() && asking_launchbox_ && media_next_ < games_.size()) s.kind = MediaState::Working, s.now = games_[media_next_].name;
+    else if (media_.busy() && asking_launchbox_) s.kind = MediaState::Working, s.now = asked_->name;
     else s.kind = s.have < s.total ? MediaState::Working : MediaState::Done;
     return s;
 }
@@ -1039,7 +1072,7 @@ MediaState Library::media() const {
     }
     if (media_key_.empty()) s.kind = MediaState::Off;
     else if (media_stop_ != MediaState::Off) s.kind = media_stop_;
-    else if (media_.busy() && !asking_launchbox_ && media_next_ < games_.size()) s.kind = MediaState::Working, s.now = games_[media_next_].name;
+    else if (media_.busy() && !asking_launchbox_) s.kind = MediaState::Working, s.now = asked_->name;
     else s.kind = s.have < s.total ? MediaState::Working : MediaState::Done;
     return s;
 }

@@ -1,4 +1,4 @@
-// Text tile for the home and the profile page, and its editor. Uses a large font if it fits.
+// Text tile for the home and the profile page, and the popup where a short text is typed.
 #pragma once
 #include <functional>
 #include <string>
@@ -15,7 +15,7 @@ void draw_words(App& app, Canvas& c, const Rect& r, const std::string& words, in
 class WordsEdit {
 public:
     using Done = std::function<void(const std::string& words)>;
-    void open(App& app, const std::string& now, Done done);
+    void open(App& app, const std::string& now, Done done, std::string title = {}, std::string empty = {}, int most = kMostWords);
     bool is_open() const { return open_; }
     bool is_seen() const { return open_ || out_ > 0; }
     void act(App& app, Act a);
@@ -25,6 +25,7 @@ public:
 private:
     TextEntry entry_;
     Done done_;
+    std::string title_, empty_;
     bool open_ = false;
     float out_ = 0, since_ = 0;
     Canvas layer_;

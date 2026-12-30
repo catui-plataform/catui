@@ -28,6 +28,7 @@ Some sections mention the original version of CATui, which was made in Godot. It
 - [Dock](#dock)
 - [Game panel](#game-panel)
 - [Settings](#settings)
+- [File manager](#file-manager)
 - [Library](#library)
 - [Profiles](#profiles)
 - [Saves](#saves)
@@ -616,6 +617,21 @@ The first option of the first section is catui customs, because it is what most 
 System ends with the current profile (`Option::Session`, from `settings_system_session.gd`): its cat, its name and the button to leave it. The screen then recedes into the default waves and the start screen opens, without the profile's theme. About shows the app in a card, with the computer below it (`system_info` in `core/platform`, read once).
 
 The screen opens with the usual `Entrance`. New pages slide in from the direction of navigation: from the right for a subpage, from the left when going back, and from above or below for another section. They are drawn on a layer clipped to the panel, and their rows drop in one after another. The focus light glides between rows, and changed values move into place: switches slide, and choices come in from the side that was pressed.
+
+## File manager
+
+One screen for every size (`ui/files`), used in two ways: from the settings (system > files), and as the picker of files and folders for the rest of the app. `choose_file` and `choose_folder` only leave a request (`FileWanted`), and `App::pick_files` opens the picker over the screen that asked, which keeps running and takes the result with `take_chosen_file`. The dialogs of the system are only used if the player turns them on (system > external file picker, `use_system_picker`): they need a mouse and open outside of a full screen window. When one can't be opened, the file manager is used anyway. A file dropped on the window while the picker is open is taken as the choice.
+
+- **Layout.** The places on the left (with their icons alone under `kNames` pixels, and nothing under `kSlim`), the path above, and a list or a grid. The rows are tall enough for a finger. The shoulder buttons change the place, X opens the actions, Y marks, and the triggers paste and undo. In the list, left and right move by a page.
+- **Reading.** A folder is read by a thread (`load`), with what each file is, because identifying a disc reads it. Leaving a folder that is still being read doesn't wait for it. Without a window it's read at once, so scripts always give the same image. The open folder and the drives are checked every 2 seconds.
+- **Games** are recognized in any folder, not only in the ones of the library: `Library::meet` gives the `Game` of a file, with its name, its console, what runs it and its media, built the same way as those of the library (`made`, `learn`). It can be opened from there, and closing it returns to the folder (`Screen::place`). Media are stored by console and file name, so a copy elsewhere has the same ones. Those of the games on screen are downloaded before the rest (`want_media`).
+- **Actions** are a popup in the middle (`FileActions`), with the picture of the file over a grid of two columns, because a menu beside the row was too small for a finger.
+- **Jobs** (`FileJob` in `core/files`): copying, moving, zipping, extracting and deleting for good run one at a time on a thread that belongs to `App`, so leaving the screen doesn't stop them. Files are written as `.catui-part` and renamed at the end, and zips are extracted to a folder apart.
+- **Trash.** On Linux it's the one of the desktop (freedesktop.org), shared with every other program. Windows and Android have none that a program can restore from in the same way, so each drive has a folder with the same layout (`.Trash-...`). The library skips them.
+- **Undo** keeps the last action only: files go back to where they were, and what was made goes to the trash. Deleting for good and replacing can't be undone.
+- **Zip** (`core/zip`) is our own, because Android has no program to create one, and discs are too large for the decoder of stb, which needs the whole file in memory. It reads and writes streams, with 64-bit sizes. Names that would leave the folder are cut (`safe_zip_path`).
+- **Grid.** Games are the same 3D things as in the saves screen. The rest are sprites made by `art/tools/make_files.py`, with the picture and the icon drawn over them. A folder shows two of the pictures inside.
+- **The library** is read again when the screen closes, if something changed in a folder of games (`App::files_changed`).
 
 ## Library
 
@@ -1643,7 +1659,7 @@ Without a window (tests, `shot`), CATui never connects to Discord.
   - Its LSFG 3.1 reads the `Lossless.dll` linked by `prepare_core`. Upstream only allows it with Turnip on Adreno 6xx. A patch makes it work with the driver of the device, which is the faster one there: in Shadow of the Colossus, 30 frames per second became 60, and 37 with Turnip.
   - Save states are about 15 MB. The core asks for 70, and `save_state` leaves the zeros at the end out of the file.
   - The first picture takes about 10 seconds: the console itself starts and reads the disc.
-- **Chosen files.** Android answers with the address of a document. `Chosen` turns it into a path, or a copy in the cache if it has none, so `choose_file` works as on the other systems. Folders use the picker of Android directly (`platforms/android/folders.cpp`), because SDL has none there. A picker that does not open says so (`take_choosing_trouble`).
+- **Files.** The app targets Android 9 (API 28), so the storage permission it asks for at the start gives real paths to everything in the shared storage, and the [file manager](#file-manager) works as on the other systems. Only `Android/data` and `Android/obb` stay closed. Writing to an SD card is up to the device. With the picker of the system, Android answers with the address of a document: `Chosen` turns it into a path, or a copy in the cache if it has none, and `folders.cpp` opens the one for folders, which SDL doesn't have.
 - **Performance stats.** Temperatures come from the thermal zones of the kernel. Many devices do not let apps read `/proc/stat`, and then only the usage of the game is shown. The reference device does not report the usage of its GPU.
 - **Slow processors.** The reference device has a Cortex-A53 at 1.3 GHz and a Mali-G31 (720p), and runs the home and SNES games at nearly 60 frames per second. This is thanks to `kPlain` and the three rotating textures (see [Presenter on slow graphics cards](#presenter-on-slow-graphics-cards)), and to compiling for the features every processor with Android 9 has.
 - **Vibration.** Every press has a sound, so `App::tick` also vibrates when a finger caused one (`core/haptics`, `platforms/android/haptics.cpp`): weaker for moving the focus than for a press. The setting (interface, "touch vibration") is only listed on devices that can vibrate.

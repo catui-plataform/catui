@@ -6,8 +6,7 @@
 
 namespace catui {
 
-void choose_folder(const fs::path&) {
-    if (!begin_choosing()) return;
+bool open_folder_picker(const fs::path&) {
     bool opened = false;
     auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
     const auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
@@ -16,7 +15,7 @@ void choose_folder(const fs::path&) {
         env->PopLocalFrame(nullptr);
         env->DeleteLocalRef(activity);
     }
-    if (!opened) end_choosing("", tr("este aparelho não tem um seletor de pastas", "this device has no folder picker"));
+    return opened;
 }
 
 }  // namespace catui

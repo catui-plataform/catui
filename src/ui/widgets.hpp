@@ -133,6 +133,7 @@ void draw_note(App& app, Canvas& c, const Rect& box, std::string_view text);
 
 
 std::string when_text(int64_t at);  // "hoje 14:30", "21/11/2026"
+std::string size_text(uint64_t bytes);  // "812 KB", "1.4 GB"
 // Confirmation popup for permanent actions, where Ok has to be held.
 class HoldAsk {
 public:

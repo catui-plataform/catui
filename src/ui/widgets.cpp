@@ -279,6 +279,15 @@ std::string when_text(int64_t at) {
     return text;
 }
 
+std::string size_text(uint64_t bytes) {
+    char text[24];
+    if (bytes < 1024) std::snprintf(text, sizeof text, "%d B", int(bytes));
+    else if (bytes < 1 << 20) std::snprintf(text, sizeof text, "%d KB", int(bytes / 1024));
+    else if (bytes < 1 << 30) std::snprintf(text, sizeof text, "%.1f MB", double(bytes) / (1 << 20));
+    else std::snprintf(text, sizeof text, "%.*f GB", bytes < 100ull << 30 ? 1 : 0, double(bytes) / (1 << 30));
+    return text;
+}
+
 void HoldAsk::open(App& app) { open_ = true, let_go_ = false, hold_ = 0, app.mixer.sfx("open"); }
 
 bool HoldAsk::act(App& app, Act a) {

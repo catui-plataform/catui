@@ -1,7 +1,7 @@
 #include "core/platform.hpp"
 
-#include <SDL3/SDL_cpuinfo.h>
 #include <SDL3/SDL_dialog.h>
+#include <SDL3/SDL_cpuinfo.h>
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_misc.h>
 #include <SDL3/SDL_version.h>
@@ -448,18 +448,31 @@ void log(const char* fmt, ...) {
 namespace catui {
 static std::mutex g_chosen_lock;
 static std::string g_chosen, g_choosing_trouble;
+static std::optional<FileWanted> g_wanted, g_asked;  // g_asked: the one the system is choosing.
 static std::atomic<bool> g_choosing{false};
+static bool g_system_picker = false;
 
 bool choosing_file() { return g_choosing; }
+void use_system_picker(bool on) { g_system_picker = on; }
 
-bool begin_choosing() { return !g_choosing.exchange(true); }
-
+// Called on any thread.
 void end_choosing(const std::string& path, const std::string& trouble) {
     const std::lock_guard<std::mutex> hold(g_chosen_lock);
     if (!path.empty()) g_chosen = path;
-    g_choosing_trouble = trouble, g_choosing = false;
+    g_choosing_trouble = trouble, g_wanted.reset(), g_choosing = false;
 }
-
+static void choose_here() {
+    const std::lock_guard<std::mutex> hold(g_chosen_lock);
+    g_wanted = g_asked;
+}
+std::optional<FileWanted> take_file_wanted() {
+    const std::lock_guard<std::mutex> hold(g_chosen_lock);
+    return std::exchange(g_wanted, std::nullopt);
+}
+std::string take_chosen_file() {
+    const std::lock_guard<std::mutex> hold(g_chosen_lock);
+    return std::exchange(g_chosen, {});
+}
 std::string take_choosing_trouble() {
     const std::lock_guard<std::mutex> hold(g_chosen_lock);
     return std::exchange(g_choosing_trouble, {});
@@ -467,19 +480,32 @@ std::string take_choosing_trouble() {
 
 // files is null if the picker could not be opened, and empty if the player closed it.
 static void chosen_by_sdl(void*, const char* const* files, int) {
-    if (!files) log("the window to choose a file: %s", SDL_GetError());
-    end_choosing(files && files[0] ? files[0] : "", files ? "" : tr("não deu pra abrir o seletor de arquivos", "the file picker could not be opened"));
+    if (files) return end_choosing(files[0] ? files[0] : "");
+    log("the file picker of the system: %s", SDL_GetError());
+    choose_here();
 }
 
-void choose_file(const std::string& kind, const std::string& extensions, const fs::path& from) {
-    if (!begin_choosing()) return;
-    static std::string name, pattern, all;  // These must stay valid until the dialog is closed.
+#ifndef __ANDROID__  // platforms/android/folders.cpp
+bool open_folder_picker(const fs::path& from) { return SDL_ShowOpenFolderDialog(chosen_by_sdl, nullptr, nullptr, from.string().c_str(), false), true; }
+#endif
+
+static void choose(FileWanted wanted) {
+    if (g_choosing.exchange(true)) return;
+    g_asked = std::move(wanted);
+    if (!g_system_picker) return choose_here();
+    if (g_asked->folder) {
+        if (!open_folder_picker(g_asked->from)) choose_here();
+        return;
+    }
+    static std::string name, pattern, from, all;  // These must stay valid until the dialog is closed.
     static SDL_DialogFileFilter kFilters[2];
-    name = kind, pattern = extensions, all = tr("todos os arquivos", "all files");
+    name = g_asked->kind, pattern = g_asked->extensions, from = g_asked->from.string(), all = tr("todos os arquivos", "all files");
     // Needed for files without an extension, like Linux executables.
     kFilters[0] = {name.c_str(), pattern.c_str()}, kFilters[1] = {all.c_str(), "*"};
-    SDL_ShowOpenFileDialog(chosen_by_sdl, nullptr, nullptr, kFilters, 2, from.string().c_str(), false);
+    SDL_ShowOpenFileDialog(chosen_by_sdl, nullptr, nullptr, kFilters, 2, from.c_str(), false);
 }
+void choose_file(const std::string& kind, const std::string& extensions, const fs::path& from) { choose({false, kind, extensions, from}); }
+void choose_folder(const fs::path& from) { choose({true, "", "", from}); }
 
 void open_in_system(const std::string& url) {
     if (!SDL_OpenURL(url.c_str())) log("%s: %s", url.c_str(), SDL_GetError());
@@ -564,17 +590,6 @@ bool is_running(const std::string& program) {
     return false;
 }
 #endif
-
-#ifndef __ANDROID__  // platforms/android/folders.cpp
-void choose_folder(const fs::path& from) {
-    if (begin_choosing()) SDL_ShowOpenFolderDialog(chosen_by_sdl, nullptr, nullptr, from.string().c_str(), false);
-}
-#endif
-
-std::string take_chosen_file() {
-    const std::lock_guard<std::mutex> hold(g_chosen_lock);
-    return std::exchange(g_chosen, {});
-}
 
 #ifdef _WIN32
 bool LocalLink::open(const std::string& name, const std::vector<std::string>&) {

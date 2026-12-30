@@ -97,8 +97,8 @@ These are off until you turn them on.
 
 | Service | When | What is sent |
 |---|---|---|
-| [iiDB](https://iidb.iisu.network) | Only after you enter your key | The name, console and CRC32 of each game, and your key |
-| [LaunchBox Games Database](https://gamesdb.launchbox-app.com) | Only after you turn it on | The name and console of each game |
+| [iiDB](https://iidb.iisu.network) | Only after you enter your key | The name, console and CRC32 of each game in your library or seen in the file manager, and your key |
+| [LaunchBox Games Database](https://gamesdb.launchbox-app.com) | Only after you turn it on | The name and console of the same games |
 
 ### Steam
 

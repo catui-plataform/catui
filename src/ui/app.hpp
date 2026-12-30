@@ -10,6 +10,7 @@
 #include "audio/mixer.hpp"
 #include "core/launcher.hpp"
 #include "core/discord.hpp"
+#include "core/files.hpp"
 #include "core/party.hpp"
 #include "core/account.hpp"
 #include "core/party_link.hpp"
@@ -178,6 +179,9 @@ struct Settings {
     int scale = 100;  // Size of the whole interface, one of interface_scales(). Kept per device.
     // Index of dock_sizes(). Kept per device, since it depends on the size of the screen.
     int dock = kDockSize;
+    bool files_grid = false, files_hidden = false;  // File manager (ui/files). Kept per device.
+    int files_order = 0;
+    bool system_picker = false;  // Files are chosen in the window of the system instead.
     static constexpr int kDockSize = launcher::kBuilt ? 2 : 1;  // Large enough for a finger on Android.
     // text_color: 0 theme, 1 white, 2 black.
     int text_color = 0, colorblind = 0;  // 0 off, 1 protanopia, 2 deuteranopia, 3 tritanopia
@@ -377,7 +381,7 @@ public:
 
     void tick(double dt);
     void draw(int window_w, int window_h);
-    Screen& screen() { return *screen_; }
+    Screen& screen() { return picker_ ? *picker_ : *screen_; }
     bool on(const std::string& name) const { return screen_ && screen_->name() == name; }
 
     const Theme& theme() const;
@@ -390,7 +394,7 @@ public:
     Mouse mouse() const;
     int lines() const;  // Canvas height for the current screen.
     // False while it belongs to the game. One that is still loading is busy.
-    bool leads_mouse() const { return !on("play") || screen_->busy() || dock.is_open() || player_page.is_open(); }
+    bool leads_mouse() const { return picker_ || !on("play") || screen_->busy() || dock.is_open() || player_page.is_open(); }
     Pointer pointer() const { return leads_mouse() && spots.hand() ? Pointer::Hand : Pointer::Arrow; }
     Spots spots;
     Library library;
@@ -446,6 +450,12 @@ public:
     // The leader starts it and the others join automatically, unless they are in another game.
     std::unique_ptr<Netplay> net;
     Closings closings;
+    FileJob file_job;
+    struct FileHand {  // Copied or cut, to be pasted.
+        std::vector<fs::path> files;
+        bool cut = false;
+    } file_hand;
+    bool files_changed = false;  // The library is read again once the file manager closes.
     Processors processors;
     void play_party();
     void say_net(const std::string& line);
@@ -458,7 +468,7 @@ public:
     // Ping between a party member and the host of the shared game (Netplay::ping). For the host, it's
     // ours. Empty without a shared game.
     std::optional<int> ping_of(const Friend& f) const;
-    bool typing() const { return screen_->typing() || player_page.typing() || party_overlay.typing(); }
+    bool typing() const { return (picker_ && picker_->typing()) || screen_->typing() || player_page.typing() || party_overlay.typing(); }
     void chose(const Friend& who, const PartySetup& setup);
     void heard(const Friend& from, const std::string& text, bool mine, const std::string& with = "");
     PlayerBubble player_bubble;
@@ -487,6 +497,8 @@ public:
 
 private:
     std::unique_ptr<Screen> screen_, next_, kept_;
+    std::unique_ptr<Screen> picker_;  // The file manager over the screen that asked for a file (choose_file).
+    void pick_files();
     bool keep_ = false;
     std::string alert_;
     struct Closing {

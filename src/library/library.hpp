@@ -37,6 +37,8 @@ struct System {
 const std::vector<System>& systems();
 // Extensions of disc images, which are shared by several consoles and identified by their contents.
 const std::vector<const char*>& disc_extensions();
+// By its extension, or its contents if it's a disc. Null if it isn't a game.
+const System* system_of(const fs::path& file);
 
 struct Game {
     // Name from iiDB if the player selected the game (Library::choose), otherwise `named`.
@@ -164,9 +166,15 @@ public:
     static std::string runner_name(const std::string& id);  // Display name, like "Eglantine".
     std::vector<Game>& games() { return games_; }
     const std::vector<Game>& games() const { return games_; }
-    // Games without an installed core or emulator. They are not in the library and nothing is
-    // downloaded for them.
+    // Games without an installed core or emulator. They are not in the library, and their media are only
+    // downloaded if the player looks at them in the file manager (meet).
     const std::vector<Game>& waiting() const { return waiting_; }
+    int index_of(const fs::path& file) const;  // In games(), or -1.
+    // The game of any file, in the library or not, with what runs it and what is known about it. system: see
+    // system_of. Valid until the next scan.
+    const Game& meet(const fs::path& file, const System& system);
+    // Downloads the media of a game that is being looked at (meet) before those of the library.
+    void want_media(const Game& game);
     const std::vector<Core>& cores() const { return cores_; }
     // Options declared by a core (Session::options). Loads the core once in a separate process
     // (catui core-options) and caches the result until the next scan. Empty if it has none or
@@ -227,6 +235,8 @@ private:
     static std::vector<Found> walk(const fs::path& folder, const std::atomic<bool>& stop, const std::atomic<bool>& rest);
     void stop_walk();
     void list_games();
+    Game made(const fs::path& file, const System& system) const;
+    void learn(Game& game) const;
     std::future<Folders> walk_;
     std::atomic<bool> walk_stop_{false}, walk_rest_{false};
     Folders found_;
@@ -240,6 +250,11 @@ private:
     std::vector<SteamGame> steam_;
     bool steam_art_ = true;
     std::vector<Game> games_, waiting_;
+    std::map<fs::path, size_t> places_;  // In games_, by file.
+    std::map<fs::path, Game> met_;  // Not in the library.
+    std::deque<fs::path> looked_at_;  // Of met_, their media still have to be asked for.
+    std::vector<int> core_of_;  // For each system, in cores_, or -1.
+    Game* asked_ = nullptr;  // Whose media are being downloaded.
     std::vector<Core> cores_;
     // Installed standalone emulators by id, updated on every scan.
     std::map<std::string, fs::path> programs_;

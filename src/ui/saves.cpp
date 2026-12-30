@@ -21,14 +21,6 @@ constexpr Color kSavesColor = rgb(0x14a89a);
 constexpr int kCellH = 88, kCellMost = 104, kSmall = 48, kSee = 80, kBig = 104, kBigSee = 176, kInfo = 34, kRow = 36, kFace = 32;
 constexpr float kWidest = 62, kOpen = 0.42f, kClose = 0.18f;
 
-std::string size_text(uint64_t bytes) {
-    char text[24];
-    if (bytes < 1024) std::snprintf(text, sizeof text, "%d B", int(bytes));
-    else if (bytes < 1024 * 1024) std::snprintf(text, sizeof text, "%d KB", int(bytes / 1024));
-    else std::snprintf(text, sizeof text, "%.1f MB", double(bytes) / (1024 * 1024));
-    return text;
-}
-
 class SavesScreen final : public Screen {
 public:
     const char* name() const override { return "saves"; }

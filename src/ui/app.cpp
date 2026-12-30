@@ -1,6 +1,7 @@
 #include <map>
 #include "ui/app.hpp"
 #include "ui/avatar.hpp"
+#include "ui/files.hpp"
 
 #include <algorithm>
 #include <climits>
@@ -272,6 +273,8 @@ void Settings::load() {
     if (std::find(interface_scales().begin(), interface_scales().end(), scale) == interface_scales().end()) scale = 100;
     dock = std::clamp(int(j["dock"].as_number(kDockSize)), 0, int(dock_sizes().size()) - 1);
     vibration = std::clamp(int(j["vibration"].as_number(2)), 0, 3);
+    files_grid = j["files_grid"].as_bool(false), files_hidden = j["files_hidden"].as_bool(false), files_order = std::clamp(int(j["files_order"].as_number(0)), 0, 3);
+    system_picker = j["system_picker"].as_bool(false);
     const std::string user = user_name();
     player = me["player"].str_or(user.empty() ? tr("jogador", "player") : user);
     prompts = me["inputs"].str_or(kDefaultPrompts), sounds = me["sounds"].str_or("");
@@ -696,6 +699,7 @@ void Settings::save() const {
     j["fullscreen"] = fullscreen;
     j["volume"] = volume;
     j["music_volume"] = music_volume, j["interface_volume"] = interface_volume, j["games_volume"] = games_volume, j["vibration"] = vibration, j["dock"] = dock, j["scale"] = scale;
+    j["files_grid"] = files_grid, j["files_hidden"] = files_hidden, j["files_order"] = files_order, j["system_picker"] = system_picker;
     j["touch"] = Json::object();
     j["touch"]["show"] = name_of(touch.show), j["touch"]["body"] = touch.body, j["touch"]["opacity"] = touch.opacity, j["touch"]["size"] = touch.size;
     j["pad_order"] = Json::array();
@@ -1240,6 +1244,7 @@ std::unique_ptr<Screen> make_first(App& app) {
 std::unique_ptr<Screen> make_place(App& app, const Json& place) {
     const std::string screen = place["screen"].str_or(""), game = place["game"].str_or("");
     if (screen == "library") return make_library(app, game);
+    if (screen == "files") return make_files(app, place["folder"].str_or(""), game);
     if constexpr (launcher::kBuilt)
         if (screen == "apps") return make_apps(app, place["app"].str_or(""));
     return make_home(app, game, place);
@@ -1322,6 +1327,18 @@ void App::hear_net() {
             alert(f->name + (why == "rom" ? tr(" não tem a mesma versão do jogo", " does not have the same version of the game") : why == "core" ? tr(" não tem o core do jogo", " does not have the core of the game") : tr(" está em outro jogo", " is in another game")));
 }
 
+void App::pick_files() {
+    use_system_picker(visible && settings.system_picker);
+    if (const std::string trouble = take_choosing_trouble(); !trouble.empty()) mixer.sfx("back"), alert(trouble);
+    if (picker_ && (next_ || !input.dropped.empty())) end_choosing(next_ ? "" : std::exchange(input.dropped, {}));
+    if (picker_ && !choosing_file()) picker_.reset(), input.clear(), spots.forget();
+    if (const auto wanted = take_file_wanted()) picker_ = make_file_picker(*this, *wanted), input.clear(), spots.forget();
+    if (picker_ || on("files")) return;
+    if (const auto done = file_job.take())
+        files_changed = true, notices.push(*this, done->failed ? NoticeKind::Alert : NoticeKind::Download, tr("arquivos", "files"), file_result_text(*done));
+    if (files_changed && settings.inside && !open_game() && !on("loading")) files_changed = false, rescan();
+}
+
 void App::tick(double dt) {
     wear_look();
     time += dt;
@@ -1329,6 +1346,7 @@ void App::tick(double dt) {
     if (cover_.front && !next_) cover_.time += std::min(float(dt), 1 / 30.f);
     prompts.size(look.prompt_size);
     input.pad_areas.clear(), input.screen_pad = {};
+    pick_files();
     if (next_) {
         if (const Json at = screen_ ? screen_->place() : Json(); !at.is_null() && on(at["screen"].str_or("").c_str())) places_[screen_->name()] = at;
         if (keep_) kept_ = std::move(screen_), keep_ = false;
@@ -1356,9 +1374,10 @@ void App::tick(double dt) {
     else if (input.clicked & 4 && !screen_->own_program()) Spots::press(*this, Act::Menu);
     for (Act a; !next_ && (a = input.next()) != Act::None;) {
         if (a >= Act::Up && a <= Act::Right && !input.from_mouse()) spots.follow_buttons();
-        if (a == Act::View && input.using_gamepad() && party_overlay.offers(*this)) a = Act::Chat;
-        if (a == Act::View && !player_page.is_open() && (dock.is_open() || !screen_->views())) continue;
+        if (a == Act::View && !picker_ && input.using_gamepad() && party_overlay.offers(*this)) a = Act::Chat;
+        if (a == Act::View && !picker_ && !player_page.is_open() && (dock.is_open() || !screen_->views())) continue;
         if (a == Act::Debug) debug_.toggle(*this);
+        else if (picker_) picker_->act(*this, a);
         else if (player_page.is_open()) player_page.act(*this, a);
         else if (party_overlay.typing()) party_overlay.act(*this, a);
         else if (a == Act::Chat) party_overlay.write(*this);
@@ -1430,7 +1449,6 @@ void App::tick(double dt) {
             if (p.id == id) alert(tr("em uso: ", "in use: ") + p.name);
     }
     if (!mods.trouble.empty()) mixer.sfx("back"), alert(std::exchange(mods.trouble, ""));
-    if (const std::string trouble = take_choosing_trouble(); !trouble.empty()) mixer.sfx("back"), alert(trouble);
     placing.update();
     if (!placing.done.empty()) {
         const Emulator* e = emulator(placing.emulator_id);
@@ -1457,8 +1475,9 @@ void App::tick(double dt) {
     if (visible) presence();
     debug_.update(*this);
     input.mouse.wheel = 0, input.clicked = 0;
+    if (picker_) picker_->update(*this, dt);
     if (!next_) screen_->update(*this, dt);
-    input.copies = screen_->takes_areas();
+    input.copies = screen().takes_areas();
     mixer.music(screen_->music());
     std::string of;
     const Tune* tune = nullptr;
@@ -1589,7 +1608,7 @@ void App::draw_closing() {
 }
 
 // The boot is drawn at the size of its sprites, so it's not scaled.
-int App::lines() const { return screen_->lines() == Screen::kLines ? Screen::kLines * 100 / settings.scale : screen_->lines(); }
+int App::lines() const { return picker_ || screen_->lines() == Screen::kLines ? Screen::kLines * 100 / settings.scale : screen_->lines(); }
 
 Mouse App::mouse() const {
     const Mouse& m = input.mouse;
@@ -1602,20 +1621,23 @@ void App::draw(int window_w, int window_h) {
     Layout l = canvas_layout(window_w, window_h, lines());
     canvas.resize(l.w, l.h), canvas.forget_fines();
     scale_ = l.scale;
-    screen_->light_backdrop(*this, canvas);
+    screen().light_backdrop(*this, canvas);
     art.update();
-    canvas.backdrop = screen_->backdrop() ? backdrop_of(*this) : Backdrop{};
+    canvas.backdrop = screen().backdrop() ? backdrop_of(*this) : Backdrop{};
     canvas.glass_look = {int(std::lround(look.material)), look.glass_blur, look.refraction, look.sheen, look.shadow};
     canvas.adaptive = settings.adaptive_text ? 1.f : 0.f;
     canvas.colorblind = settings.colorblind;
     spots.clear();
-    canvas.maybe_same = on("play") && !dock.is_seen();
+    canvas.maybe_same = on("play") && !dock.is_seen() && !picker_;
     player_bubble.frame();
-    if (dock.is_seen()) dock.draw(*this, canvas);
-    else screen_->draw(*this, canvas);
-    draw_closing();
-    if (!player_bubble.drawn()) player_bubble.draw(*this, canvas);
-    player_page.draw(*this, canvas);
+    if (picker_) picker_->draw(*this, canvas);
+    else {
+        if (dock.is_seen()) dock.draw(*this, canvas);
+        else screen_->draw(*this, canvas);
+        draw_closing();
+        if (!player_bubble.drawn()) player_bubble.draw(*this, canvas);
+        player_page.draw(*this, canvas);
+    }
     notices.draw(*this, canvas);
     draw_cover();
     debug_.draw(*this, canvas);

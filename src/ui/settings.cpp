@@ -13,6 +13,7 @@
 #include "library/art.hpp"
 #include "library/media.hpp"
 #include "ui/entrance.hpp"
+#include "ui/files.hpp"
 #include "ui/look_picker.hpp"
 #include "ui/pad_preview.hpp"
 #include "ui/player_order.hpp"
@@ -1390,6 +1391,13 @@ std::vector<Option> system_page(App& app) {
              if (!way) app.mixer.sfx("ok"), app.show(make_store(app));
          },
          nullptr, nullptr, kStore},
+        {Option::Action, "arquivos", "files", "suas pastas, o pendrive e o que baixou", "your folders, usb drives and downloads", nullptr,
+         [](App& app, int way) {
+             if (!way) app.mixer.sfx("ok"), app.show(make_files(app));
+         },
+         nullptr, nullptr, mask::folder},
+        {Option::Toggle, "seletor de arquivos externo", "external file picker", "escolher arquivos e pastas na janela do sistema", "choose files and folders in the window of the system",
+         [](App& app) { return app.settings.system_picker ? 1.f : 0.f; }, [](App& app, int) { app.settings.system_picker = !app.settings.system_picker, save(app); }, nullptr, nullptr, mask::import},
         {Option::Submenu, "integrações", "integrations", "contas, mídias e serviços conectados", "accounts, media and connected services", nullptr, nullptr, nullptr, integrations, kPlug},
         {Option::Submenu, "atualizações", "updates", "uma versão nova do catui", "a new version of catui", nullptr, nullptr,
          [](App& app) {
