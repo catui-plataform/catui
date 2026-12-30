@@ -162,12 +162,14 @@ bool bring_ffmpeg(App& app);
 
 // Animated arrow that shows a list has more items in that direction. hidden is the number of hidden
 // pixels. Always draw it next to the list, not on top.
+class ListRoll;
 enum class Toward { Left, Right, Up, Down };
 void draw_more(App& app, Canvas& c, int tip_x, int tip_y, Toward way, int hidden);
 // Scroll arrows between `from` (end of the rows) and `to` (edge of the panel). Narrow panels should
 // leave kMoreRoom free while the list can scroll.
 constexpr int kMoreRoom = 8;
-void draw_more_beside(App& app, Canvas& c, int from, int to, const Rect& seen, int above, int below);
+// roll: a press on an arrow scrolls it, for lists where up and down change a value.
+void draw_more_beside(App& app, Canvas& c, int from, int to, const Rect& seen, int above, int below, ListRoll* roll = nullptr);
 void draw_choice(App& app, Canvas& c, int right, int mid, int w, std::string_view text, bool focused, float since, int way, bool quiet = false, float held = -1);
 void draw_slider(App& app, Canvas& c, int right, int mid, float value, std::string_view text, bool quiet = false);
 

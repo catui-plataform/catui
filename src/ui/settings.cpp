@@ -1600,7 +1600,8 @@ public:
             return;
         }
         if (visuals_) {
-            const LookPicker::Went went = picker_.act(app, a);
+            // Leaves from any part, without going through the rest.
+            const LookPicker::Went went = a == Act::Notices ? LookPicker::Went::Done : picker_.act(app, a);
             if (went == LookPicker::Went::Changed) save(app);
             else if (went == LookPicker::Went::Done || went == LookPicker::Went::Back) {
                 gone_ = trail(app).back(), visuals_ = false, option_ = path_.back(), path_.pop_back(), turn_page(-1, true);
@@ -1789,7 +1790,9 @@ public:
         const Rect box{(c.w() - box_w) / 2, (c.h() - box_h) / 2 - 10, box_w, box_h};
         if (editing_ || pad_.testing()) app.spots.over(c, editing_ && app.settings.screen_keyboard ? box : Rect{});
 
-        std::vector<Hint> hints{{Act::Ok, !visuals_ ? tr("escolher", "select") : picker_.last() ? tr("pronto", "done") : tr("próxima", "next")}};
+        std::vector<Hint> hints;
+        if (!visuals_ || !picker_.last()) hints.push_back({Act::Ok, visuals_ ? tr("próxima", "next") : tr("escolher", "select")});
+        if (visuals_) hints.push_back({Act::Notices, tr("finalizar", "finish")});
         if (inside()) hints.push_back({Act::Back, tr("voltar", "back")});
         if (editing_) hints = entry_.hints(app, tr("cancelar", "cancel"));
         if (own_) hints = own_->hints(app);

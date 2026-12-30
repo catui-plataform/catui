@@ -9,7 +9,7 @@
 namespace catui {
 namespace {
 
-constexpr int kTintColumns = 4;
+constexpr int kTintColumns = 4, kPreviewGap = 16;
 int language_on(const App& app) {
     for (int k = 0; k < int(languages().size()); ++k)
         if (!languages()[size_t(k)].soon && languages()[size_t(k)].portuguese == app.settings.portuguese) return k;
@@ -76,6 +76,7 @@ int part_count(int part) {
         case LookPicker::Glass: return 3;
         case LookPicker::GlassTune: return kTuneCount;
         case LookPicker::Focus: return int(focus_colors().size());
+        case LookPicker::Pages: return 2;
         default: return int(corners().size());
     }
 }
@@ -87,6 +88,7 @@ int part_on(const App& app, int part) {
         case LookPicker::Glass: return glass_on(app);
         case LookPicker::GlassTune: return -1;
         case LookPicker::Focus: return focus_on(app);
+        case LookPicker::Pages: return app.settings.home_peek ? 1 : 0;
         default: return corners_on(app);
     }
 }
@@ -97,6 +99,7 @@ void part_choose(App& app, int part, int k) {
         case LookPicker::Panels: app.settings.tint = tints()[size_t(k)].id; break;
         case LookPicker::Glass: app.settings.look.material = float(k); break;
         case LookPicker::Focus: std::tie(app.settings.look.accent, app.settings.look.accent_to) = focus_pair(app, k); break;
+        case LookPicker::Pages: app.settings.home_peek = k == 1; break;
         default: app.settings.look.roundness = corners_value(app, k);
     }
     app.settings.look.version++, app.wear_look();
@@ -112,6 +115,7 @@ std::string part_value(const App& app, int part) {
         case LookPicker::Glass: return tr(kGlassNames[glass_on(app)][0], kGlassNames[glass_on(app)][1]);
         case LookPicker::GlassTune: return "";
         case LookPicker::Focus: return focus_on(app) < 0 ? tr("o seu", "your own") : tr(focus_colors()[size_t(focus_on(app))].pt, focus_colors()[size_t(focus_on(app))].en);
+        case LookPicker::Pages: return app.settings.home_peek ? tr("as do lado aparecem", "the ones beside are seen") : tr("uma de cada vez", "one at a time");
         default: return tr(corners()[size_t(corners_on(app))].pt, corners()[size_t(corners_on(app))].en);
     }
 }
@@ -123,6 +127,19 @@ void draw_theme_tile(Canvas& c, const Rect& r, const Theme& th, Color accent, in
     c.fill({panel.x + 3, panel.y + 3, std::max(2, panel.w / 2), 2}, th.text);
     c.fill({panel.x + 3, panel.y + 7, std::max(2, panel.w / 3), 1}, th.dim);
     c.fill_round({panel.x + 3, panel.bottom() - 5, std::max(3, panel.w / 3), 3}, accent, 1);
+}
+
+// The panel of a page of the home, with its tiles, and the ones beside it cut by the edges.
+void draw_pages(Canvas& c, const Rect& r, const Rect& panel, int gap, bool peek, auto&& paint) {
+    const Rect was = c.clip();
+    c.set_clip(intersect(was, r));
+    for (int k = peek ? -1 : 0; k <= (peek ? 1 : 0); ++k) {
+        const Rect at = panel.moved(k * (panel.w + gap), 0);
+        const int inside = std::max(2, panel.h / 8), side = (panel.h - 2 * inside - 1) / 2, step = side + 1, n = (panel.w - 2 * inside + 1) / step, from = at.x + (panel.w - n * step + 1) / 2;
+        paint(at, -1);
+        for (int i = 0; i < 2 * n; ++i) paint(Rect{from + i % n * step, at.y + inside + i / n * step, side, side}, (i * 5 + k * 3 + 9) % 7);
+    }
+    c.set_clip(was);
 }
 
 // Simplified glass for thumbnails. blur, sheen and clear match the settings in Look.
@@ -243,6 +260,16 @@ void draw_part_preview(App& app, Canvas& c, const Rect& r, const Theme& t, int p
             }
             break;
         }
+        case LookPicker::Pages: {
+            const bool peek = app.settings.home_peek;
+            const int w = r.w * (peek ? 66 : 74) / 100, h = w * 2 / 5;
+            draw_pages(c, r, {r.cx() - w / 2, r.cy() - h / 2, w, h}, 6, peek, [&](const Rect& at, int tile) {
+                static constexpr Color kTiles[] = {rgb(0xffb320), rgb(0x86d11f), rgb(0x5fc2f0), rgb(0xf27ab0), rgb(0xb89cf0), rgb(0xe0504a)};
+                if (tile < 0) draw_panel(app, c, at);
+                else c.fill_round(at.grown(-1), tile < 6 ? mix(kTiles[tile], t.panel, 0.15f) : t.panel_light, std::min(key, at.w / 4));
+            });
+            break;
+        }
         default: {
             const Rect card{r.cx() - r.w * 7 / 20, r.cy() - r.h * 3 / 10, r.w * 7 / 10, r.h * 3 / 5};
             draw_panel(app, c, card, true);
@@ -269,7 +296,7 @@ void LookPicker::update(double dt) {
     changed_ += float(dt);
     if (row_ != was_) since_[was_] = 0, since_[row_] = 0, before_ = was_, was_ = row_;
     for (float& s : since_) s += float(dt);
-    scroll_ = follow(scroll_, float(scroll_to_), dt, 16);
+    scroll_ = follow(scroll_, scroll_to_, dt, 16);
 }
 
 LookPicker::Went LookPicker::act(App& app, Act a) {
@@ -336,7 +363,7 @@ void LookPicker::draw(App& app, Canvas& c, const Rect& r) {
     };
     const int cell = (lw - 8 - gap * (kTintColumns - 1)) / kTintColumns, tint_h = std::max(12, cell * 2 / 3);
     const int tint_lines = (int(tints().size()) + kTintColumns - 1) / kTintColumns, below = 14;
-    const int inners[kParts] = {(part_count(Language) + 1) / 2 * (18 + gap) + 6 + below + 6, 22 + 12, tint_lines * (tint_h + gap) + 6 + below, 28 + 6 + below, tunes_shown(app) ? tunes_shown(app) * 20 + 10 : 22, 14 + 10 + below, 22 + 10 + below};
+    const int inners[kParts] = {(part_count(Language) + 1) / 2 * (18 + gap) + 6 + below + 6, 22 + 12, tint_lines * (tint_h + gap) + 6 + below, 28 + 6 + below, tunes_shown(app) ? tunes_shown(app) * 20 + 10 : 22, 14 + 10 + below, 22 + 10 + below, 28 + 6 + below};
     const int parts = kParts - first_;
     auto bar_with = [&](int open) { return float(std::clamp((r.h - inners[open] - 8 * (parts - 1)) / parts, 24, 36)); };
     const float k = ease_out(std::min(1.f, since_[row_] / 0.2f));
@@ -352,14 +379,14 @@ void LookPicker::draw(App& app, Canvas& c, const Rect& r) {
     const int most = std::max(0, total - 8 - view.h);
     int to = std::clamp(open_top - (bar + 8), 0, most);
     if (open_bottom - to > view.h) to = std::min(most, open_bottom - view.h);
-    scroll_to_ = to;
+    roll_.area(app, c, view, 1, float(most), scroll_), scroll_to_ = roll_.to(row_ * kTuneCount + tune_, float(to));
     const int scroll = int(std::lround(scroll_));
 
     melt_.keep(c, view);
     c.set_clip(view);
     int y = top - scroll;
     const char* names[kParts] = {tr("idioma", "language"), tr("modo", "mode"), tr("cor dos painéis", "panel colour"), tr("vidro", "glass"), tr("efeito do vidro", "glass effect"), tr("cor do foco", "focus colour"),
-                                     tr("cantos", "corners")};
+                                     tr("cantos", "corners"), tr("páginas da home", "home pages")};
     for (int part = first_; part < kParts; ++part) {
         const bool active = part == row_;
         const float since = since_[part];
@@ -446,6 +473,19 @@ void LookPicker::draw(App& app, Canvas& c, const Rect& r) {
                     below_y = y + 6 + 14 + 6;
                     break;
                 }
+                case Pages: {
+                    const int half = (w - gap) / 2;
+                    for (int k = 0; k < 2; ++k)
+                        choice(k, {x0 + k * (half + gap), y + 6 - drop(k), half, 28}, k == on, active, [&](const Rect& at) {
+                            c.fill_round(at, mix(t.panel_light, t.panel, 0.3f), key);
+                            const int pw = std::min(40, at.w / 2);
+                            draw_pages(c, at.grown(-2), {at.cx() - pw / 2, at.cy() - 9, pw, 18}, 4, k == 1, [&](const Rect& box, int tile) {
+                                c.fill_round(box, tile < 0 ? t.panel : tile % 3 ? t.dim : t.text, tile < 0 ? 2 : 1);
+                            });
+                        });
+                    below_y = y + 6 + 28 + 6;
+                    break;
+                }
                 default: {
                     const int m = part_count(Corner), cw = (w - gap * (m - 1)) / m;
                     for (int k = 0; k < m; ++k)
@@ -466,9 +506,9 @@ void LookPicker::draw(App& app, Canvas& c, const Rect& r) {
         y += 8;
     }
     c.reset_clip();
-    melt_.draw(c, scroll, std::max(0, total - 8 - view.h - scroll));
+    melt_.draw(c, scroll, std::max(0, most - scroll)), draw_more_beside(app, c, r.x + lw, r.x + lw + kPreviewGap, view, scroll, std::max(0, most - scroll), &roll_);
     const int rise = int(std::lround((1 - ease_out(std::min(1.f, since_[row_] / 0.22f))) * 8));
-    if (wide) draw_part_preview(app, c, Rect{r.x + lw + 16, top, r.w - lw - 16, r.bottom() - top}.moved(0, rise + (changed_ < 0.09f ? -2 : 0)), t, row_, colors_);
+    if (wide) draw_part_preview(app, c, Rect{r.x + lw + kPreviewGap, top, r.w - lw - kPreviewGap, r.bottom() - top}.moved(0, rise + (changed_ < 0.09f ? -2 : 0)), t, row_, colors_);
 }
 
 }  // namespace catui

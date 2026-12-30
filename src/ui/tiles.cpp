@@ -31,13 +31,15 @@ float Room::strength(const App& app, const Entrance& entrance) const { return ap
 void Room::light_waves(App& app, const Rect& focus, const Entrance& entrance) const {
     app.wave_light = {light(), float(focus.cx()), float(focus.cy()), strength(app, entrance), app.time};
 }
-void Room::draw(App& app, Canvas& c, const Rect& panel, int x, Entrance& entrance) {
-    back_.draw(c, entrance.done() ? key(app, c, panel, x) : Still::Key{}, [&] {
+void Room::draw(App& app, Canvas& c, const Rect& panel, int x, Entrance& entrance, bool paneled) {
+    Still::Key same = entrance.done() ? key(app, c, panel, x) : Still::Key{};
+    if (!same.empty()) same.push_back(paneled);
+    back_.draw(c, same, [&] {
         draw_pattern(app, c);
         if (!entrance.done()) c.clear(see_through(app.theme().back, 1 - entrance.seen(turn::panel)));
         if (!app.settings.wallpaper.file.empty())
             c.glow(light(), x / 8 * 8, c.h() / 2, c.w() / 2, c.h() * 2 / 3, (app.settings.dark ? 0.34f : 0.4f) * strength(app, entrance));
-        entrance.piece(c, panel.grown(14), turn::panel, [&](Canvas& on) { draw_panel(app, on, panel); });
+        if (paneled) entrance.piece(c, panel.grown(14), turn::panel, [&](Canvas& on) { draw_panel(app, on, panel); });
     });
 }
 

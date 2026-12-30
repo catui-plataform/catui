@@ -233,6 +233,7 @@ void Settings::wear(bool in) {
     low_end = me["low_end"].as_bool(false);
     adaptive_text = me["adaptive_text"].as_bool(false);
     text_color = std::clamp(int(me["text_color"].as_number(0)), 0, 2), colorblind = std::clamp(int(me["colorblind"].as_number(0)), 0, 3);
+    home_peek = me["home_peek"].as_bool(false);
     reduce_motion = me["reduce_motion"].as_bool(false), strong_focus = me["strong_focus"].as_bool(false);
     bubble_on = me["bubble_on"].as_bool(true), bubble_opacity = std::clamp(float(me["bubble_opacity"].as_number(1)), 0.1f, 1.f);
     bubble_stay = std::clamp(int(me["bubble_stay"].as_number(0)), 0, 5), bubble_wait = std::clamp(int(me["bubble_wait"].as_number(1)), 0, 2);
@@ -555,7 +556,7 @@ void Settings::controls(Input& input) const { input.order = pad_order, input.nin
 // Files of the profile and of the computer. A root profile uses the same one.
 static fs::path config_of(bool profile) { return (profile ? profile_config_dir() : config_dir()) / "config.json"; }
 static constexpr const char* kSharedByProfile[] = {"theme", "tint", "adaptive_text", "text_color", "colorblind", "reduce_motion", "strong_focus", "bubble_on", "bubble_opacity", "bubble_stay", "bubble_wait",
-                                                   "bubble_in_game", "language", "inputs", "sounds", "notices", "discord", "face_buttons", "mappings", "game_panel", "stats", "party_overlay"};
+                                                   "bubble_in_game", "language", "inputs", "sounds", "notices", "discord", "face_buttons", "mappings", "game_panel", "stats", "party_overlay", "home_peek"};
 static constexpr const char* kSharedByComputer[] = {"launchbox", "updates"};
 static constexpr const char* kDeviceByProfile[] = {"low_end", "screen_keyboard", "core_options", "status"};
 static constexpr const char* kDeviceByComputer[] = {"volume", "music_volume", "interface_volume", "games_volume", "steam", "steam_art", "steam_opens"};
@@ -606,6 +607,7 @@ void Settings::save() const {
     me["theme"] = dark ? "dark" : "light";
     me["tint"] = tint;
     me["screen_keyboard"] = screen_keyboard, me["adaptive_text"] = adaptive_text, me["low_end"] = low_end;
+    me["home_peek"] = home_peek;
     me["text_color"] = text_color, me["colorblind"] = colorblind, me["reduce_motion"] = reduce_motion, me["strong_focus"] = strong_focus;
     me["bubble_on"] = bubble_on, me["bubble_opacity"] = bubble_opacity, me["bubble_stay"] = bubble_stay, me["bubble_wait"] = bubble_wait;
     me["language"] = portuguese ? "pt" : "en";

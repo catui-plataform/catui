@@ -21,6 +21,8 @@ namespace catui {
 namespace {
 
 constexpr int kColumns = HomeLayout::kColumns, kRows = HomeLayout::kRows, kGap = 5;
+// Pages side by side (Settings::home_peek): the gap between their panels, and what is left for the ones beside.
+constexpr int kBeside = 8, kPeek = 44;
 
 class Home : public Screen {
 public:
@@ -79,17 +81,19 @@ public:
     void update(App& app, double dt) override {
         entrance_.update(app.look, dt);
         if (social()) friends_.update(app, dt);
-        slide_ += (float(page_) - slide_) * (1 - std::exp(-14 * float(dt)));
-        if (std::fabs(slide_ - float(page_)) < 0.002f) slide_ = float(page_);
+        pull(app);
+        if (!pulling_) slide_ += (float(page_) - slide_) * (1 - std::exp(-14 * float(dt)));
+        if (!pulling_ && std::fabs(slide_ - float(page_)) < 0.002f) slide_ = float(page_);
+        glow_ = catui::still() ? float(!pulling_) : follow(glow_, pulling_ ? 0.f : 1.f, dt, pulling_ ? 16 : 9), left_.glow = catui::still() ? 0 : follow(left_.glow, 0, dt, 16);
         for (Glide& g : glide_) g.x = follow(g.x, 0, dt, 18), g.y = follow(g.y, 0, dt, 18), g.w = follow(g.w, 0, dt, 18), g.h = follow(g.h, 0, dt, 18);
         light_x_ = follow(light_x_, float(focus_rect().right()), dt, 22);
         if (const Rect f = focus_rect(); !lit_set_ || moving_) lit_ = {float(f.x), float(f.y), float(f.w), float(f.h)}, lit_set_ = unit_ > 0;
         else lit_ = {follow(lit_.x, float(f.x), dt, 22), follow(lit_.y, float(f.y), dt, 22), follow(lit_.w, float(f.w), dt, 22), follow(lit_.h, float(f.h), dt, 22)};
         cross_edge(app, dt);
         const int tile = focused();
-        come_closer(near_, arranging() ? tile : -1, dt);
+        come_closer(near_, arranging() && !pulling_ ? tile : -1, dt);
         room_.update(app, game_of(app, tile), dt);
-        const bool named = arranging() && tile >= 0 && !is_words(tile) && !is_divider(tile) && !open_menu() && !launching_.running() && !game_edit_.is_seen() && !add_home_.is_seen() && !media_edit_.is_seen() &&
+        const bool named = arranging() && !pulling_ && tile >= 0 && !is_words(tile) && !is_divider(tile) && !open_menu() && !launching_.running() && !game_edit_.is_seen() && !add_home_.is_seen() && !media_edit_.is_seen() &&
                            !collection_edit_.is_seen() && !shelf_.is_seen();
         bubble_.update(app, named ? ellipsis(name_of(app, layout_.tiles()[size_t(tile)]), 190) : "", focus_rect().moved(0, moving_ ? -6 : 0), dt);
         bubble_.slide(slid(page_));
@@ -151,8 +155,14 @@ protected:
             launching_.start(app, game_of(app, tile), focus_rect(), std::min(app.look.tile(), unit_ / 3), layout_.tiles()[size_t(tile)].art, layout_.tiles()[size_t(tile)].crop), scene_.drop();
     }
     virtual Still::Key room_key(App& app, const Canvas& c, int light) { return room_.key(app, c, panel_, light); }
-    virtual void draw_room(App& app, Canvas& c, int light) { room_.draw(app, c, panel_, light, entrance_); }
-    void light_backdrop(App& app, const Canvas& c) override { settle(c), room_.light_waves(app, {int(lit_.x), int(lit_.y), int(lit_.w), int(lit_.h)}, entrance_); }
+    virtual void draw_room(App& app, Canvas& c, int light) {
+        room_.draw(app, c, panel_, light, entrance_, !peeks_);
+        if (peeks_) each_page(c, [&](int, int dx) {
+            const Rect panel = panel_.moved(dx, 0);
+            entrance_.piece(c, panel.grown(14), turn::panel, [&](Canvas& on) { draw_panel(app, on, panel); });
+        });
+    }
+    void light_backdrop(App& app, const Canvas& c) override { settle(app, c), room_.light_waves(app, {int(lit_.x), int(lit_.y), int(lit_.w), int(lit_.h)}, entrance_); }
     virtual void draw_around(App& app, Canvas& c) {
         entrance_.piece(c, clock_rect(app, panel_.right()).grown(14), turn::clock, [&](Canvas& on) { draw_clock(app, on, panel_.right()); });
         draw_foot(app, c, c.h() - 18);
@@ -205,8 +215,8 @@ protected:
     virtual bool arrange(const Canvas& c) {
         // With a large interface scale, use some of the space around the panel, or the tiles would shrink.
         const int missing = std::max(0, Screen::kLines - c.h());
-        const int around = c.w() < 440 ? 6 : missing > 20 ? 12 : 18;
-        int unit = std::min((c.w() - 2 * around - (c.w() < 440 ? 8 : 40) + kGap) / kColumns, (c.h() - 160 + missing * 3 / 10 + kGap) / kRows) - kGap;
+        const int around = c.w() < 440 ? 6 : missing > 20 || peeks_ ? 12 : 18;
+        int unit = std::min((c.w() - 2 * around - (c.w() < 440 ? 8 : peeks_ ? 2 * kPeek : 40) + kGap) / kColumns, (c.h() - 160 + missing * 3 / 10 + kGap) / kRows) - kGap;
         unit = std::clamp(unit, 8, 110);
         return put_grid(c.w() / 2, c.h() / 2, unit, around);
     }
@@ -231,12 +241,36 @@ protected:
         return {r.x + x, r.y + y, r.w + int(std::lround(g.w)), r.h + int(std::lround(g.h))};
     }
     Rect landing(int& radius) const override { return radius = -1, unit_ && focused() >= 0 ? focus_rect() : Rect{}; }
-    int slid(int page) const { return int(std::lround((float(page) - slide_) * float(panel_.w))); }
+    int pitch() const { return panel_.w + (peeks_ ? kBeside : 0); }
+    int slid(int page) const { return int(std::lround((float(page) - slide_) * float(pitch()))); }
+    // Calls draw(page, dx) for every page that is seen.
+    template <class Draw>
+    void each_page(const Canvas& c, Draw draw) const {
+        for (int p = std::max(0, int(std::floor(slide_)) - 1); p <= std::min(layout_.pages() - 1, int(std::ceil(slide_)) + 1); ++p) {
+            const int dx = slid(p);
+            if (peeks_ ? panel_.right() + dx > 0 && panel_.x + dx < c.w() : std::abs(dx) < panel_.w) draw(p, dx);
+        }
+    }
+    void clip_pages(Canvas& c) const {
+        if (!peeks_) c.set_clip(panel_.grown(-2));
+    }
+
+    // The page follows a finger, and turns when it is let go far enough.
+    void pull(App& app) {
+        if (!pulling_) return;
+        const bool first = page_ == 0 && pull_ > 0, last = page_ == layout_.pages() - 1 && pull_ < 0;
+        slide_ = float(page_) - pull_ / float(pitch()) * (first || last ? 0.25f : 1.f);
+        if (app.input.mouse.down) return;
+        const int way = pull_ <= -kPull ? 1 : pull_ >= kPull ? -1 : 0;
+        pulling_ = false;
+        if (way) turn(app, way, at_.y);
+    }
 
     void turn(App& app, int way, int row) {
         const int to = page_ + way;
         if (to < 0 || to >= layout_.pages()) return;
-        page_ = to, lit_.x -= float(way * panel_.w), bubble_.shift(float(-way * panel_.w));
+        left_ = {focus_rect(), page_, glow_}, glow_ = 0;
+        page_ = to, lit_.x -= float(way * pitch()), bubble_.shift(float(-way * pitch()));
         at_ = {way > 0 ? 0 : kColumns - 1, row};
         if (int t = focused(); t >= 0) at_ = {layout_.tiles()[size_t(t)].at.x, layout_.tiles()[size_t(t)].at.y};
         app.mixer.sfx("page");
@@ -482,43 +516,56 @@ protected:
 
     bool in_focus(const Spot& s, int page, int dx) const { return arranging() && page == page_ && std::abs(dx) < 40 && s.at.touches(focus_cells()); }
     // Updates the grid for the size of the canvas. Animations start over from the new positions.
-    void settle(const Canvas& c) {
+    void settle(App& app, const Canvas& c) {
+        peeks_ = app.settings.home_peek && layout_.pages() > 1 && c.w() >= 440;
         if (!arrange(c)) return;
         const Rect f = focus_rect();
         light_x_ = float(f.right()), bubble_.put(f, c.w()), lit_set_ = false;
         lit_ = {float(f.x), float(f.y), float(f.w), float(f.h)};
     }
     void draw_home(App& app, Canvas& c) {
-        settle(c);
+        settle(app, c);
         const int light = int(light_x_) - unit_;
         const Rect panel = panel_;
         // Cache the background and the static tiles.
         scene_.draw(c, entrance_.done() && is_still() ? room_key(app, c, light) : Still::Key{}, [&] {
             draw_room(app, c, light);
-            c.set_clip(panel.grown(-2));
-            for (int p = std::max(0, page_ - 1); p <= std::min(layout_.pages() - 1, page_ + 1); ++p) {
-                int dx = slid(p);
-                if (std::abs(dx) >= panel.w) continue;
+            clip_pages(c);
+            each_page(c, [&](int p, int dx) {
                 for (const Spot& s : spots(p))
                     if (!alive(s.tile) && !in_focus(s, p, dx)) draw_spot(app, c, s, rect(s.at).moved(dx, 0), false);
-            }
+            });
             c.reset_clip();
         });
-        if (std::abs(slid(page_)) < 40 && arranging() && !open_menu() && !launching_.running()) add_spots(app, c);
+        if (arranging() && !open_menu() && !launching_.running()) {
+            if (moving_) app.spots.wheel(c, c.bounds(), Act::PrevPage, Act::NextPage);
+            else
+                app.spots.pan(c, c.bounds(), [this](App& app, float dx, float) {
+                    if (!app.input.mouse.down) return;
+                    if (!std::exchange(pulling_, true)) pull_ = 0;
+                    pull_ += dx;
+                }, Act::PrevPage, Act::NextPage);
+            if (std::abs(slid(page_)) < 40) add_spots(app, c);
+        }
         draw_media_tiles(app, c);
-        if (int dx = slid(page_); std::abs(dx) >= 40 && focused() >= 0) {
-            c.set_clip(panel.grown(-2));
+        if (int dx = slid(page_); std::abs(dx) >= 40) {
+            clip_pages(c);
             draw_lit(app, c, focus_rect().moved(dx, 0), std::min(app.look.tile(), unit_ / 3));
             c.reset_clip();
         }
         if (int dx = slid(page_); std::abs(dx) < 40 && arranging()) {
             draw_spot(app, c, {focus_cells(), focused()}, focus_rect().moved(dx, moving_ ? -6 : 0), true);
         }
+        if (left_.glow > 0.02f && !launching_.running()) {
+            clip_pages(c);
+            draw_focus(app, c, left_.at.moved(slid(left_.page), 0), std::min(app.look.tile(), unit_ / 3), left_.glow);
+            c.reset_clip();
+        }
         if (!launching_.running()) draw_fetching(app, c);
         if (!launching_.running() && social()) draw_friends(app, c);
         if (edit_.is_seen() && std::abs(slid(page_)) < 40 && arranging()) edit_.draw_beside(app, c, glided(focused(), focus_rect().moved(slid(page_), 0)));
         {
-            if (slid(page_)) c.set_clip({panel.x + 2, 0, panel.w - 4, c.h()});
+            if (slid(page_) && !peeks_) c.set_clip({panel.x + 2, 0, panel.w - 4, c.h()});
             bubble_.draw(app, c);
             c.reset_clip();
         }
@@ -526,7 +573,6 @@ protected:
     }
 
     void add_spots(App& app, Canvas& c) {
-        app.spots.wheel(c, c.bounds(), Act::PrevPage, Act::NextPage);
         if (moving_) {
             for (int i = 0; i < kColumns * kRows; ++i) {
                 const Cells to{i % kColumns, i / kColumns};
@@ -539,6 +585,9 @@ protected:
             }
             return;
         }
+        if (peeks_) each_page(c, [&](int p, int dx) {
+            if (p != page_) app.spots.add(c, panel_.moved(dx, 0), nullptr, [this, way = p - page_](App& app) { turn(app, way, at_.y); });
+        });
         for (const Spot& s : spots(page_)) {
             app.spots.add(c, rect(s.at).grown(kGap / 2), [this, to = s.at](App& app) {
                 if (focus_cells().touches(to)) return;
@@ -558,13 +607,11 @@ protected:
 
     // Drawn on top of the cached scene, since animations change every frame.
     void draw_media_tiles(App& app, Canvas& c) {
-        c.set_clip(panel_.grown(-2));
-        for (int p = std::max(0, page_ - 1); p <= std::min(layout_.pages() - 1, page_ + 1); ++p) {
-            const int dx = slid(p);
-            if (std::abs(dx) >= panel_.w) continue;
+        clip_pages(c);
+        each_page(c, [&](int p, int dx) {
             for (const Spot& s : spots(p))
                 if (alive(s.tile) && !in_focus(s, p, dx)) draw_spot(app, c, s, rect(s.at).moved(dx, 0), false);
-        }
+        });
         c.reset_clip();
     }
 
@@ -572,11 +619,9 @@ protected:
     // image (Arrival).
     void draw_fetching(App& app, Canvas& c) {
         const Game* g = app.library.fetching();
-        c.set_clip(panel_.grown(-2));
+        clip_pages(c);
         bool kept = false;
-        for (int p = std::max(0, page_ - 1); p <= std::min(layout_.pages() - 1, page_ + 1); ++p) {
-            const int dx = slid(p);
-            if (std::abs(dx) >= panel_.w) continue;
+        each_page(c, [&](int p, int dx) {
             for (const Spot& s : spots(p)) {
                 if (s.tile < 0) continue;
                 const Tile& t = layout_.tiles()[size_t(s.tile)];
@@ -587,23 +632,21 @@ protected:
                 if (!kept) arrival_.keep(c, t.path, r, std::min(app.look.tile(), unit_ / 3)), kept = true;
                 draw_loading(app, c, r.cx(), r.cy() - (r.h > 60 ? 6 : 0), std::min(11, std::min(r.w, r.h) / 2 - 4));
             }
-        }
+        });
         c.reset_clip();
     }
 
     // Drawn after all the tiles, since the pictures go past the corner of theirs.
     void draw_friends(App& app, Canvas& c) {
-        c.set_clip(panel_.grown(-2));
-        for (int p = std::max(0, page_ - 1); p <= std::min(layout_.pages() - 1, page_ + 1); ++p) {
-            const int dx = slid(p);
-            if (std::abs(dx) >= panel_.w) continue;
+        clip_pages(c);
+        each_page(c, [&](int p, int dx) {
             for (int i = 0; i < int(layout_.tiles().size()); ++i) {
                 const Tile& t = layout_.tiles()[size_t(i)];
                 if (t.page != p || t.game < 0 || !friends_.shows(t.game)) continue;
                 const Rect r = glided(i, rect(t.at)).moved(dx, moving_ && i == focused() ? -6 : 0);
                 entrance_.piece(c, r.grown(14), turn::tile(t.at.x, t.at.y), [&](Canvas& to) { friends_.draw(app, to, t.game, r, tiny()); });
             }
-        }
+        });
         c.reset_clip();
     }
     bool tiny() const { return unit_ < 40; }
@@ -667,13 +710,14 @@ protected:
         else tiles_.draw_empty(app, c, r, radius);
         if (on) draw_lit(app, c, r, radius);
         if (!tile) {
-            const Color plus = on ? t.text : mix(t.panel_light, t.back, 0.2f);
+            const Color plus = mix(mix(t.panel_light, t.back, 0.2f), t.text, on ? glow_ : 0);
             c.fill({r.cx() - 4, r.cy() - 1, 9, 2}, plus);
             c.fill({r.cx() - 1, r.cy() - 4, 2, 9}, plus);
         }
     }
 
     void draw_lit(App& app, Canvas& c, const Rect& r, int radius) {
+        if (glow_ < 0.98f) return draw_focus(app, c, r, radius, glow_);
         const Rect f = focus_rect();
         const Rect lit{r.x + int(std::lround(lit_.x)) - f.x, r.y + int(std::lround(lit_.y)) - f.y, int(std::lround(lit_.w)), int(std::lround(lit_.h))};
         if (!lit_set_) return draw_focus(app, c, r, radius, 1);
@@ -760,6 +804,12 @@ protected:
     Cells at_;
     int unit_ = 0, page_ = 0;
     float slide_ = 0, light_x_ = 0;
+    static constexpr float kPull = 36;
+    bool peeks_ = false, pulling_ = false;
+    // The focus fades when the page is moved. left_ is the one of the page that is leaving.
+    float glow_ = 1;
+    struct { Rect at; int page = 0; float glow = 0; } left_;
+    float pull_ = 0;  // How far a finger moved the page, in pixels.
     Entrance entrance_;
     Bubble bubble_;
     FriendsPlaying friends_;

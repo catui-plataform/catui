@@ -355,10 +355,15 @@ void draw_more(App& app, Canvas& c, int tip_x, int tip_y, Toward way, int hidden
     }
 }
 
-void draw_more_beside(App& app, Canvas& c, int from, int to, const Rect& seen, int above, int below) {
+void draw_more_beside(App& app, Canvas& c, int from, int to, const Rect& seen, int above, int below, ListRoll* roll) {
     constexpr int kInset = 6;
+    constexpr float kPress = 88;
     const int x = (from + to - 1) / 2;
-    draw_more(app, c, x, seen.y + kInset, Toward::Up, above), draw_more(app, c, x, seen.bottom() - kInset, Toward::Down, below);
+    auto arrow = [&](int y, Toward way, int hidden, float by) {
+        draw_more(app, c, x, y, way, hidden);
+        if (roll && hidden > 0) app.spots.add(c, {x - 8, y - 8, 16, 16}, nullptr, [roll, by](App&) { roll->move(by); });
+    };
+    arrow(seen.y + kInset, Toward::Up, above, -kPress), arrow(seen.bottom() - kInset, Toward::Down, below, kPress);
 }
 
 void draw_choice(App& app, Canvas& c, int right, int mid, int w, std::string_view text, bool focused, float since, int way, bool quiet, float held) {

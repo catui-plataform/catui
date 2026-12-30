@@ -317,6 +317,7 @@ private:
                     case LookPicker::GlassTune: return tr("e o vidro, como você prefere?", "and the glass, how do you like it?");
                     case LookPicker::Focus: return tr("e qual cor brilha onde você está?", "and what colour shines where you are?");
                     case LookPicker::Corner: return tr("cantos redondinhos ou retinhos?", "round corners or straight ones?");
+                    case LookPicker::Pages: return tr("quer ver um pedaço da página do lado?", "want to see a bit of the next page?");
                     default: return tr("primeiro: como a gente conversa?", "first: how do we talk?");
                 }
             case Step::Account: return account_.shows_code() ? tr("anota aí, hein!", "write it down, ok?") : tr("já nos conhecemos?", "have we met before?");

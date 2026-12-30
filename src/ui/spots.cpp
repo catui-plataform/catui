@@ -86,15 +86,17 @@ void Spots::wheel(const Canvas& c, const Rect& r, Act back, Act on) { wheels_.pu
 
 void Spots::roll(const Canvas& c, const Rect& r, Roll by, float step) { wheels_.push_back({intersect(r, c.clip()), Act::None, Act::None, true, std::move(by), step}); }
 
-void Spots::pan(const Canvas& c, const Rect& r, Pan by) { wheels_.push_back({intersect(r, c.clip()), Act::Up, Act::Down, false, nullptr, 1, std::move(by)}); }
+void Spots::pan(const Canvas& c, const Rect& r, Pan by, Act back, Act on) { wheels_.push_back({intersect(r, c.clip()), back, on, false, nullptr, 1, std::move(by)}); }
 
 void ListRoll::area(App& app, const Canvas& c, const Rect& r, float step, float most, float now) {
     constexpr float kRoll = 44;  // Pixels per wheel step.
-    most_ = std::max(0.f, most);
-    app.spots.roll(c, r, [this, step, now](float by) {
-        if (!on_) on_ = true, to_ = now;
-        to_ = std::clamp(to_ - by * kRoll / step, 0.f, most_);
-    }, kRoll);
+    most_ = std::max(0.f, most), step_ = step, now_ = now;
+    app.spots.roll(c, r, [this](float by) { move(-by * kRoll); }, kRoll);
+}
+
+void ListRoll::move(float pixels) {
+    if (!on_) on_ = true, to_ = now_;
+    to_ = std::clamp(to_ + pixels / step_, 0.f, most_);
 }
 
 float ListRoll::to(int focus, float otherwise) {

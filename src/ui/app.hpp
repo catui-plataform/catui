@@ -182,6 +182,7 @@ struct Settings {
     // text_color: 0 theme, 1 white, 2 black.
     int text_color = 0, colorblind = 0;  // 0 off, 1 protanopia, 2 deuteranopia, 3 tritanopia
     bool reduce_motion = false, strong_focus = false;
+    bool home_peek = false;  // The pages beside the one of the home are seen.
     // bubble_stay: 0 default, then 1, 2, 3 or 5 seconds, 5 always. bubble_wait: 0 short, 1 normal,
     // 2 long.
     bool bubble_on = true;

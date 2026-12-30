@@ -15,7 +15,8 @@ public:
     void update(App& app, const Game* chosen, double dt);
     // x is the position of the light over a wallpaper. Without one, the light is in the waves.
     Still::Key key(App& app, const Canvas& c, const Rect& panel, int x) const;
-    void draw(App& app, Canvas& c, const Rect& panel, int x, Entrance& entrance);
+    // paneled: false if the screen draws its own panels.
+    void draw(App& app, Canvas& c, const Rect& panel, int x, Entrance& entrance, bool paneled = true);
     // Puts the light in the waves, around `focus`.
     void light_waves(App& app, const Rect& focus, const Entrance& entrance) const;
 

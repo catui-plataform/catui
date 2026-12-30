@@ -62,9 +62,9 @@ public:
     // Pass nothing to ignore the wheel in that area. step is in pixels, so the list follows a finger.
     using Roll = std::function<void(float)>;
     void roll(const Canvas& c, const Rect& r, Roll by, float step = 1);
-    // Moves the content of the area with a finger, in pixels. The wheel is not affected.
+    // Moves the content of the area with a finger, in pixels. The wheel sends back and on.
     using Pan = std::function<void(App&, float, float)>;
-    void pan(const Canvas& c, const Rect& r, Pan by);
+    void pan(const Canvas& c, const Rect& r, Pan by, Act back = Act::Up, Act on = Act::Down);
     void cover(const Canvas& c, const Rect& r) { put(c, r, {}); }  // Blocks everything below r.
     // Modal area. Blocks everything else, and clicking outside of it goes back.
     void over(const Canvas& c, const Rect& r, bool back = true);
@@ -156,12 +156,13 @@ public:
     void area(App& app, const Canvas& c, const Rect& r, float step, float most, float now);
     // Where the list should go: `otherwise` unless it was scrolled.
     float to(int focus, float otherwise);
+    void move(float pixels);
     void reset() { on_ = false; }
 
 private:
     bool on_ = false;
     int focus_ = -1;
-    float to_ = 0, most_ = 0;
+    float to_ = 0, most_ = 0, step_ = 1, now_ = 0;
 };
 
 template <class Draw>
