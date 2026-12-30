@@ -1259,7 +1259,7 @@ std::vector<Option> touch_controls(App&) {
                  const auto& now = kNames[size_t(app.settings.touch.show)];
                  return std::string(tr(now[0], now[1]));
              }},
-            {Option::Toggle, "corpo do console", "console body", "a tela vira o console do jogo", "the screen becomes the console of the game",
+            {Option::Toggle, "corpo do console", "console body", "a tela vira o console, sem controle ligado", "the screen becomes the console, without a controller",
              [](App& app) { return app.settings.touch.body ? 1.f : 0.f; }, [](App& app, int) { app.settings.touch.body = !app.settings.touch.body, save(app); }},
             {Option::Slider, "opacidade", "opacity", "dos botões sem o corpo", "of the buttons without the body", opacity.first, opacity.second,
              [](App& app) { return std::to_string(app.settings.touch.opacity); }},

@@ -20,7 +20,7 @@ struct System;
 struct TouchLook {
     // Auto: while a finger was the last thing used, so a controller hides them.
     enum class Show { Auto, Always, Never, Count } show = Show::Auto;
-    bool body = true;
+    bool body = true;  // Never with a controller connected.
     int opacity = 60, size = 100;  // In percent. Only for the buttons without a body.
     static constexpr int kStep = 10, kFaintest = 20, kSmallest = 70, kLargest = 120;
     bool operator==(const TouchLook&) const = default;

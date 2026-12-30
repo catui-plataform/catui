@@ -392,6 +392,7 @@ The controller pictures in `assets/pads` are pixel art made from the drawings us
 How it works:
 
 - **When they are shown.** By default, while a finger was the last thing used (`Input::touching`), so a controller or a remote hides them. The setting can also show them always or never.
+- **No body with a controller connected** (`Input::has_gamepad`), even if a finger was used last. It makes the game smaller for buttons nobody needs, and a handheld has a touch screen and a controller at the same time. A finger still brings the buttons alone, for a phone with its controller put aside. The grid of a party has no body either.
 - **Fingers.** `Input::fingers` has all of them. One that lands on a button (`Input::pad_areas`) belongs to the pad until it is lifted, and never moves the mouse, so the touch screen of a DS game still works beside the buttons. What they hold goes to player 1 (`Input::screen_pad`), like any other source, so it works in netplay too.
 - **A finger can slide** from one button to another, and between two of them it presses both (`kNear`), which games that need A and B together rely on. The cross and the sticks keep the finger that started on them. Two quick taps on a stick press it (L3, R3).
 - **The two buttons of CATui.** The cat opens the dock. The arrows run the game three times faster (`Play::kHurry`), with the sound of one frame in three. They are left out where it is not possible: netplay, external programs and cores with their own threads.

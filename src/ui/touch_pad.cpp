@@ -398,7 +398,9 @@ void TouchPad::update(App& app, const Game& game, bool listens, bool hurry) {
     const TouchLook& look = app.settings.touch;
     seen_ = plays(game.system) && (look.show == TouchLook::Show::Always || (look.show == TouchLook::Show::Auto && app.input.touching()));
     if (!seen_ || app.canvas.w() < 1) return void((hurries_ = false, was_ = 0, holds_.clear()));
-    const bool body = app.settings.console_body(game);
+    // With a controller the body only takes room from the game, and handhelds always have one. In the
+    // grid there is no room for it.
+    const bool body = app.settings.console_body(game) && !app.input.has_gamepad() && !app.party_grid.on(app);
     const Look now{app.canvas.w(), app.canvas.h(), body, look.opacity, look.size, hurry, int(app.look.accent)};
     if (now != made_) make(game.system, body, look, app.look.accent, hurry, app.canvas.w(), app.canvas.h()), made_ = now;
     if (!hurry) hurries_ = false;

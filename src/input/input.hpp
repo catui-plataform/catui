@@ -136,6 +136,7 @@ public:
     // name that is wrong, if there is one, and then nothing changes.
     std::string hold_outside(const std::string& buttons);
     bool using_gamepad() const { return gamepad_last_; }
+    bool has_gamepad() const { return !pads_.empty(); }  // Connected, or part of the device.
     // The last thing used was a finger. Unlike mouse.touch, typing on a keyboard also clears it.
     bool finger = false;
     bool touching() const { return finger && !gamepad_last_; }  // Shows marks to touch instead of buttons.
