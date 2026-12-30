@@ -1247,6 +1247,18 @@ On Windows the use of the graphics card, its memory and the clock of the process
 
 Values that the computer does not provide are hidden, and their switches say so. Android has only what its zones and `/proc` let an app read. Without a window, the values are made up (`Reading::made_up`), so scripts always produce the same image.
 
+### Battery, Wi-Fi and Bluetooth
+
+On a device with a battery, `draw_clock` shows them before the time (`DeviceWatch`, `App::device`). A desktop or a TV box has only the clock: its Wi-Fi does not tell anything the player needs, and the battery of a mouse is not one of the device.
+
+- Wi-Fi is hidden while a cable is connected, and crossed out while it is disconnected. Bluetooth is hidden while it is off, and wears the accent while something is connected.
+- Each is one icon as tall as the time, without text. The battery is filled by its charge, with the bolt inside.
+- They are read on a thread every 5 seconds, only while a clock is drawn. A reading can wait for a driver.
+- Linux asks for the signal through nl80211, because `/proc/net/wireless` is empty with recent drivers. On Windows only `wlan_intf_opcode_rssi` is used, because the other ways to get the signal need the location permission.
+- A narrow canvas leaves out Bluetooth, so the bubble of the player still fits.
+
+Without a window they are hidden, unless the command `device` sets them.
+
 ## Seamless: standalone emulators
 
 PS2, PS3, PS4, Switch, Switch 2 and Wii U games open in standalone emulators installed from the store (`library/emulators`), with the same arguments as the Godot version. `catui seamless-host` holds their window.

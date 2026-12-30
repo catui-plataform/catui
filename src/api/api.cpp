@@ -260,6 +260,14 @@ const std::vector<Command>& commands() {
              if (name != "free" && name != "busy" && name != "hidden") return fail("not a status: " + name);
              return h.app.settings.status = name == "free" ? Status::Free : name == "busy" ? Status::Busy : Status::Hidden, done(h);
          }},
+        {"device", "The battery, Wi-Fi and Bluetooth of a device that is not there, beside the clock. A battery of -1 takes them away.",
+         {{"battery", "integer", "percent, or -1 without one"}, {"wifi", "integer", "1 to 3, 0 disconnected, -1 none", false}, {"bluetooth", "integer", "0 off, 1 on, 2 connected", false}, {"charging", "boolean", "", false}},
+         [](Host& h, const Json& a) {
+             const int bluetooth = number(a, "bluetooth");
+             if (bluetooth < 0 || bluetooth > 2) return fail("not a state of the bluetooth: " + std::to_string(bluetooth));
+             h.app.fake_device = {std::clamp(number(a, "battery"), -1, 100), a["charging"].as_bool(), a.has("wifi") ? std::clamp(number(a, "wifi"), -1, 3) : -1, DeviceStatus::Bluetooth(bluetooth)};
+             return h.play(1 / 60.0), done(h);
+         }},
         {"games", "The games found: name // system // path, what is missing before the path when it cannot be played yet. Those nothing installed runs are found too, after the library.",
          {{"find", "string", "only those with this in the name", false}},
          [](Host& h, const Json& a) {
@@ -389,6 +397,11 @@ Reply Host::word(const std::string& word) {
     if (word.rfind("xp:", 0) == 0) return a["amount"] = std::atoi(word.c_str() + 3), call("xp", a);
     if (word.rfind("party:", 0) == 0) return a["what"] = word.substr(6), call("party", a);
     if (word.rfind("status:", 0) == 0) return a["name"] = word.substr(7), call("status", a);
+    if (word.rfind("device:", 0) == 0) {
+        n[1] = -1, n[2] = n[3] = 0;
+        if (std::sscanf(word.c_str(), "device:%d,%d,%d,%d", &n[0], &n[1], &n[2], &n[3]) < 1) return fail("device:battery,wifi,bluetooth,charging");
+        return a["battery"] = n[0], a["wifi"] = n[1], a["bluetooth"] = n[2], a["charging"] = n[3] != 0, call("device", a);
+    }
     if (word.rfind("drop:", 0) == 0) return a["file"] = word.substr(5), call("drop", a);
     if (word == "home") return call("home", a);
     if (word == "profiles" || word == "welcome" || word == "rest") return call(word, a);

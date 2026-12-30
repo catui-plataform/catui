@@ -57,6 +57,13 @@ const char* const people[7] = {"..##.....", ".####.##.", ".####.##.", "..##.....
 const char* const bell[7] = {"....#....", "..#####..", "..#####..", "..#####..", ".#######.", ".........", "...###..."};
 const char* const play[7] = {"##.....", "####...", "######.", "#######", "######.", "####...", "##....."};
 const char* const arrow_down[5] = {"..#..", "..#..", "#.#.#", ".###.", "..#.."};
+const char* const wifi[3][11] = {
+    {"...............", "...............", "...............", "...............", "...............", "...............", "...............", "...............", "......###......", "......###......", ".......#......."},
+    {"...............", "...............", "...............", "...............", ".....#####.....", "...#########...", "...##.....##...", "...............", "...............", "...............", "..............."},
+    {"....#######....", "..###########..", ".####.....####.", ".##.........##.", "...............", "...............", "...............", "...............", "...............", "...............", "..............."},
+};
+const char* const bluetooth[12] = {"...##...", "...###..", "...####.", "##.##.##", ".######.", "..####..", "..####..", ".######.", "##.##.##", "...####.", "...###..", "...##..."};
+const char* const bolt[8] = {"...##.", "..##..", ".##...", "#####.", ".#####", "...##.", "..##..", ".##..."};
 }  // namespace mask
 
 const Image& emulator_icon(const std::string& id, IconCut cut) {
@@ -687,14 +694,49 @@ void draw_page_tabs(App& app, Canvas& c, const Rect& r, const std::vector<PageTa
 }
 
 static std::string now(App& app) { return app.visible ? clock_text() : "19:16"; }
+static void draw_battery(App& app, Canvas& c, int x, int y, const DeviceStatus& d) {
+    constexpr int kLow = 15, kFull = 16;
+    const Theme& t = app.theme();
+    const Color ink = d.charging ? brand::green : d.battery <= kLow ? notice_color(NoticeKind::Alert) : t.text;
+    c.fill({x + 1, y, 20, 2}, t.text), c.fill({x + 1, y + 10, 20, 2}, t.text);
+    c.fill({x, y + 1, 2, 10}, t.text), c.fill({x + 20, y + 1, 2, 10}, t.text), c.fill({x + 22, y + 4, 2, 4}, t.text);
+    c.fill({x + 3, y + 3, std::max(2, (d.battery * kFull + 50) / 100), 6}, ink);
+    if (!d.charging) return;
+    // outline, so the bolt is visible over the charge
+    for (const auto& [dx, dy] : {std::pair{-1, 0}, {1, 0}, {0, -1}, {0, 1}}) c.mask(mask::bolt, 8, x + 8 + dx, y + 2 + dy, t.panel);
+    c.mask(mask::bolt, 8, x + 8, y + 2, t.text);
+}
+// returns its width with the gap after it
+static int draw_device(App& app, Canvas& c, int x, int cy, bool narrow) {
+    constexpr int kGap = 9, kTall = 12;
+    const DeviceStatus d = app.device();
+    if (d.battery < 0) return 0;
+    const Theme& t = app.theme();
+    const int from = x, y = cy - kTall / 2;
+    if (d.bluetooth != DeviceStatus::Bluetooth::Off && !narrow) {
+        c.mask(mask::bluetooth, 12, x, y, d.bluetooth == DeviceStatus::Bluetooth::Connected ? app.look.accent : t.text);
+        x += 8 + kGap;
+    }
+    if (d.wifi >= 0) {
+        const Color off = mix(t.panel, t.dim, 0.5f);
+        for (int i = 0; i < 3; ++i) c.mask(mask::wifi[i], 11, x, y, i < d.wifi ? t.text : off);
+        if (!d.wifi)
+            for (int i = 0; i < 11; ++i) c.fill({x + 2 + i, y + i, 2, 1}, t.text);
+        x += 15 + kGap;
+    }
+    draw_battery(app, c, x, y, d);
+    return x + 24 + 12 - from;
+}
+static bool is_narrow(int right) { return right < 440; }
 Rect clock_rect(App& app, int right) {
-    const int w = Canvas::text_width(now(app), Font::Big) + 24;
+    const int w = draw_device(app, nowhere(), 0, 0, is_narrow(right)) + Canvas::text_width(now(app), Font::Big) + 24;
     return {right - w, 12, w, 31};
 }
 void draw_clock(App& app, Canvas& c, int right) {
     const Rect r = clock_rect(app, right);
     draw_panel(app, c, r);
-    c.text(r.x + 12, r.y + 11, now(app), app.theme().text, Font::Big);
+    const int x = r.x + 12 + draw_device(app, c, r.x + 12, r.y + r.h / 2 + 1, is_narrow(right));
+    c.text(x, r.y + 11, now(app), app.theme().text, Font::Big);
 }
 Color player_color(int seat) {
     static const Color all[] = {rgb(0x4f8cff), rgb(0xff5d73), rgb(0x48d17e), rgb(0xffc14d)};

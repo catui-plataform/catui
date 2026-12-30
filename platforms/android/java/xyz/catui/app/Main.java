@@ -3,10 +3,15 @@
 package xyz.catui.app;
 
 import android.Manifest;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothProfile;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.PixelFormat;
+import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
@@ -164,6 +169,32 @@ public class Main extends SDLActivity {
         final VibrationEffect effect = Build.VERSION.SDK_INT >= 29 ? VibrationEffect.createPredefined(effects[level])
                 : VibrationEffect.createOneShot(10 + 8 * level, VibrationEffect.DEFAULT_AMPLITUDE);
         getSystemService(Vibrator.class).vibrate(effect);
+    }
+
+    // called from platforms/android/device_status.cpp
+    // in dBm, 0 if disconnected, 1 without an adapter or with a cable
+    int wifiSignal() {
+        if (!getPackageManager().hasSystemFeature(PackageManager.FEATURE_WIFI)) return 1;
+        final ConnectivityManager networks = getSystemService(ConnectivityManager.class);
+        final NetworkCapabilities now = networks.getNetworkCapabilities(networks.getActiveNetwork());
+        if (now == null) return 0;
+        if (now.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) return 1;
+        if (!now.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return 0;
+        return Math.min(-1, getApplicationContext().getSystemService(WifiManager.class).getConnectionInfo().getRssi());
+    }
+
+    // 0 off, 1 on, 2 connected
+    int bluetooth() {
+        final BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+        if (adapter == null || !adapter.isEnabled()) return 0;
+        try {
+            final int controllers = 4;  // BluetoothProfile.HID_HOST, hidden in the SDK
+            for (int profile : new int[] {BluetoothProfile.A2DP, BluetoothProfile.HEADSET, controllers})
+                if (adapter.getProfileConnectionState(profile) == BluetoothProfile.STATE_CONNECTED) return 2;
+        } catch (SecurityException e) {
+            // the player can deny it since Android 12
+        }
+        return 1;
     }
 
     @Override

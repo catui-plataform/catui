@@ -17,6 +17,7 @@
 #include "session/netplay.hpp"
 #include "core/processors.hpp"
 #include "core/profiles.hpp"
+#include "core/device_status.hpp"
 #include "core/sensors.hpp"
 #include "gfx/canvas.hpp"
 #include "gfx/cursor.hpp"
@@ -465,9 +466,11 @@ public:
     // unknown.
     bool fake_party(std::string_view what);
     Sensors sensors;
+    DeviceWatch device_watch;
     Discord discord;
     // Fixed values when there is no window, so screenshots are always the same.
     Reading reading(const Sensors::Processes& game = nullptr);
+    DeviceStatus device() { return visible && fake_device.battery < 0 ? device_watch.read(time) : fake_device; }
     double time = 0;
     double refresh = 60;
     int window_w = 0, window_h = 0;
@@ -478,6 +481,7 @@ public:
     bool visible;
     bool fake_widgets = false;
     bool fake_saves = false;
+    DeviceStatus fake_device;
 
 private:
     std::unique_ptr<Screen> screen_, next_, kept_;

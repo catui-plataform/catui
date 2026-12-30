@@ -83,6 +83,9 @@ extern const char* const copy[7];
 extern const char* const send[7];
 extern const char* const stop[7];  // 7 x 7
 extern const char* const arrow_down[5];  // 5 x 5
+extern const char* const wifi[3][11];  // 15 x 11, from the dot to the outer arc
+extern const char* const bluetooth[12];  // 8 x 12
+extern const char* const bolt[8];  // 6 x 8
 }  // namespace mask
 inline constexpr Color kDiscord = rgb(0x5865f2);
 // Draws a mask centered at (cx, cy), scaled by `times`.
