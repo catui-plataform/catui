@@ -50,10 +50,29 @@ For maintainers:
    git tag v1.0.0 && git push origin v1.0.0
    ```
 
-3. GitHub Actions builds the Windows and Linux packages, tests the Linux one on several distributions and requests a signature for the Windows one from SignPath. Approve it there within 50 minutes.
+3. GitHub Actions builds the Windows, Linux and Android packages, signs the Android one, tests the Linux one on several distributions and requests a signature for the Windows one from SignPath. Approve it there within 50 minutes.
 4. Review the draft release on GitHub and publish it. If SignPath is not configured, the name of the Windows file includes `unsigned`.
 
 Publishing the release is what offers it to everyone: CATui finds the highest version by itself ([Updates](architecture.md#updates)). Do not rename its files, and mark it as a pre-release if it should not be offered. The repository must be public.
+
+### Configuring the Android key
+
+Android only installs an update signed with the same key as the installed version. **If the key is lost, everyone has to uninstall CATui, and its data goes with it.** Keep a copy of the file and its password outside the computer and outside GitHub.
+
+1. Create the key, once. It asks for a password:
+
+   ```bash
+   keytool -genkeypair -keystore ~/catui-release.keystore -alias catui -keyalg RSA -keysize 4096 -validity 20000 -dname "CN=CATui"
+   ```
+
+2. Add it to the secrets of the repository. The second command asks for the password:
+
+   ```bash
+   base64 -w0 ~/catui-release.keystore | gh secret set ANDROID_KEYSTORE
+   gh secret set ANDROID_KEYSTORE_PASSWORD
+   ```
+
+Without them the Android job of a release fails and there is no draft. Manual runs do not need them: their package is signed with a key made for that run, so it cannot update an installed CATui. Neither can it replace a local build, which is signed with the debug key of that computer.
 
 ### Configuring SignPath
 
