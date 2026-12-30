@@ -7,9 +7,9 @@
 #include <cmath>
 
 #include "ui/friend_page.hpp"
-#include "ui/game_picker.hpp"
 #include "ui/menu.hpp"
 #include "ui/notices.hpp"
+#include "ui/party_lobby.hpp"
 #include "ui/tiles.hpp"
 #include "ui/tune_edit.hpp"
 #include "ui/widgets.hpp"
@@ -18,13 +18,16 @@ namespace catui {
 
 static constexpr int kWidest = 720, kRail = 40, kList = 214, kNarrow = 480;
 static constexpr int kCover = 44, kFace = 45, kTop = 6 + kCover + 36;
-static constexpr int kRow = 31, kGap = 3, kPartyRow = 25, kMember = 21, kMemberOpen = 35, kTools = 24, kTitle = 15, kMargin = 8, kHead = 30, kField = 24;
+static constexpr int kRow = 31, kGap = 3, kMember = 21, kMemberOpen = 35, kTools = 45, kTitle = 15, kAdd = 16, kMargin = 8, kHead = 30, kField = 24;
 static constexpr float kGone = 0.32f;
 static constexpr int kOptionsHead = 90, kOptionsGap = 3;  // The options after the status, below kOptionsHead.
 static constexpr int kWritten = 11, kSong = 54, kSongWide = 226, kSongRim = 4;
 static const char* const kOut[7] = {"####.....", "#.....#..", "#......#.", "#..######", "#......#.", "#.....#..", "####....."};
 
 static constexpr const char* kHost = "host";
+
+static bool turns_tab(Act a) { return a == Act::PrevPage || a == Act::NextPage; }
+static constexpr const char* kTabKey = "key:tab";  // Not a letter, so it works while typing.
 static bool is_narrow(const Canvas& c) { return c.w() < kNarrow; }
 
 static std::string age(double seconds) {
@@ -53,9 +56,9 @@ static int draw_waiting(App& app, Canvas& c, int x, int cy, int count, float sin
 }
 static void draw_news_dot(App& app, Canvas& c, int x, int y) { c.fill_round({x, y, 6, 6}, app.theme().panel, 3), c.fill_round({x + 1, y + 1, 4, 4}, brand::orange, 2); }
 
-PlayerPage::PlayerPage() : entry_(std::make_unique<TextEntry>()), menu_(std::make_unique<Menu>()), ask_(std::make_unique<HoldAsk>()), page_(std::make_unique<FriendPage>()), picker_(std::make_unique<GamePicker>()) {}
+PlayerPage::PlayerPage() : entry_(std::make_unique<TextEntry>()), menu_(std::make_unique<Menu>()), ask_(std::make_unique<HoldAsk>()), page_(std::make_unique<FriendPage>()), lobby_(std::make_unique<PartyLobby>()) {}
 PlayerPage::~PlayerPage() = default;
-bool PlayerPage::typing() const { return typing_ != Typing::No || (picking_ && picker_->typing()); }
+bool PlayerPage::typing() const { return typing_ != Typing::No || lobby_->typing(); }
 
 std::vector<PlayerPage::Line> PlayerPage::lines(const App& app) const {
     std::vector<Line> out;
@@ -64,21 +67,29 @@ std::vector<PlayerPage::Line> PlayerPage::lines(const App& app) const {
         return out;
     }
     if (place_ == Options) return out;
-    out.push_back({Line::Tools, "tools"});
+    if (!app.in_party()) out.push_back({Line::Tools, "tools"});
     for (const Notice& n : app.notices.all())
         if (can_take(app, n) && n.code != kAsksFriend && std::none_of(out.begin(), out.end(), [&](const Line& l) { return l.letter && l.letter->from->id == n.from->id; })) out.push_back({Line::Call, "call " + n.from->id, nullptr, &n});
     for (const Friend& f : app.friends.asks()) out.push_back({Line::Ask, "ask " + f.address, &f});
     if (app.in_party()) {
-        out.push_back({Line::All, "all"}), out.push_back({Line::Setup, "setup"});
+        out.push_back({Line::All, "all"});
+        const size_t top = out.size();
         for (const Friend& f : app.party.friends()) out.push_back({Line::Of, f.key(), &f});
+        std::stable_sort(out.begin() + long(top), out.end(), [](const Line& a, const Line& b) { return a.who->seat < b.who->seat; });
+        const auto after = std::find_if(out.begin() + long(top), out.end(), [&](const Line& l) { return l.who->seat > app.party.mine; });
+        out.insert(after, {Line::Me, "me"});
         out.push_back({Line::Leave, "leave"});
+        out.push_back({Line::Tools, "tools"}), out.back().title = tr("amigos", "friends");
     }
+    const size_t first = out.size();
     for (const bool here : {true, false}) {
         const size_t from = out.size();
         for (const Friend& f : app.friends.friends())
             if (f.here == here && std::none_of(app.party.friends().begin(), app.party.friends().end(), [&](const Friend& in) { return in.key() == f.address; })) out.push_back({Line::Friend, f.address, &f});
         if (out.size() > from) out[from].title = here ? "online" : "offline", out[from].count = int(out.size() - from);
     }
+    // The button is on the title of the first group.
+    if (app.in_party() && first < out.size()) out[first - 1].count = out[first].count, out[first - 1].title = std::exchange(out[first].title, "");
     return out;
 }
 static const std::vector<const char*>& quick_words() {
@@ -87,9 +98,7 @@ static const std::vector<const char*>& quick_words() {
 }
 std::vector<PlayerPage::Tool> PlayerPage::tools_of(const App& app) {
     const Tool last = app.account.in() || app.pretend.on() ? Tool::Add : Tool::Account;
-    if (!app.in_party()) return {Tool::Open, Tool::Enter, last};
-    if (app.party_code().empty() || app.party.full()) return {last};
-    return {Tool::Copy, Tool::Show, last};
+    return app.in_party() ? std::vector<Tool>{last} : std::vector<Tool>{Tool::Open, Tool::Enter, last};
 }
 PlayerPage::Line PlayerPage::chosen(const App& app) const {
     const std::vector<Line> all = lines(app);
@@ -101,8 +110,9 @@ float PlayerPage::opened(const App& app) const { return still() ? float(wide_) :
 
 bool PlayerPage::chats(const App& app) const {
     const Line l = chosen(app);
-    return l.kind == Line::All || l.kind == Line::Of || l.kind == Line::Friend;
+    return (l.kind == Line::All && !setup_) || l.kind == Line::Of || l.kind == Line::Friend;
 }
+bool PlayerPage::sets(const App& app) const { return setup_ && chosen(app).kind == Line::All; }
 bool PlayerPage::visits(const App& app) const {
     const Line l = chosen(app);
     return paging_ && (l.kind == Line::Of || l.kind == Line::Friend) && app.friends.find(l.who->address);
@@ -118,7 +128,7 @@ void PlayerPage::sync(const App& app) {
     const std::vector<Line> all = lines(app);
     const auto it = std::find_if(all.begin(), all.end(), [&](const Line& l) { return l.key == key_[place_]; });
     if (it != all.end()) at_[place_] = int(it - all.begin());
-    else at_[place_] = std::clamp(at_[place_], 0, std::max(0, int(all.size()) - 1)), key_[place_] = all.empty() ? "" : all[size_t(at_[place_])].key;
+    else at_[place_] = std::clamp(at_[place_], 0, std::max(0, int(all.size()) - 1)), at_[place_] -= !all.empty() && all[size_t(at_[place_])].still(), key_[place_] = all.empty() ? "" : all[size_t(at_[place_])].key;
 }
 void PlayerPage::remember(const App& app) {
     const std::vector<Line> all = lines(app);
@@ -131,15 +141,15 @@ void PlayerPage::open(App& app) {
     const auto& letters = app.notices.all();
     const bool news = std::any_of(letters.begin(), letters.end(), [&](const Notice& n) { return !n.read && !can_take(app, n); });
     place_ = news && !app.party.unread() ? Letters : Together;
-    part_ = Part::List, quick_ = -1;
+    part_ = Part::List, quick_ = -1, setup_ = false;
     at_[0] = at_[1] = 0, key_[0].clear(), key_[1].clear(), talks_.clear();
     sync(app);
     if (place_ == Together) {
         const std::string* newest = app.party.newest_unread();
         const std::vector<Line> all = lines(app);
-        const bool called = all.size() > 1 && (all[1].kind == Line::Call || all[1].kind == Line::Ask);
+        const auto called = std::find_if(all.begin(), all.end(), [](const Line& l) { return l.kind == Line::Call || l.kind == Line::Ask; });
         tool_ = 0;
-        if (!newest && called) choose(app, all[1].key);
+        if (!newest && called != all.end()) choose(app, called->key);
         else choose(app, newest && !newest->empty() ? *newest : app.in_party() ? "all" : app.friends.friends().empty() || !app.friends.friends().front().here ? "tools" : app.friends.friends().front().address);
     }
     with_ = with(app);
@@ -152,13 +162,13 @@ void PlayerPage::open(App& app) {
 }
 
 void PlayerPage::close(App& app) {
-    menu_->close(), open_ = shows_code_ = false, typing_ = Typing::No;
+    menu_->close(), open_ = false, typing_ = Typing::No;
     if (gone_ >= 0) app.notices.clear(), gone_ = -1;
     app.notices.read_all();
     app.mixer.sfx("back");
 }
 
-int PlayerPage::high_of(const Line& l) const { return l.kind == Line::Tools ? 0 : l.kind == Line::All ? kPartyRow : l.kind == Line::Leave ? kMember : l.member() ? (l.key == key_[place_] ? kMemberOpen : kMember) : kRow; }
+int PlayerPage::high_of(const Line& l) const { return l.kind == Line::Tools ? (l.title.empty() ? 0 : kAdd) : l.kind == Line::All ? kMemberOpen : l.kind == Line::Leave || l.kind == Line::Me ? kMember : l.member() ? (l.key == key_[place_] ? kMemberOpen : kMember) : kRow; }
 std::vector<int> PlayerPage::tops(const std::vector<Line>& all) const {
     std::vector<int> at;
     int y = 0;
@@ -167,7 +177,7 @@ std::vector<int> PlayerPage::tops(const std::vector<Line>& all) const {
         const bool member = all[i].member();
         if (i && !member && y > 0) y += kGap;
         if (kind == Line::All) y += 3;
-        if (!all[i].title.empty()) y += kTitle;
+        if (!all[i].title.empty() && kind != Line::Tools) y += kTitle;
         at.push_back(y), y += high_of(all[i]) + (kind == Line::Leave ? 3 : 0);
     }
     at.push_back(y);
@@ -240,7 +250,6 @@ void PlayerPage::to_page(App& app) {
 }
 
 void PlayerPage::act_page(App& app, Act a) {
-    if (a == Act::Left) return part_ = Part::List, app.mixer.sfx("nav");
     if (a == Act::Ok) return to_chat(app), app.mixer.sfx("open");
     if (a == Act::Edit) return open_menu(app);
 }
@@ -254,11 +263,12 @@ void PlayerPage::leave_chat(App& app) { typing_ = Typing::No, part_ = Part::List
 
 void PlayerPage::to_list(App& app) {
     if (part_ == Part::List && typing_ == Typing::No && quick_ < 0) return;
-    typing_ = Typing::No, quick_ = -1, picking_ = making_ = false, part_ = Part::List;
+    typing_ = Typing::No, quick_ = -1, lobby_->close(), part_ = Part::List;
     app.mixer.sfx("nav");
 }
 
 void PlayerPage::act_typing(App& app, Act a) {
+    if (typing_ == Typing::Words && turns_tab(a) && !entry_->on_screen(app) && chosen(app).kind == Line::All) return turn_tab(app);
     if (typing_ == Typing::Words && !entry_->on_screen(app)) {
         if (a == Act::Up || a == Act::Down) {
             if (!entry_->text.empty()) return scroll_chat(app, a == Act::Up);
@@ -266,7 +276,6 @@ void PlayerPage::act_typing(App& app, Act a) {
             if (song_) typing_ = Typing::No;
             return;
         }
-        if (a == Act::Left && entry_->text.empty()) return typing_ = Typing::No, part_ = Part::List, app.mixer.sfx("nav");
         if (a == Act::Menu) return close(app);
         if (a == Act::Back && app.input.escape()) return leave_chat(app);
         if (a == Act::Ok && entry_->text.find_first_not_of(' ') == std::string::npos) return;
@@ -300,72 +309,53 @@ void PlayerPage::act(App& app, Act a) {
 
 void PlayerPage::to_setup(App& app, bool making) {
     if (place_ != Together) turn(app, Together);
-    choose(app, "setup"), part_ = Part::Body, quick_ = -1, making_ = making;
-    setup_at_ = making ? int(app.party.setup.mode) : int(PartySetup::kModes) + (app.party.setup.game.empty() ? 0 : 1);
+    choose(app, "all"), part_ = Part::Body, typing_ = Typing::No, quick_ = -1, setup_ = true;
+    lobby_->open(app, making);
+}
+
+// Opens on the tab it was left on, but on the chat if there is something to read.
+void PlayerPage::to_party(App& app) { setup_ && !app.party.unread("") ? to_setup(app) : (setup_ = false, to_chat(app)); }
+
+void PlayerPage::turn_tab(App& app) {
+    setup_ ? (setup_ = false, lobby_->close(), to_chat(app)) : to_setup(app);
+    app.mixer.sfx("page");
+}
+
+// The party is set up, so now it's who to invite.
+void PlayerPage::to_friends(App& app) {
+    const auto& friends = app.friends.friends();
+    part_ = Part::List, choose(app, !friends.empty() && friends.front().here ? friends.front().address : "all");
 }
 
 void PlayerPage::act_setup(App& app, Act a) {
-    PartySetup set = app.party.setup;
-    if (picking_) {
-        const GamePicker::Went went = picker_->act(app, a);
-        if (went == GamePicker::Went::Back) picking_ = false;
-        if (went != GamePicker::Went::Chosen) return;
-        const Game& g = app.library.games()[size_t(picker_->chosen())];
-        set.game = g.name, set.system = g.system ? g.system->id : "", picking_ = false, set_t_ = 0, setup_at_ = PartySetup::kModes + 1;
-        if (making_) {
-            const auto& friends = app.friends.friends();
-            making_ = false, part_ = Part::List, choose(app, !friends.empty() && friends.front().here ? friends.front().address : "all");
-        }
-        const bool another = !(set == app.party.setup);
-        app.set_party(set), app.mixer.sfx("ok");
-        return another && app.net && app.net->hosts() ? app.play_party() : void();
+    switch (lobby_->act(app, a)) {
+        case PartyLobby::Went::Stay: return;
+        case PartyLobby::Went::Made: return to_friends(app);
+        case PartyLobby::Went::Game: return close(app), app.back_to_game();
     }
-    if (!app.leads()) {
-        const Friend* who = app.party.find(app.party.leader);
-        if (a == Act::Left) return part_ = Part::List, app.mixer.sfx("nav");
-        if (a == Act::Ok && app.party_run()) return app.mixer.sfx("launch"), app.join_run();
-        if (a == Act::Ok) app.mixer.sfx("back"), app.alert(tr("quem escolhe é ", "it is chosen by ") + (who ? who->name : std::string("?")));
-        return;
-    }
-    constexpr int game = PartySetup::kModes, play = game + 1;
-    const int last = set.game.empty() ? game : play;
-    int to = setup_at_;
-    if (a == Act::Left && (setup_at_ == 0 || setup_at_ >= game)) return part_ = Part::List, app.mixer.sfx("nav");
-    if (a == Act::Left || a == Act::Right) to = setup_at_ < game ? std::clamp(setup_at_ + (a == Act::Right ? 1 : -1), 0, game - 1) : setup_at_;
-    else if (a == Act::Down) to = stacked_ || setup_at_ >= game ? std::min(last, setup_at_ + 1) : game;
-    else if (a == Act::Up) to = stacked_ || setup_at_ == play ? std::max(0, setup_at_ - 1) : setup_at_ == game ? int(set.mode) : setup_at_;
-    if (to != setup_at_) return setup_at_ = to, app.mixer.sfx("nav");
-    if (a != Act::Ok) return;
-    if (setup_at_ == play && app.net) return close(app), app.back_to_game();
-    if (setup_at_ == play) return app.pretend.on() ? (app.mixer.sfx("back"), app.alert(tr("os de mentira não jogam", "the made up ones do not play"))) : (app.mixer.sfx("launch"), app.play_party());
-    if (setup_at_ == game) return picking_ = true, picker_->open(app, [](const Game& g) { return !g.emulated() && !g.core.empty(); }), app.mixer.sfx("open");
-    if (setup_at_ == PartySetup::Online) return app.mixer.sfx("back"), app.alert(tr("em breve", "soon"));
-    if (set.mode != setup_at_) set.mode = PartySetup::Mode(setup_at_), app.set_party(set);
-    set_t_ = 0, app.mixer.sfx("ok");
-    if (making_) setup_at_ = game;
 }
 
 void PlayerPage::press(App& app, Act a) {
     if (ask_->act(app, a)) return;
     if (menu_->is_open()) {
-        if (a == Act::Back || a == Act::Menu || a == Act::Left || a == Act::Edit) return menu_->close(), app.mixer.sfx("back");
+        if (a == Act::Back || a == Act::Menu || a == Act::Edit) return menu_->close(), app.mixer.sfx("back");
         return menu_->act(app, a);
     }
     if (typing_ != Typing::No) return act_typing(app, a);
-    if (picking_) return act_setup(app, a);
+    if (lobby_->picking()) return act_setup(app, a);
     if (quick_ >= 0) return act_chat(app, a);
     if (a == Act::Menu) return close(app);
     if (part_ == Part::Body) {
         if (a == Act::Back && song_) return to_field(app), app.mixer.sfx("back");
         if (a == Act::Back) return leave_chat(app);
         if (visits(app)) return act_page(app, a);
-        return chosen(app).kind == Line::Setup ? act_setup(app, a) : act_chat(app, a);
+        if (turns_tab(a) && chosen(app).kind == Line::All) return lobby_->making() ? void() : turn_tab(app);
+        return sets(app) ? act_setup(app, a) : act_chat(app, a);
     }
     const bool pad = app.input.using_gamepad();
     if (pad && place_ == Together) {
         for (const Tool tool : tools_of(app))
             if (a == button_of(tool)) return pressed_ = tool, pressed_t_ = 0, use(app, tool);
-        if (app.in_party() && a == Act::NextArea) return to_setup(app), app.mixer.sfx("open");
     }
     if (a == Act::Back || a == Act::Notices) return close(app);
     if (a == Act::PrevPage || a == Act::NextPage) return turn(app, Place((place_ + (a == Act::NextPage ? 1 : kPlaces - 1)) % kPlaces));
@@ -378,7 +368,7 @@ void PlayerPage::press(App& app, Act a) {
     part_ == Part::List ? act_list(app, a) : act_chat(app, a);
 }
 
-bool PlayerPage::roams() const { return part_ != Part::Body && typing_ == Typing::No && !picking_ && !menu_->is_open() && !ask_->is_open(); }
+bool PlayerPage::roams() const { return part_ != Part::Body && typing_ == Typing::No && !lobby_->picking() && !menu_->is_open() && !ask_->is_open(); }
 
 std::vector<PlayerPage::Choice> PlayerPage::choices(const App& app, const Line& l) const {
     if (l.kind == Line::Leave) return {Choice::Leave};
@@ -424,14 +414,12 @@ void PlayerPage::open_menu(App& app) {
     menu_->open(), app.mixer.sfx("open");
 }
 // On a gamepad each tool has its own button that works from anywhere on the page.
-Act PlayerPage::button_of(Tool tool) { return tool == Tool::Add || tool == Tool::Account ? Act::Notices : tool == Tool::Enter || tool == Tool::Show ? Act::PrevArea : Act::Start; }
+Act PlayerPage::button_of(Tool tool) { return tool == Tool::Add || tool == Tool::Account ? Act::Notices : tool == Tool::Enter ? Act::PrevArea : Act::Start; }
 
 void PlayerPage::use(App& app, Tool tool) {
     switch (tool) {
-        case Tool::Open: return made_ = true, app.enter_party(), to_setup(app, true), app.mixer.sfx("ok");
+        case Tool::Open: return app.enter_party(), to_setup(app, true), app.mixer.sfx("ok");
         case Tool::Enter: return typing_ = Typing::Code, typing_t_ = 0, entry_->start("", kPartyCode, false), app.mixer.sfx("open");
-        case Tool::Copy: return SDL_SetClipboardText(app.party_code().c_str()), app.alert(tr("código copiado", "code copied")), app.mixer.sfx("ok");
-        case Tool::Show: return shows_code_ = !shows_code_, shown_ = 0, app.mixer.sfx(shows_code_ ? "ok" : "back");
         case Tool::Account: return close(app), app.open_settings("system", "sign in or make an account");
         case Tool::Add: return typing_ = Typing::Name, typing_t_ = 0, entry_->start("", 16, false), entry_->of_account(), app.mixer.sfx("open");
     }
@@ -440,6 +428,7 @@ void PlayerPage::use(App& app, Tool tool) {
 void PlayerPage::act_list(App& app, Act a) {
     const std::vector<Tool> tools = tools_of(app);
     const bool on_tools = chosen(app).kind == Line::Tools;
+    tool_ = std::min(tool_, int(tools.size()) - 1);
     if (on_tools && (a == Act::Left || a == Act::Right) && (a == Act::Right || tool_ > 0)) {
         const int to = std::clamp(tool_ + (a == Act::Right ? 1 : -1), 0, int(tools.size()) - 1);
         if (to != tool_) tool_ = to, shown_ = 0, app.mixer.sfx("nav");
@@ -452,8 +441,10 @@ void PlayerPage::act_list(App& app, Act a) {
     at = std::clamp(at, 0, std::max(0, n - 1));
     if (!n || gone_ >= 0) return;
     if (a == Act::Up || a == Act::Down) {
-        const int to = std::clamp(at + (a == Act::Down ? 1 : -1), 0, n - 1);
-        if (to != at) at = to, shown_ = 0, app.mixer.sfx("nav");
+        const int way = a == Act::Down ? 1 : -1;
+        int to = at + way;
+        while (to > 0 && to < n && all[size_t(to)].still()) to += way;
+        if (to >= 0 && to < n) at = to, shown_ = 0, app.mixer.sfx("nav");
         return;
     }
     if (a == Act::PrevArea || a == Act::NextArea) {
@@ -470,10 +461,10 @@ void PlayerPage::act_list(App& app, Act a) {
     if (a == Act::Edit && l.kind != Line::Leave) return open_menu(app);
     if (a != Act::Ok) return;
     switch (l.kind) {
-        case Line::Tools: return use(app, tools[size_t(std::min(tool_, int(tools.size()) - 1))]);
+        case Line::Tools: return use(app, tools[size_t(tool_)]);
         case Line::Leave: return open_menu(app);  // Ask for confirmation.
-        case Line::Setup: return to_setup(app), app.mixer.sfx("open");
-        case Line::All: return to_chat(app), app.mixer.sfx("open");
+        case Line::Me: return;
+        case Line::All: return to_party(app), app.mixer.sfx("open");
         case Line::Of:
         case Line::Friend: return to_chat(app), app.mixer.sfx("open");
         case Line::Ask:
@@ -534,7 +525,6 @@ void PlayerPage::act_chat(App& app, Act a) {
         else if (a == Act::Notices || a == Act::Back || a == Act::Menu) quick_ = -1, app.mixer.sfx("back");
         return;
     }
-    if (a == Act::Left) return part_ = Part::List, app.mixer.sfx("nav");
     if (a == Act::Up || a == Act::Down) return move_chat(app, a == Act::Up);
     if (const Said* s = song_of(app, song_)) {
         if (a == Act::Ok) return toggle_song(app, *s);
@@ -554,11 +544,10 @@ std::vector<Hint> PlayerPage::hints(App& app) const {
     if (menu_->is_open()) return {{Act::Ok, tr("escolher", "select")}, {Act::Back, tr("voltar", "back")}};
     if (typing_ == Typing::Words && !entry_->on_screen(app)) return {{Act::Ok, tr("mandar", "send")}, {Act::Back, tr("voltar", "back"), "key:escape"}};
     if (typing_ != Typing::No) return entry_->hints(app, tr("voltar", "back"));
-    if (picking_) return picker_->hints(app, tr("escolher", "choose"));
-    if (part_ == Part::Body && chosen(app).kind == Line::Setup) {
-        std::vector<Hint> out{{Act::Back, tr("voltar", "back")}};
-        if (app.leads()) out.insert(out.begin(), {Act::Ok, setup_at_ > PartySetup::kModes ? tr("jogar", "play") : tr("escolher", "select")});
-        else if (app.party_run()) out.insert(out.begin(), {Act::Ok, tr("entrar", "join")});
+    if (lobby_->picking()) return lobby_->hints(app);
+    if (part_ == Part::Body && sets(app)) {
+        std::vector<Hint> out = lobby_->hints(app);
+        out.push_back({Act::Back, tr("voltar", "back")});
         return out;
     }
     if (part_ == Part::Body && visits(app)) return {{Act::Edit, tr("opções", "options")}, {Act::Ok, tr("conversar", "talk")}, {Act::Back, tr("voltar", "back")}};
@@ -575,8 +564,8 @@ std::vector<Hint> PlayerPage::hints(App& app) const {
         if (part_ == Part::List && !all.empty() && gone_ < 0) {
             const Line& l = all[size_t(std::min(at_[place_], int(all.size()) - 1))];
             const bool answers = l.kind == Line::Ask || l.kind == Line::Call || (l.kind == Line::Letter && can_take(app, *l.letter));
-            const char* ok = answers ? tr("responder", "answer") : l.kind == Line::Letter ? (l.letter->code == kNewVersion ? tr("atualizar", "update") : nullptr) : l.kind == Line::Setup ? (app.leads() ? tr("editar", "edit") : tr("ver", "see")) :
-                             l.kind == Line::All || l.kind == Line::Of || l.kind == Line::Friend ? tr("conversar", "talk") : l.kind == Line::Leave ? tr("sair", "leave") : tr("escolher", "select");
+            const char* ok = answers ? tr("responder", "answer") : l.kind == Line::Letter ? (l.letter->code == kNewVersion ? tr("atualizar", "update") : nullptr) :
+                             l.kind == Line::All ? tr("abrir", "open") : l.kind == Line::Of || l.kind == Line::Friend ? tr("conversar", "talk") : l.kind == Line::Leave ? tr("sair", "leave") : tr("escolher", "select");
             if (!answers && l.kind != Line::Leave && !choices(app, l).empty()) out.push_back({Act::Edit, tr("opções", "options")});
             if (ok) out.push_back({Act::Ok, ok});
         }
@@ -595,21 +584,21 @@ void PlayerPage::update(App& app, double dt) {
     if (const int now = app.party.unread(); now != waited_) waited_t_ = now > waited_ ? 0 : waited_t_, waited_ = now;
     changed_ += t, pressed_t_ += t, since_ += t, shown_ += t, greeted_t_ += t, said_t_ += t;
     if (typing_ != Typing::No) entry_->update(app, dt), typing_t_ += t;
-    set_t_ += t;
     if (menu_->is_open() && (part_ == Part::Rail || choices(app, chosen(app)).empty())) menu_->close();
     menu_->update(dt);
     if (menu_->is_seen()) menu_->aim(row_at_, app.canvas.w(), app.canvas.h(), dt);
     page_->update(dt);
     if (part_ == Part::Body && visits(app)) app.friends.visit(*chosen(app).who);
     if (ask_->update(app, dt)) part_ = Part::List, app.friends.unfriend(leaving_), app.mixer.sfx("back"), app.alert(tr("não é mais seu amigo", "is your friend no more"));
-    if (part_ != Part::Body || chosen(app).kind != Line::Setup || !app.leads()) picking_ = making_ = false;
-    if (picking_) picker_->update(app, dt);
+    if (part_ != Part::Body || !sets(app)) lobby_->close();
+    tab_x_ = still() ? float(setup_) : follow(tab_x_, float(setup_), dt, 20);
+    lobby_->update(app, dt, part_ == Part::Body && sets(app));
     // Wait until the selection stops moving before expanding the content.
     if (const bool now = reads(app); now != wide_ && (part_ == Part::Body || shown_ > 0.22f)) wide_ = now;
     wide_t_ = std::clamp(wide_t_ + float(wide_ ? dt / 0.36 : -dt / 0.2), 0.f, 1.f);
     if (gone_ >= 0 && (gone_ += t) > kGone + 0.3f) app.notices.clear(), gone_ = -1;
     if (!chats(app)) {
-        if (part_ == Part::Body && chosen(app).kind != Line::Setup) part_ = Part::List;
+        if (part_ == Part::Body && !sets(app)) part_ = Part::List;
         if (typing_ == Typing::Words) typing_ = Typing::No;
         quick_ = -1;
     }
@@ -638,7 +627,6 @@ void PlayerPage::update(App& app, double dt) {
     if (place_ == Together) {
         if (const std::string now = with(app); now != with_) with_ = now, back_ = back_to_ = 0, shown_ = 0, song_ = plays_ = 0;
         if (open_ && chats(app) && part_ == Part::Body && !visits(app)) app.party.seen(with_);
-        if (const std::string code = app.party_code(); made_ && !code.empty()) made_ = false, SDL_SetClipboardText(code.c_str()), app.alert(tr("código copiado", "code copied"));
     }
     if (open_ && place_ == Letters && n && !all[size_t(at)].letter->read && shown_ > 0.5f) app.notices.read(all[size_t(at)].letter->id);
     for (int i = 0; i < 3; ++i) lit_[i] = follow(lit_[i], i == int(part_) ? 1.f : 0.f, dt, 18);
@@ -695,7 +683,9 @@ void PlayerPage::draw_inside(App& app, Canvas& c, const Rect& body, int most) {
         draw_me(app, c, list);
         if (roams()) app.spots.turns(c, list);
         const Rect under{list.x + kMargin, list.y + kTop, list.w - 2 * kMargin, list.h - kTop - 6};
-        if (place_ == Together) draw_tools(app, c, {under.x, under.y, under.w, kTools}), draw_list(app, c, {under.x, under.y + kTools + 6, under.w, under.h - kTools - 6});
+        const int tools = app.in_party() ? 0 : kTools + 6;
+        if (place_ == Together && tools) draw_tools(app, c, {under.x, under.y, under.w, kTools});
+        if (place_ == Together) draw_list(app, c, {under.x, under.y + tools, under.w, under.h - tools});
         else place_ == Options ? draw_options(app, c, under) : draw_list(app, c, under);
         if (narrow) return;
         if (body.right() - list.right() < 4) return;
@@ -707,7 +697,7 @@ void PlayerPage::draw_inside(App& app, Canvas& c, const Rect& body, int most) {
     if (place_ == Letters) draw_letter(app, c, at);
     else if (visits(app)) draw_page(app, c, at);
     else if (chats(app)) draw_chat(app, c, at);
-    else if (chosen(app).kind == Line::Setup) draw_setup(app, c, at);
+    else if (sets(app)) draw_setup(app, c, at);
     c.set_clip(was);
 }
 
@@ -753,10 +743,9 @@ void PlayerPage::draw_me(App& app, Canvas& c, const Rect& r) {
     const Rect was = c.clip();
     c.set_clip(intersect(was, {from, cover.bottom() + 18, room, 12}));
     const Game* game = app.shown_game();
-    const std::string now = ellipsis(game ? game->name : status_name(s), room - (app.leads() ? tag_width(kHost) + 7 : 0));
+    const std::string now = ellipsis(game ? game->name : status_name(s), room);
     c.text(from, cover.bottom() + 21 + int(std::lround((1 - in) * 9)), now, see_through(app.settings.dark ? color : mix(color, brand::ink, 0.45f), in));
     c.set_clip(was);
-    if (app.leads()) draw_tag(c, from + Canvas::text_width(now) + 7, cover.bottom() + 19, kHost, brand::orange);
 }
 
 // Settings::refuses is inverted, so an option is on when the bit is not set.
@@ -875,38 +864,52 @@ void PlayerPage::point_at(App& app, const Canvas& c, const Rect& r, const std::s
     else app.spots.add(c, r, nullptr, [this, point](App& app) { to_list(app), point(app), Spots::press(app, Act::Ok); });
 }
 
+static const char* const kNewFriend[7] = {"..##.....", ".####....", ".####..#.", "..##..###", ".####..#.", "######...", "######..."};
+
 void PlayerPage::draw_tools(App& app, Canvas& c, const Rect& r) {
-    static const char* const kPlus[7] = {"....#....", "....#....", "....#....", ".#######.", "....#....", "....#....", "....#...."};
-    static const char* const kNumber[7] = {"...#.#...", "...#.#...", "..#####..", "...#.#...", "..#####..", "...#.#...", "...#.#..."};
     const Theme& t = app.theme();
     const std::vector<Tool> tools = tools_of(app);
     const int n = int(tools.size());
     const bool here = chosen(app).kind == Line::Tools, pad = app.input.using_gamepad() && roams();
-    auto name_of = [&](Tool tool) -> std::string {
-        return tool == Tool::Open ? "party" : tool == Tool::Add ? tr("amigo", "friend") : tool == Tool::Account ? tr("conta", "account") : tool == Tool::Show ? (shows_code_ ? tr("ocultar", "hide") : tr("ver", "show")) : tool == Tool::Copy ? tr("copiar", "copy") : tr("código", "code");
-    };
-    auto sign_of = [&](Tool tool) { return pad ? key_width(app, button_of(tool)) : 9; };
-    int left = r.w - (n - 1) * kGap;
-    for (const Tool tool : tools) left -= sign_of(tool) + 4 + Canvas::text_width(name_of(tool));
-    const bool named = left >= 0;
-    int next = r.x;
     for (int i = 0; i < n; ++i) {
         const Tool tool = tools[size_t(i)];
-        const bool on = here && i == std::min(tool_, n - 1);
-        const std::string name = name_of(tool);
-        const int sign = sign_of(tool), wide = named ? sign + 4 + Canvas::text_width(name) : sign;
-        const int w = i + 1 == n ? r.right() - next : named ? wide + left / n : (r.w - (n - 1) * kGap) / n;
-        const Rect at{next, r.y, w, r.h};
-        next += w + kGap;
+        const bool on = here && i == tool_;
+        const int x = r.x + i * (r.w + kGap) / n;
+        const Rect at{x, r.y, r.x + (i + 1) * (r.w + kGap) / n - kGap - x, r.h};
         point_at(app, c, at, "tools", i);
         const bool pressed = tool == pressed_ && pressed_t_ < 0.18f;
         c.fill_round(at, on || pressed ? surface(t, 0.1f, app.look.accent, pressed ? 0.45f : 0.24f) : surface(t, 0.07f), app.look.tile());
-        const int x = at.cx() - wide / 2, hop = on && shown_ < 0.12f && !still() ? 2 : 0;
-        if (pad) draw_key(app, c, button_of(tool), x, at.cy() - 6);
-        else c.mask(tool == Tool::Open ? mask::people : tool == Tool::Add || tool == Tool::Account ? kPlus : tool == Tool::Show ? (shows_code_ ? mask::no_eye : mask::eye) : kNumber, 7, x, at.cy() - 3 - hop, on ? app.look.accent : detail(t));
-        if (named) c.text(x + sign + 4, at.cy() - 2, name, on ? t.text : detail(t));
+        const int hop = on && shown_ < 0.12f && !still() ? 2 : 0;
+        const char* const* icon = tool == Tool::Open ? mask::people : tool == Tool::Enter ? mask::key : tool == Tool::Add ? kNewFriend : mask::at;
+        const char* name = tool == Tool::Open ? tr("criar", "create") : tool == Tool::Enter ? tr("entrar", "join") : tool == Tool::Add ? tr("amigo", "friend") : tr("conta", "account");
+        draw_mask(c, icon, at.cx(), at.y + 17 - hop, 2, on ? app.look.accent : detail(t));
+        c.text_center(at.cx(), at.bottom() - 12, ellipsis(name, at.w - 6), on ? t.text : detail(t));
+        if (pad) draw_key(app, c, button_of(tool), at.x + 3, at.y + 3);
         if (on && lit_[1] > 0.02f) draw_focus(app, c, at, app.look.tile(), lit_[1]);
     }
+}
+
+void PlayerPage::draw_header(App& app, Canvas& c, const Line& l, const Rect& r) {
+    const std::string count = std::to_string(l.count);
+    const Color ink = detail(app.theme());
+    c.text(r.x + 3, r.y, l.title, ink, Font::Thin);
+    const int from = r.x + 9 + Canvas::text_width(l.title, Font::Thin), to = r.right() - 9 - Canvas::text_width(count, Font::Thin);
+    c.fill({from, r.y + 2, std::max(0, to - from), 1}, see_through(ink, 0.25f));
+    c.text(to + 6, r.y, count, ink, Font::Thin);
+}
+
+void PlayerPage::draw_add(App& app, Canvas& c, const Line& l, const Rect& r) {
+    const Theme& t = app.theme();
+    const Tool tool = tools_of(app).front();
+    const bool on = chosen(app).kind == Line::Tools, pressed = tool == pressed_ && pressed_t_ < 0.18f, pad = app.input.using_gamepad() && roams();
+    const int key = pad ? key_width(app, button_of(tool)) + 4 : 0;
+    const Rect at{r.right() - 25 - key, r.y, 25 + key, r.h};
+    draw_header(app, c, l, {r.x, r.cy() - 2, at.x - 4 - r.x, 5});
+    point_at(app, c, at, "tools", 0);
+    c.fill_round(at, on || pressed ? surface(t, 0.1f, app.look.accent, pressed ? 0.45f : 0.24f) : surface(t, 0.12f), std::min(app.look.tile(), 5));
+    if (pad) draw_key(app, c, button_of(tool), at.x + 4, at.cy() - 6);
+    c.mask(tool == Tool::Add ? kNewFriend : mask::at, 7, at.right() - 17, at.cy() - 3, app.look.accent);
+    if (on && lit_[1] > 0.02f) draw_focus(app, c, at, std::min(app.look.tile(), 5), lit_[1]);
 }
 
 void PlayerPage::draw_list(App& app, Canvas& c, const Rect& r) {
@@ -931,16 +934,12 @@ void PlayerPage::draw_list(App& app, Canvas& c, const Rect& r) {
     auto tall_of = [&](int i) { return int(std::lround(row_of(i).h)); };
     int shown = 0;
     for (int i = 0; i < n; ++i) {
-        if (all[size_t(i)].kind == Line::Tools) continue;
         const int high = tall_of(i), y = r.y - scroll + place_of(i);
-        if (!all[size_t(i)].title.empty()) {
-            const std::string count = std::to_string(all[size_t(i)].count);
-            const Color ink = detail(app.theme());
-            c.text(r.x + 3, y - 10, all[size_t(i)].title, ink, Font::Thin);
-            const int from = r.x + 9 + Canvas::text_width(all[size_t(i)].title, Font::Thin), to = r.right() - 9 - Canvas::text_width(count, Font::Thin);
-            c.fill({from, y - 8, std::max(0, to - from), 1}, see_through(ink, 0.25f));
-            c.text(to + 6, y - 10, count, ink, Font::Thin);
+        if (all[size_t(i)].kind == Line::Tools) {
+            if (!all[size_t(i)].title.empty()) draw_add(app, c, all[size_t(i)], {r.x, y, r.w, high});
+            continue;
         }
+        if (!all[size_t(i)].title.empty()) draw_header(app, c, all[size_t(i)], {r.x, y - 10, r.w, 5});
         if (all[size_t(i)].kind == Line::All) {
             int last = i;
             while (last + 1 < n && all[size_t(last + 1)].member()) ++last;
@@ -959,7 +958,7 @@ void PlayerPage::draw_list(App& app, Canvas& c, const Rect& r) {
         const Row row = row_of(i);
         if (row.in < 0.35f) dx -= int(std::lround((1 - ease_back(row.in / 0.35f, app.look.bounce)) * 40));
         ++shown;
-        if (gone_ < 0) point_at(app, c, {r.x + dx, y + dy, r.w, high}, all[size_t(i)].key, -1);
+        if (gone_ < 0 && !all[size_t(i)].still()) point_at(app, c, {r.x + dx, y + dy, r.w, high}, all[size_t(i)].key, -1);
         draw_line(app, c, all[size_t(i)], {r.x + dx, y + dy, r.w, high}, i == at);
         if (const Friend* f = all[size_t(i)].who ? all[size_t(i)].who : all[size_t(i)].letter && all[size_t(i)].letter->from ? &*all[size_t(i)].letter->from : nullptr; f && row.in < 0.9f && !still()) {
             const Color colors[] = {all[size_t(i)].kind == Line::Of ? player_color(f->seat) : brand::orange, brand::cream};
@@ -995,6 +994,24 @@ int PlayerPage::draw_game(App& app, Canvas& c, const std::string& name, int righ
 void PlayerPage::draw_line(App& app, Canvas& c, const Line& l, const Rect& r, bool chosen) {
     const Theme& t = app.theme();
     const int x = r.x + 40, room = r.right() - 8 - x;
+    auto small = [&](int seat, int cy, const Image* own, const Avatar& avatar, Status status) {
+        c.fill_round({r.x + 6, r.cy() - 5, 2, 11}, player_color(seat), 1);
+        if (own && !own->empty()) c.picture(cover_fit(*own, 17, 17), {r.x + 13, cy - 8, 17, 17}, 4, 1, 0, 0);
+        else draw_head(c, r.x + 21, cy, avatar);
+        if (status != Status::Free) c.fill_round({r.x + 26, cy + 3, 6, 6}, t.panel, 3), c.fill_round({r.x + 27, cy + 4, 4, 4}, status_color(app, status), 2);
+    };
+    if (l.kind == Line::Me) {
+        const Profile* me = app.profiles.active();
+        const Game* game = app.shown_game();
+        small(app.party.mine, r.cy(), me ? &profile_picture(*me) : nullptr, me ? me->avatar : Avatar{}, app.settings.status);
+        const int right = r.right() - 8 - (game ? draw_game(app, c, game->name, r.right() - 8, r.cy(), 15) : 0);
+        const char* you = tr("você", "you");
+        const std::string name = ellipsis(app.settings.player, right - x - Canvas::text_width(you, Font::Thin) - 6 - (app.leads() ? tag_width(kHost) + 6 : 0));
+        c.text(x, r.cy() - 2, name, t.text);
+        int beside = x + Canvas::text_width(name) + 6;
+        if (app.leads()) beside += draw_tag(c, beside, r.cy() - 4, kHost, brand::orange) + 5;
+        return c.text(beside, r.cy() - 2, you, detail(t), Font::Thin);
+    }
     if (l.kind == Line::Of) {
         const Friend& f = *l.who;
         const Color color = player_color(f.seat);
@@ -1008,11 +1025,7 @@ void PlayerPage::draw_line(App& app, Canvas& c, const Line& l, const Rect& r, bo
         const int size = open ? 19 + 2 * int(std::lround((k - 0.5f) * 8)) : 15, cy = r.cy() - lift;
         if (open) draw_friend(app, c, r.x + 21, cy, size, f, true);
         else {
-            c.fill_round({r.x + 6, r.cy() - 5, 2, 11}, color, 1);
-            if (const Image* own = app.picture_of(f)) c.picture(cover_fit(*own, 17, 17), {r.x + 13, cy - 8, 17, 17}, 4, 1, 0, 0);
-            else draw_head(c, r.x + 21, cy, f.avatar);
-            if (f.status != Status::Free)
-                c.fill_round({r.x + 26, cy + 3, 6, 6}, t.panel, 3), c.fill_round({r.x + 27, cy + 4, 4, 4}, status_color(app, f.status), 2);
+            small(f.seat, cy, app.picture_of(f), f.avatar, f.status);
         }
         if (said < 1.8f) {
             const float in = still() ? 1.f : ease_back(std::min(1.f, said / 0.18f), app.look.bounce) * std::clamp((1.8f - said) / 0.15f, 0.f, 1.f);
@@ -1033,24 +1046,6 @@ void PlayerPage::draw_line(App& app, Canvas& c, const Line& l, const Rect& r, bo
         draw_waiting(app, c, beside, r.cy() - (under ? 5 : 0), waiting, talk == talks_.end() ? 9.f : talk->second);
         const auto game = games_.find({f.playing, 15});
         if (!f.playing.empty() && (under || game == games_.end() || game->second.empty())) c.text(from, under ? r.cy() + 4 : r.cy() - 2, ellipsis(f.playing, std::max(0, right - from), Font::Thin), detail(t), Font::Thin);
-        return;
-    }
-    if (l.kind == Line::Setup) {
-        const PartySetup& set = app.party.setup;
-        const float k = std::clamp(float(r.h - kMember) / float(kMemberOpen - kMember), 0.f, 1.f);
-        const bool open = k > 0.5f;
-        if (k > 0.05f) c.fill_round({r.x + 3, r.y, r.w - 6, r.h}, surface(t, 0.1f, app.look.accent, 0.24f * k), std::max(2, app.look.tile() - 2));
-        const int hop = set_t_ < 0.3f && !still() ? int(std::lround(std::sin(set_t_ / 0.3f * 3.14159f) * 3)) : 0;
-        draw_mask(c, mask::pad, r.x + 19, r.cy() - hop, open ? 2 : 1, chosen ? app.look.accent : detail(t));
-        const bool pad = app.input.using_gamepad() && roams(), mine = app.leads();
-        const int edit = !mine ? -6 : pad ? key_width(app, Act::NextArea) : 9, by = r.right() - 9 - edit;
-        if (!mine) {}
-        else if (pad) draw_key(app, c, Act::NextArea, by, r.cy() - 6);
-        else c.mask(mask::pencil, 7, by, r.cy() - 3, chosen ? app.look.accent : detail(t));
-        const int right = by - 6 - (set.game.empty() ? 0 : draw_game(app, c, set.game, by - 6, r.cy(), open ? 25 : 15));
-        const char* mode = set.mode == PartySetup::Coop ? tr("co-op local", "local co-op") : "online";
-        c.text(x, open ? r.cy() - 7 : r.cy() - 2, ellipsis(mode, right - x), t.text);
-        if (open) c.text(x, r.cy() + 4, ellipsis(set.game.empty() ? tr("escolha um jogo", "choose a game") : set.game.c_str(), right - x, Font::Thin), detail(t), Font::Thin);
         return;
     }
     if (l.kind == Line::Leave) {
@@ -1095,19 +1090,21 @@ void PlayerPage::draw_line(App& app, Canvas& c, const Line& l, const Rect& r, bo
         const bool there = !link.on() || link.state() == PartyLink::State::On;
         if (there) draw_mask(c, mask::people, r.x + 19, r.cy(), 2, chosen ? app.look.accent : detail(t));
         else draw_loading(app, c, r.x + 19, r.cy(), 6);
-        if (there) draw_waiting(app, c, x + Canvas::text_width("party") + 8, r.cy(), app.party.unread(""), waited_t_);
+        if (there) draw_waiting(app, c, x + Canvas::text_width("party") + 8, r.cy() - 5, app.party.unread(""), waited_t_);
         static const char* const kInto[7] = {"#...", "##..", ".##.", "..##", ".##.", "##..", "#..."};
-        const int nudge = chosen && !still() && int(app.time * 2.4) % 2 ? 1 : 0, into = r.right() - 13;
+        const int nudge = chosen && !still() && int(app.time * 2.4) % 2 ? 1 : 0, into = r.right() - 13, top = r.cy() - (there ? 7 : 2);
         const Color way = chosen ? app.look.accent : detail(t);
-        if (there) c.mask(mask::chat, 7, into - 15, r.cy() - 3, way), c.mask(kInto, 7, into + nudge, r.cy() - 3, way);
-        const int edge = into - 22;
-        const bool coded = shows_code_ && there && !app.party_code().empty() && !app.party.full();
-        if (coded) c.text(edge - Canvas::text_width(app.party_code()), r.cy() - 2, app.party_code(), app.look.accent);
-        for (int seat = 0; !coded && seat < Party::kMost; ++seat) {
+        if (there) c.mask(kInto, 7, into + nudge, r.cy() - 3, way);
+        const int edge = into - 8;
+        for (int seat = 0; seat < Party::kMost; ++seat) {
             const bool taken = seat == app.party.mine || std::any_of(app.party.friends().begin(), app.party.friends().end(), [&](const Friend& f) { return f.seat == seat; });
-            c.fill_round({edge - (Party::kMost - seat) * 9 + 3, r.cy() - 3, 6, 6}, taken ? player_color(seat) : see_through(t.text, 0.16f), 3);
+            draw_seat(c, edge - (Party::kMost - seat) * 11 + 2, top - 2, 9, seat, taken, see_through(t.text, 0.14f), t.dim);
         }
-        return c.text(x, r.cy() - 2, ellipsis(there ? "party" : link.code().empty() ? tr("abrindo...", "opening...") : tr("reconectando...", "reconnecting..."), room), there ? t.text : detail(t));
+        if (there) {
+            const PartySetup& set = app.party.setup;
+            c.text(x, r.cy() + 4, ellipsis(std::string(mode_name(set.mode)) + (set.game.empty() ? "" : " // " + set.game), edge - x, Font::Thin), detail(t), Font::Thin);
+        }
+        return c.text(x, top, ellipsis(there ? "party" : link.code().empty() ? tr("abrindo...", "opening...") : tr("reconectando...", "reconnecting..."), room), there ? t.text : detail(t));
     }
 }
 
@@ -1122,29 +1119,59 @@ void PlayerPage::draw_page(App& app, Canvas& c, const Rect& r) {
     c.text(chip.x + 24, chip.cy() - 2, ellipsis(f.playing, text, Font::Thin), app.theme().text, Font::Thin);
 }
 
+void PlayerPage::draw_title(App& app, Canvas& c, const Rect& r) {
+    const Theme& t = app.theme();
+    const Rect in{r.x + 12, r.y, r.w - 24, r.h};
+    int x = in.x;
+    if (in.w >= 260) c.text(x, r.y + 11, "party", t.text, Font::Big), x += Canvas::text_width("party", Font::Big) + 14;
+    const struct {
+        const char* const* icon;
+        const char* name;
+    } tabs[] = {{mask::chat, "chat"}, {mask::sliders, tr("ajustes", "setup")}};
+    // The tabs are only here, always in the same place.
+    const bool slim = in.w < 180;
+    const int icon = slim ? 0 : 14;
+    int from[2], wide[2];
+    for (int i = 0; i < 2; ++i) {
+        const bool on = setup_ == bool(i);
+        const int w = 18 + icon + Canvas::text_width(tabs[i].name);
+        const Rect at{x, r.y + 6, w, 19};
+        const bool under = app.spots.add(c, {at.x - 2, r.y, w + 4, kHead}, nullptr, [this, on](App& app) { on ? void() : turn_tab(app); });
+        if (on || under) c.fill_round(at, see_through(t.text, on ? 0.1f : 0.06f), app.look.key() + 1);
+        if (icon) c.mask(tabs[i].icon, 7, at.x + 9, at.cy() - 3, on ? app.look.accent : detail(t));
+        c.text(at.x + 9 + icon, at.cy() - 2, tabs[i].name, on ? t.text : detail(t));
+        if (!i && !on && app.party.unread("")) draw_news_dot(app, c, icon ? at.x + 15 : at.right() - 6, at.y + 2);
+        from[i] = at.x, wide[i] = w, x = at.right() + 4;
+    }
+    // A finger touches the tabs.
+    if (!app.input.touching()) {
+        const float pressed = app.input.since(Act::NextPage);
+        x += (app.input.using_gamepad() ? draw_key(app, c, Act::NextPage, x + 2, r.y + 9) : draw_prompt(app, c, kTabKey, x + 2, r.y + 9, pressed < 0.14f)) + 6;
+    }
+    c.fill({r.x + 8, r.y + kHead, r.w - 16, 1}, mix(t.panel, t.text, 0.12f));
+    auto between = [&](int a, int b) { return int(std::lround(float(a) + float(b - a) * tab_x_)); };
+    c.fill({between(from[0], from[1]), r.y + kHead - 1, between(wide[0], wide[1]), 2}, app.look.accent);
+}
+
 void PlayerPage::draw_chat(App& app, Canvas& c, const Rect& r) {
     const Theme& t = app.theme();
     const Rect in{r.x + 12, r.y, r.w - 24, r.h};
     const std::string whom = with(app);
     const Friend* f = whom.empty() ? nullptr : app.person(whom);
     if (f) draw_friend(app, c, in.x + 11, r.y + 15, 23, *f, f->here || chosen(app).kind == Line::Of);
-    const std::string whose = ellipsis(f ? f->name : "party", in.w - (f ? 90 : 0), Font::Big);
-    const bool opens = f && app.friends.find(f->address);
-    const bool under = opens && app.spots.add(c, {in.x, r.y + 3, 34 + Canvas::text_width(whose, Font::Big), kHead - 5}, nullptr, [this](App& app) { to_page(app); });
-    c.text(in.x + (f ? 31 : 0), r.y + 11, whose, under ? app.look.accent : t.text, Font::Big);
-    if (f && !f->playing.empty()) {
-        const int to = in.right() - draw_game(app, c, f->playing, in.right(), r.y + 16, 21), from = in.x + 31 + Canvas::text_width(whose, Font::Big) + 14;
-        const std::string game = ellipsis(f->playing, std::max(0, to - from), Font::Thin);
-        c.text(to - Canvas::text_width(game, Font::Thin), r.y + 14, game, detail(t), Font::Thin);
+    if (!f) draw_title(app, c, r);
+    else {
+        const std::string whose = ellipsis(f->name, in.w - 90, Font::Big);
+        const bool opens = app.friends.find(f->address);
+        const bool under = opens && app.spots.add(c, {in.x, r.y + 3, 34 + Canvas::text_width(whose, Font::Big), kHead - 5}, nullptr, [this](App& app) { to_page(app); });
+        c.text(in.x + 31, r.y + 11, whose, under ? app.look.accent : t.text, Font::Big);
+        if (!f->playing.empty()) {
+            const int to = in.right() - draw_game(app, c, f->playing, in.right(), r.y + 16, 21), from = in.x + 31 + Canvas::text_width(whose, Font::Big) + 14;
+            const std::string game = ellipsis(f->playing, std::max(0, to - from), Font::Thin);
+            c.text(to - Canvas::text_width(game, Font::Thin), r.y + 14, game, detail(t), Font::Thin);
+        }
+        c.fill({r.x + 8, r.y + kHead, r.w - 16, 1}, mix(t.panel, t.text, 0.12f));
     }
-    if (const std::string code = app.party_code(); !f && !code.empty() && !app.party.full()) {
-        const int code_w = Canvas::text_width(code, Font::Big), label = Canvas::text_width(tr("código", "code"), Font::Thin);
-        if (shows_code_) c.text(in.right() - code_w, r.y + 11, code, app.look.accent, Font::Big);
-        else
-            for (int i = 0; i < kPartyCode; ++i) c.fill_round({in.right() - code_w + i * code_w / kPartyCode, r.y + 12, code_w / kPartyCode - 3, 8}, mix(t.panel, t.text, 0.3f), 2);
-        if (in.w > code_w + label + 90) c.text(in.right() - code_w - label - 7, r.y + 14, tr("código", "code"), detail(t), Font::Thin);
-    }
-    c.fill({r.x + 8, r.y + kHead, r.w - 16, 1}, mix(t.panel, t.text, 0.12f));
     const bool writes = typing_ == Typing::Words, keys = writes && entry_->on_screen(app);
     const float up = keys ? ease_out(std::min(1.f, typing_t_ / 0.18f)) : 0.f;
     std::vector<std::string> words = writes && !keys ? wrap(entry_->text, in.w - 48, Font::Cased) : std::vector<std::string>{};
@@ -1292,171 +1319,13 @@ void PlayerPage::draw_letter(App& app, Canvas& c, const Rect& r) {
     if (const std::string when = age(app.time - n.at); !when.empty()) c.text_center(r.cx(), y + 8, when, t.dim, Font::Thin);
 }
 
-void PlayerPage::draw_mode(App& app, Canvas& c, const Rect& r, int mode, bool chosen, bool on) {
-    const Theme& t = app.theme();
-    const bool coming = mode == PartySetup::Online;
-    if (part_ == Part::Body && app.leads()) app.spots.pick(c, r, setup_at_, mode);
-    c.fill_round(r, chosen ? surface(t, 0.1f, app.look.accent, 0.26f) : surface(t, 0.07f), app.look.tile());
-    const float quiet = coming ? 0.45f : 1.f;
-    const int cx = r.cx(), cy = r.y + 38, pop = chosen && set_t_ < 0.3f && !still() ? int(std::lround(std::sin(set_t_ / 0.3f * 3.14159f) * 3)) : 0;
-    const float time = still() ? 0.f : float(app.time);
-    const int wing = std::min(44, r.w / 3);
-    if (mode == PartySetup::Coop) {
-        for (int side = -1; side <= 1; side += 2) {
-            const Color color = player_color(side < 0 ? 0 : 1);
-            draw_mask(c, mask::pad, cx + side * wing, cy - pop, 2, color);
-            for (int i = 0; i < 3; ++i) {
-                const float at = std::fmod(time * 0.9f + float(i) / 3 + (side > 0 ? 0.17f : 0.f), 1.f);
-                const int from = wing - 12, to = 15;
-                c.fill({cx + side * (from + int(std::lround(float(to - from) * at))) - 1, cy - pop, 2, 2}, see_through(color, still() ? 0.6f : std::sin(at * 3.14159f)));
-            }
-        }
-        c.fill_round({cx - 12, cy - 10 - pop, 24, 18}, mix(t.panel, t.text, 0.75f), 3), c.fill_round({cx - 10, cy - 8 - pop, 20, 14}, mix(t.panel, t.back, 0.6f), 2);
-        c.fill({cx - 4, cy + 9 - pop, 8, 2}, mix(t.panel, t.text, 0.75f));
-        const int step = int(time * 3) % 4;
-        c.fill({cx - 7 + step, cy - 2 - pop, 3, 3}, player_color(0)), c.fill({cx + 4 - step, cy - 2 - pop, 3, 3}, player_color(1));
-    } else {
-        static const char* const kWorld[7] = {"..#####..", ".#..#..#.", "#...#...#", "#########", "#...#...#", ".#..#..#.", "..#####.."};
-        const Color ink = mix(t.panel, t.text, 0.4f);
-        for (int side = -1; side <= 1; side += 2) c.fill_round({cx + side * wing - 9, cy - 8, 18, 13}, ink, 2), c.fill_round({cx + side * wing - 7, cy - 6, 14, 9}, mix(t.panel, t.back, 0.6f), 1), c.fill({cx + side * wing - 3, cy + 6, 6, 2}, ink);
-        draw_mask(c, kWorld, cx, cy, 2, ink);
-        for (int side = -1; side <= 1; side += 2) c.fill({cx + (side < 0 ? -wing + 11 : 11), cy - 1, wing - 22, 1}, see_through(ink, 0.6f));
-    }
-    const char* name = mode == PartySetup::Coop ? tr("co-op local", "local co-op") : "online";
-    c.text_center(cx, r.y + 62, name, see_through(t.text, std::min(1.f, quiet + 0.15f)));
-    const std::vector<std::string> about = wrap(upper(mode == PartySetup::Coop ? tr("o mesmo jogo, como no mesmo sofá", "the same game, as on one sofa") : tr("o multiplayer do próprio jogo", "the multiplayer of the game itself")), r.w - 18, Font::Thin);
-    int y = r.y + 74;
-    for (const std::string& line : about) c.text_center(cx, y, line, see_through(detail(t), quiet), Font::Thin), y += 8;
-    if (coming) {
-        const std::string soon = tr("em breve", "soon");
-        draw_tag(c, r.right() - tag_width(soon) - 5, r.y + 5, soon, mix(t.panel, t.text, 0.38f));
-    } else if (chosen) {
-        static const char* const kDone[7] = {".........", "........#", ".......##", "#.....##.", "##...##..", ".##.##...", "..###...."};
-        c.mask(kDone, 7, r.right() - 16, r.y + 7, app.look.accent);
-    }
-    if (on && lit_[2] > 0.02f) draw_focus(app, c, r, app.look.tile(), lit_[2]);
-}
-
-// Party setup. The leader can change the mode and the game, the others only see them.
 void PlayerPage::draw_setup(App& app, Canvas& c, const Rect& r) {
     const Theme& t = app.theme();
-    const Rect in{r.x + 12, r.y, r.w - 24, r.h};
-    const PartySetup& set = app.party.setup;
-    const Friend* host = app.leads() ? nullptr : app.party.find(app.party.leader);
-    const std::string title = picking_ ? tr("jogo da party", "game of the party") : making_ ? tr("nova party", "new party") : host ? (portuguese() ? "party de " + host->name : host->name + "'s party") : std::string(tr("modo da party", "party mode"));
-    const bool big = Canvas::text_width(title, Font::Big) <= in.w;
-    c.text(in.x, r.y + (big ? 11 : 14), ellipsis(title, in.w, big ? Font::Big : Font::Small), t.text, big ? Font::Big : Font::Small);
-    c.fill({r.x + 8, r.y + kHead, r.w - 16, 1}, mix(t.panel, t.text, 0.12f));
-    if (picking_) return picker_->draw(app, c, {in.x, r.y + kHead + 8, in.w, r.h - kHead - 14});
-    const bool here = part_ == Part::Body;
-    constexpr int kPlaceHigh = 48, kGameLeast = 58;
-    stacked_ = in.w < 260;
-    const int gap = 8, first = r.y + kHead + (stacked_ ? 7 : 12), bottom = r.bottom() - (stacked_ ? 6 : 12);
-    int y = first;
-    if (host) draw_host(app, c, {in.x, y, in.w, 62}, *host), y += 62 + gap;
-    else {
-        const int w = stacked_ ? in.w : (in.w - gap) / 2, tall = stacked_ ? 94 : 100;
-        for (int mode = 0; mode < PartySetup::kModes; ++mode) draw_mode(app, c, {stacked_ ? in.x : in.x + mode * (w + gap), stacked_ ? first + mode * (tall + 6) : first, w, tall}, mode, set.mode == mode, here && setup_at_ == mode);
-        y += (stacked_ ? 2 * tall + 6 : tall) + gap;
-    }
-    const int begin = set.game.empty() ? 0 : 26 + gap;
-    const bool places = bottom - y >= kGameLeast + begin + gap + kPlaceHigh;
-    const Rect g{in.x, y, in.w, bottom - y - begin - (places ? kPlaceHigh + gap : 0)};
-    if (!host && here) app.spots.pick(c, g, setup_at_, PartySetup::kModes);
-    draw_played(app, c, g, host);
-    if (begin) draw_begin(app, c, {in.x, g.bottom() + gap, in.w, 26}, here && (host ? app.party_run() != nullptr : setup_at_ == PartySetup::kModes + 1));
-    if (places) draw_places(app, c, {in.x, g.bottom() + begin + gap, in.w, kPlaceHigh});
-    if (!host && here && setup_at_ == PartySetup::kModes && lit_[2] > 0.02f) draw_focus(app, c, g, app.look.tile(), lit_[2]);
-}
-
-void PlayerPage::draw_host(App& app, Canvas& c, const Rect& r, const Friend& host) {
-    const Theme& t = app.theme();
-    c.fill_round(r, surface(t, 0.08f, player_color(host.seat), 0.22f), app.look.tile());
-    const int size = 43, x = r.x + 10 + size + 12, room = r.right() - 10 - x, tag = tag_width(kHost);
-    draw_friend(app, c, r.x + 10 + size / 2, r.cy(), size, host, true);
-    const bool big = Canvas::text_width(host.name, Font::Big) + 8 + tag <= room;
-    if (!big && room < 150) return c.text(x, r.cy() - 9, ellipsis(host.name, room), t.text), void(draw_tag(c, x, r.cy() + 1, kHost, brand::orange));
-    const std::string name = ellipsis(host.name, room - 8 - tag, big ? Font::Big : Font::Small);
-    c.text(x, r.cy() - (big ? 13 : 9), name, t.text, big ? Font::Big : Font::Small);
-    draw_tag(c, x + Canvas::text_width(name, big ? Font::Big : Font::Small) + 8, r.cy() - 11, kHost, brand::orange);
-    c.text(x, r.cy() + 5, ellipsis(tr("escolhe o modo e o jogo", "chooses the mode and the game"), room, Font::Thin), detail(t), Font::Thin);
-}
-
-// The selected game, and what's missing to run it on this computer.
-void PlayerPage::draw_played(App& app, Canvas& c, const Rect& g, const Friend* host) {
-    const Theme& t = app.theme();
-    const PartySetup& set = app.party.setup;
-    c.fill_round(g, surface(t, 0.07f), app.look.tile());
-    const bool tall = g.h > g.w;
-    const int size = std::min({tall ? g.h - 86 : g.h - 16, tall ? g.w - 16 : g.w / 3, 120}) | 1;
-    const Rect art{tall ? g.cx() - size / 2 : g.x + 8, tall ? g.y + 8 : g.cy() - size / 2, size, size};
-    const int x = tall ? g.x + 10 : art.right() + 14, room = g.right() - 12 - x, mid = tall ? (art.bottom() + g.bottom()) / 2 : g.cy();
-    if (set.game.empty()) {
-        static const char* const kPlus[7] = {"....#....", "....#....", "....#....", ".#######.", "....#....", "....#....", "....#...."};
-        c.fill_round(art, see_through(t.text, 0.08f), 4), draw_mask(c, host ? mask::pad : kPlus, art.cx(), art.cy(), size > 60 ? 3 : 2, detail(t));
-        const std::string wait = host ? tr("esperando ", "waiting for ") + host->name : std::string(tr("escolher o jogo", "choose the game"));
-        c.text(x, mid - 7, ellipsis(wait, room - (host ? 12 : 0)) + (host ? std::string(size_t(still() ? 3 : 1 + int(app.time * 2.5) % 3), '.') : ""), t.text);
-        return c.text(x, mid + 4, ellipsis(tr("todos jogam o mesmo", "all play the same one"), room, Font::Thin), detail(t), Font::Thin);
-    }
-    draw_game(app, c, set.game, art.right(), art.cy(), size);
-    const std::string key = search_key(set.game);
-    const auto& games = app.library.games();
-    const bool mine = std::any_of(games.begin(), games.end(), [&](const Game& one) { return search_key(one.name) == key && one.system && one.system->id == set.system; });
-    const auto system = std::find_if(systems().begin(), systems().end(), [&](const System& one) { return one.id == set.system; });
-    std::vector<std::string> name = g.h >= 80 ? wrap(upper(set.game), room, Font::Big) : std::vector<std::string>{};
-    const bool big = !name.empty() && name.size() <= 2 && std::all_of(name.begin(), name.end(), [&](const std::string& line) { return Canvas::text_width(line, Font::Big) <= room; });
-    if (!big && (name = wrap(upper(set.game), room)).size() > 3) name = {ellipsis(set.game, room)};
-    const int line = big ? 15 : 9, high = (host ? 12 : 0) + int(name.size()) * line + 3 + 9 + (mine ? 0 : 12);
-    int y = mid - high / 2;
-    if (host) c.text(x, y, ellipsis(set.mode == PartySetup::Coop ? tr("co-op local", "local co-op") : "online", room, Font::Thin), detail(t), Font::Thin), y += 12;
-    for (const std::string& one : name) c.text(x, y, one, t.text, big ? Font::Big : Font::Small), y += line;
-    y += 3;
-    if (system != systems().end()) draw_tag(c, x, y, system->tag, rgb(system->color));
-    if (!mine) c.text(x, y + 14, ellipsis(tr("você não tem esse jogo", "you do not have this game"), room, Font::Thin), mix(brand::orange, t.text, 0.2f), Font::Thin);
-}
-
-void PlayerPage::draw_begin(App& app, Canvas& c, const Rect& r, bool on) {
-    const Theme& t = app.theme();
-    const bool leads = app.leads(), can = leads || app.party_run(), here = can && (leads || !app.net);
-    const std::string word = leads ? (app.net ? tr("voltar pro jogo", "back to the game") : tr("jogar", "play")) : app.party_run() ? tr("entrar no jogo", "join the game") : app.net ? tr("jogando", "playing") : tr("o host começa o jogo", "the host begins the game");
-    c.fill_round(r, here ? app.look.accent : surface(t, 0.05f), app.look.key() + 1);
-    if (leads && part_ == Part::Body) app.spots.pick(c, r, setup_at_, PartySetup::kModes + 1);
-    else if (here) app.spots.button(c, r, Act::Ok);
-    const Color ink = here ? brand::ink : detail(t);
-    const int w = Canvas::text_width(word) + 15, x = r.cx() - w / 2;
-    c.mask(can ? mask::play : mask::pad, 7, x, r.cy() - 3, ink), c.text(x + 15, r.cy() - 2, word, ink);
-    if (on && lit_[2] > 0.02f) draw_light(app, c, r.grown(2), app.look.key() + 3, brand::cream, app.look.accent_to, lit_[2]);
-}
-
-void PlayerPage::draw_places(App& app, Canvas& c, const Rect& r) {
-    const Theme& t = app.theme();
-    const int gap = 4, w = (r.w - (Party::kMost - 1) * gap) / Party::kMost;
-    for (int seat = 0; seat < Party::kMost; ++seat) {
-        const auto& in = app.party.friends();
-        const auto it = std::find_if(in.begin(), in.end(), [&](const Friend& f) { return f.seat == seat; });
-        const bool me_here = seat == app.party.mine;
-        const Friend* f = !me_here && it != in.end() ? &*it : nullptr;
-        const Rect at{r.x + seat * (w + gap), r.y, seat + 1 == Party::kMost ? r.right() - (r.x + seat * (w + gap)) : w, r.h};
-        const bool named = at.w >= 48;
-        const int cy = named ? at.y + 17 : at.cy();
-        if (!me_here && !f) {
-            c.fill_round(at, surface(t, 0.03f), app.look.tile()), draw_mask(c, mask::pad, at.cx(), cy, 2, see_through(t.text, 0.16f));
-            if (named) c.text_center(at.cx(), at.bottom() - 13, ellipsis(tr("livre", "free"), at.w - 8, Font::Thin), t.dim, Font::Thin);
-            continue;
-        }
-        c.fill_round(at, surface(t, 0.08f, player_color(seat), 0.22f), app.look.tile());
-        const bool leads = f ? f->id == app.party.leader : app.leads();
-        if (named) c.text(at.x + 5, at.y + 5, "P" + std::to_string(seat + 1), player_color(seat));
-        if (const auto ms = f ? app.ping_of(*f) : std::nullopt; ms && *ms < Netplay::kLost && at.w >= 66) c.text(at.right() - 5 - Canvas::text_width(std::to_string(*ms) + " ms", Font::Thin), at.y + 5, std::to_string(*ms) + " ms", detail(t), Font::Thin);
-        if (f) draw_friend(app, c, at.cx(), cy, 23, *f, false);
-        else {
-            const Profile* me = app.profiles.active();
-            draw_avatar(c, {at.cx() - 11, cy - 11, 23, 23}, me ? me->avatar : Avatar{}, app.look.round(11.5f), me ? &profile_picture(*me) : nullptr, false);
-        }
-        if (!named) continue;
-        if (leads) draw_tag(c, at.cx() - tag_width(kHost) / 2, at.bottom() - 15, kHost, brand::orange);
-        else c.text_center(at.cx(), at.bottom() - 13, ellipsis(f ? f->name : app.account.in() || app.pretend.on() ? app.settings.player : app.guest, at.w - 8), t.text);
-    }
+    if (lobby_->picking() || lobby_->making()) {
+        c.text(r.x + 12, r.y + 11, ellipsis(lobby_->picking() ? tr("jogo da party", "game of the party") : tr("nova party", "new party"), r.w - 24, Font::Big), t.text, Font::Big);
+        c.fill({r.x + 8, r.y + kHead, r.w - 16, 1}, mix(t.panel, t.text, 0.12f));
+    } else draw_title(app, c, r);
+    lobby_->draw(app, c, {r.x, r.y + kHead + 1, r.w, r.h - kHead - 1}, part_ == Part::Body ? lit_[2] : 0);
 }
 
 void PlayerPage::draw_nothing(App& app, Canvas& c, const Rect& r, const char* title, const char* about) {

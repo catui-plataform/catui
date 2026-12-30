@@ -54,6 +54,9 @@ public:
     // wait: for the next refresh of the monitor.
     void swap(bool wait = true);
     Image read_back(int window_w, int window_h);
+    // A small copy of a game on the graphics card (live_size). It takes a moment to arrive, so this
+    // returns the one asked for last time, or an empty image. Call it between draw and swap.
+    Image peek(const Frame& game);
     const std::string& renderer() const { return renderer_; }
     ~Presenter();
 
@@ -68,7 +71,7 @@ private:
     uint32_t post_ = 0, post_fbo_ = 0, target_ = 0;
     std::vector<Color> sent_;  // Last canvas uploaded, to skip identical frames.
     Rect post_size_;
-    int u_rect_ = -1, u_size_ = -1, u_sharp_ = -1, u_backdrop_ = -1, u_place_ = -1, u_part_ = -1, u_index_ = -1, u_clear_ = -1, u_dalton_ = -1, u_band_ = -1, u_melt_ = -1, u_panel_ = -1;
+    int u_rect_ = -1, u_size_ = -1, u_sharp_ = -1, u_backdrop_ = -1, u_place_ = -1, u_part_ = -1, u_index_ = -1, u_clear_ = -1, u_dalton_ = -1, u_band_ = -1, u_melt_ = -1, u_panel_ = -1, u_crisp_ = -1;
     std::string renderer_;
     uint64_t game_serial_ = ~0ull, backdrop_serial_ = ~0ull;
     bool backdrop_fine_ = false;  // The backdrop texture uses linear filtering (wallpaper).
@@ -82,6 +85,8 @@ private:
         std::shared_ptr<const Image> image;
         uint32_t texture = 0;
         uint64_t used = 0;
+        int stream = 0;  // Fine::stream
+        int w = 0, h = 0;
     };
     std::vector<Picture> pictures_;
     std::vector<Picture> owns_;  // Custom backgrounds of glass panels (Glass::behind).
@@ -92,6 +97,8 @@ private:
     void draw_fines(const Canvas& canvas, const Layout& l, int ww, int wh);
     // backdrop: whether to update the blurred backdrop.
     void draw_glass(const Canvas& canvas, const Layout& l, int ww, int wh, const std::function<void()>& backdrop);
+    uint32_t peek_fbo_[2] = {}, peek_[2] = {}, peek_pixels_ = 0;
+    Rect peek_size_[2], peek_asked_;
     uint32_t plain_ = 0;
     int u_plain_rect_ = -1, u_plain_part_ = -1;
     // Glass shaders, and the blurred backdrop at half resolution.

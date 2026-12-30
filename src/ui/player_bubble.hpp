@@ -86,5 +86,6 @@ private:
 };
 
 void draw_friend(App& app, Canvas& c, int cx, int cy, int size, const Friend& f, bool status = true);
+void draw_own(App& app, Canvas& c, int cx, int cy, int size);  // The same for the player.
 
 }  // namespace catui

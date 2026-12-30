@@ -28,7 +28,7 @@ const std::vector<Binding>& bindings() {
         {Act::Edit, {SDL_SCANCODE_F}, {SDL_GAMEPAD_BUTTON_NORTH}},
         {Act::View, {SDL_SCANCODE_SPACE}, {SDL_GAMEPAD_BUTTON_BACK}},
         {Act::PrevPage, {SDL_SCANCODE_Q}, {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER}},
-        {Act::NextPage, {SDL_SCANCODE_E}, {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER}},
+        {Act::NextPage, {SDL_SCANCODE_E, SDL_SCANCODE_TAB}, {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER}},
         {Act::PrevArea, {SDL_SCANCODE_PAGEUP}, {kLeftTrigger}},  // Triggers are an axis in SDL, so they are handled separately.
         {Act::NextArea, {SDL_SCANCODE_PAGEDOWN}, {kRightTrigger}},
         {Act::Notices, {SDL_SCANCODE_N}, {SDL_GAMEPAD_BUTTON_WEST}},

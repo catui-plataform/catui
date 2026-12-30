@@ -22,6 +22,7 @@ struct News;
 struct PartyLook {
     bool on = true, signal = true, balloons = true;
     int place = 7;  // Index for stats_place(), only the ones at the sides.
+    bool equal = false;  // In the grid, all screens have the same size. Otherwise ours is larger.
     int key = 23;  // SDL_Scancode, T. Another one is used if the game needs it (chat_key).
 };
 int next_side(int place, int way);

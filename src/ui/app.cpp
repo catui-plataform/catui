@@ -354,7 +354,7 @@ void Settings::load() {
     party_look = {};
     party_look.on = together["on"].as_bool(party_look.on);
     party_look.signal = together["signal"].as_bool(party_look.signal), party_look.balloons = together["balloons"].as_bool(party_look.balloons);
-    party_look.key = int(together["key"].as_number(party_look.key));
+    party_look.key = int(together["key"].as_number(party_look.key)), party_look.equal = together["equal"].as_bool(party_look.equal);
     for (int i = 0; i < Stats::kPlaces; ++i)
         if (stats_place(i).x && together["place"].str_or("") == stats_place(i).id) party_look.place = i;
     auto folders = [&](const char* key, std::vector<fs::path>& out) {
@@ -687,7 +687,7 @@ void Settings::save() const {
     me["stats"] = over;
     Json together = Json::object();
     together["on"] = party_look.on, together["signal"] = party_look.signal, together["balloons"] = party_look.balloons;
-    together["key"] = party_look.key, together["place"] = stats_place(party_look.place).id;
+    together["key"] = party_look.key, together["equal"] = party_look.equal, together["place"] = stats_place(party_look.place).id;
     me["party_overlay"] = together;
     if (Json mine = look_json(look, defaults); mine.size()) me["look"] = mine;
     if (own_iidb_key) me["own_iidb_key"] = *own_iidb_key;
@@ -1070,9 +1070,10 @@ void App::came(const Friend& who) {
 }
 
 void App::chose(const Friend& who, const PartySetup& setup) {
+    const bool grid = setup.mode == PartySetup::Grid && party.setup.mode != PartySetup::Grid;
     party.setup = setup;
-    if (setup.game.empty()) return;
-    const std::string said = tr("escolheu ", "chose ") + setup.game;
+    if (!grid && setup.game.empty()) return;
+    const std::string said = grid ? tr("ligou o grid: um vê a tela do outro", "turned the grid on: you see each other's screens") : tr("escolheu ", "chose ") + setup.game;
     party.hear({who, said, "", false, true, ""}), player_bubble.tell(*this, {who, said, "friend"});
 }
 
@@ -1156,10 +1157,11 @@ void App::meet(bool coming) {
     tell_net();
 }
 
-static const Game* game_named(const Library& library, const std::string& name, const std::string& system) {
+// own: everyone plays on their own, so it can be any game (Netplay::Start::own).
+static const Game* game_named(const Library& library, const std::string& name, const std::string& system, bool own) {
     const std::string key = search_key(name);
     for (const Game& g : library.games())
-        if (g.system && g.system->id == system && !g.emulated() && search_key(g.name) == key) return &g;
+        if (g.system && g.system->id == system && (own || !g.emulated()) && search_key(g.name) == key) return &g;
     return nullptr;
 }
 
@@ -1181,16 +1183,22 @@ void App::say_net(const std::string& line) {
 
 void App::play_party() {
     if (!leads()) return;
-    const Game* g = game_named(library, party.setup.game, party.setup.system);
-    if (!g || g->core.empty()) return mixer.sfx("back"), alert(party.setup.game.empty() ? tr("escolha um jogo primeiro", "choose a game first") : tr("você não tem esse jogo", "you do not have this game"));
-    Netplay::Start start{party_key(), g->name, g->system->id, rom_mark(g->path), g->core_id, {}};
-    if (start.rom.empty()) return mixer.sfx("back"), alert(tr("o arquivo do jogo não abriu", "the game file did not open"));
+    const bool own = party.setup.mode == PartySetup::Grid;
+    const Game* g = game_named(library, party.setup.game, party.setup.system, own);
+    if (!g || (own ? !g->missing().empty() : g->core.empty())) return mixer.sfx("back"), alert(party.setup.game.empty() ? tr("escolha um jogo primeiro", "choose a game first") : tr("você não tem esse jogo", "you do not have this game"));
+    Netplay::Start start{party_key(), g->name, g->system->id, "", g->core_id, {}};
+    start.own = own;
+    // Reading a large one would take too long, and then the name has to be enough.
+    constexpr uintmax_t kReads = 64 << 20;
+    std::error_code ec;
+    if (const uintmax_t size = fs::file_size(g->path, ec); !own || (!ec && size <= kReads)) start.rom = rom_mark(g->path);
+    if (!own && start.rom.empty()) return mixer.sfx("back"), alert(tr("o arquivo do jogo não abriu", "the game file did not open"));
     start.options = settings.options(*g, g->core_id);
     const Game game = *g;
     if (net) net->retire();
     close_games();
-    net = std::make_unique<Netplay>(std::move(start), "", [this](const std::string& line) { say_net(line); });
-    tell_net();
+    if (own) party_grid.begin(*this, std::move(start));
+    else net = std::make_unique<Netplay>(std::move(start), "", [this](const std::string& line) { say_net(line); }), tell_net();
     player_page.close(*this), dock.close();
     show(make_loading(*this, game));
 }
@@ -1259,19 +1267,27 @@ void App::close_games() {
 }
 
 void App::join_run() {
-    if (!running_ || net) return;
+    if (!running_ || plays_run()) return;
     const Netplay::Start start = *running_;
     const std::string host = party.leader;
     auto no = [&](const char* why, const std::string& said) { party_link.raw("~" + host + "|can " + start.run + " 0 " + why), alert(said); };
     if (open_game() || on("loading")) return no("busy", tr("a party começou ", "the party began ") + start.game + tr(": entre por ela", ": join it there"));
     // The file name may be different, so compare the contents.
-    const Game* g = game_named(library, start.game, start.system);
-    if (g && rom_mark(g->path) != start.rom) g = nullptr;
-    if (!g) {
+    const Game* const named = game_named(library, start.game, start.system, start.own);
+    const Game* g = named && !start.rom.empty() && rom_mark(named->path) != start.rom ? nullptr : named;
+    if (!g && !start.rom.empty()) {
         const size_t size = std::strtoull(start.rom.c_str(), nullptr, 16);
         std::error_code ec;
         for (const Game& one : library.games())
             if (!g && one.system && one.system->id == start.system && !one.emulated() && fs::file_size(one.path, ec) == size && rom_mark(one.path) == start.rom) g = &one;
+    }
+    if (start.own) {
+        if (!g) g = named;  // Another version of it will do.
+        if (!g || !g->missing().empty()) return no("rom", tr("você não tem ", "you do not have ") + start.game);
+        const Game game = *g;
+        party_grid.join(*this, start.run);
+        player_page.close(*this), dock.close();
+        return show(make_loading(*this, game));
     }
     if (!g) return no("rom", tr("você não tem a mesma versão de ", "you do not have the same version of ") + start.game);
     const auto core = std::find_if(settings.cores.begin(), settings.cores.end(), [&](const Core& c) { return c.id == start.core; });
@@ -1306,6 +1322,8 @@ void App::hear_net() {
             const bool direct = text[0] == '1';
             ways_[id] = direct ? std::atoi(text.c_str() + 2) : -1;
             if (net) net->way(id, direct, ways_[id]);
+            party_grid.way(id, direct);
+        } else if (party_grid.hear(id, text)) {
         } else if (text.rfind("start ", 0) == 0 && id == party.leader) try {
                 running_ = Netplay::Start::from(Json::parse(text.substr(6)));
                 if (net && net->begun() && net->start().game == running_->game && net->start().rom == running_->rom) net->follow(id, *running_), tell_net();
@@ -1395,6 +1413,7 @@ void App::tick(double dt) {
     // Netplay games keep running while another screen is open.
     if (net && kept_ && !next_) kept_->update(*this, dt);
     if (net && !next_ && !open_game() && !on("loading")) end_net();
+    party_grid.update(*this, dt);
     dock.update(*this, dt);
     const float floor = float(dock.is_seen() ? std::min(dock.top(), canvas.h()) : canvas.h());
     alert_floor_ = time >= alert_until_ || alert_floor_ < 0 ? floor : follow(alert_floor_, floor, dt, 14);

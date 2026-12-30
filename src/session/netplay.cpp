@@ -93,11 +93,11 @@ int64_t number(const std::string& s) { return std::strtoll(s.c_str(), nullptr, 1
 Json Netplay::Start::json() const {
     Json j = Json::object(), chosen = Json::object();
     for (const auto& [key, value] : options) chosen[key] = value;
-    j["run"] = run, j["game"] = game, j["system"] = system, j["rom"] = rom, j["core"] = core, j["options"] = chosen, j["tags"] = tags;
+    j["run"] = run, j["game"] = game, j["system"] = system, j["rom"] = rom, j["core"] = core, j["options"] = chosen, j["tags"] = tags, j["own"] = own;
     return j;
 }
 Netplay::Start Netplay::Start::from(const Json& j) {
-    Start s{j["run"].str_or(""), j["game"].str_or(""), j["system"].str_or(""), j["rom"].str_or(""), j["core"].str_or(""), {}, j["tags"].as_bool()};
+    Start s{j["run"].str_or(""), j["game"].str_or(""), j["system"].str_or(""), j["rom"].str_or(""), j["core"].str_or(""), {}, j["tags"].as_bool(), j["own"].as_bool()};
     if (j["options"].is_object())
         for (const auto& [key, value] : j["options"].obj())
             if (value.is_string() && s.options.size() < 400) s.options[key] = value.as_string();

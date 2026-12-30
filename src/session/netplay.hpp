@@ -36,6 +36,9 @@ public:
         // Core options. These have to match for all players.
         std::map<std::string, std::string> options;
         bool tags = true;  // The host understands tagged input. Older versions don't.
+        // In the grid of a party (ui/party_grid) everyone plays on their own, so only the game matters.
+        // rom may be empty.
+        bool own = false;
         Json json() const;
         static Start from(const Json& j);
     };

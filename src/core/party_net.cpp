@@ -13,6 +13,7 @@
 //   %<id>|1 <ms>, %<id>|0  direct connection opened or closed
 //   ~<id or *>|...  send through the server, reliable and in order
 //   =<id>|...  send through the fastest path available
+//   !<id>,<id>|...  send only directly, or not at all. Arrives as =<id>|
 // Exits when stdin is closed. `account` is implemented in account_net.cpp.
 #include <curl/curl.h>
 
@@ -117,6 +118,12 @@ bool talk(CURL* curl, std::string& code) {
             else if (line[0] == '-') direct.close();
             else if (line[0] == '=' && bar != std::string::npos) {
                 if (!direct.send(who, line.substr(bar + 1)) && !send(curl, "~" + who + "|=" + line.substr(bar + 1))) return false;
+            } else if (line[0] == '!' && bar != std::string::npos) {
+                const std::string text = line.substr(bar + 1);
+                for (size_t at = 0; at <= who.size();) {
+                    const size_t end = std::min(who.find(',', at), who.size());
+                    direct.send(who.substr(at, end - at), text), at = end + 1;
+                }
             } else if (line[0] == '~' && bar != std::string::npos) {
                 if (!send(curl, line.substr(0, bar + 1) + "." + line.substr(bar + 1))) return false;
             } else if (!send(curl, line)) return false;

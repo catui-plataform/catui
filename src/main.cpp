@@ -228,6 +228,8 @@ static int run(First first, std::vector<std::string> script = {}, const std::str
                     cursor.set(window, app.screen().pointer() && app.input.pointer, app.pointer(), layout.whole(), app.theme().text, app.theme().back, app.time);
                     presenter.draw(app.canvas, layout, app.screen().game(), app.screen().game_place(), w, h, app.screen().game_filter(app), app.screen().frame_gen(app), app.refresh, over.patch);
                     app.frame_gen = presenter.frame_gen();
+                    if (const Frame* game = app.screen().game(); game && game->gpu && app.party_grid.wants())
+                        if (Image small = presenter.peek(*game); !small.empty()) app.party_grid.show(std::move(small), game->shape());
                     const uint64_t t3 = SDL_GetTicksNS();
                     ++drawn;
                     if (!picture.empty() && script_next == script.size() && app.time >= script_at) {

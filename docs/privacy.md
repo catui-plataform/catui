@@ -15,11 +15,20 @@ Some features need the internet. This page explains what each one sends, who rec
 | **Who receives it** | The CATui server, which passes it to the other members of the party |
 | **What is kept** | Only that the party is open and what it is playing, until ten minutes after the last member leaves. While someone without an account is in it, its code is also on the list used to [count who is online](#how-many-people-are-online) |
 
-### Shared games
+### The grid
 
 | | |
 |---|---|
-| **When** | When a party game starts |
+| **When** | While the party is in the grid mode, you have a game open and someone else is looking at the grid |
+| **What is sent** | The picture of your game, without its sound. Not if you turned off "show the game" or your status is hidden |
+| **Who receives it** | The other members of the party, directly. When a direct connection isn't possible, the CATui server passes them a photo about three times per second |
+| **What is kept** | Nothing |
+
+### Direct connections
+
+| | |
+|---|---|
+| **When** | When a party game starts, or a game is opened in the grid |
 | **What is sent** | Your IP address, so that the computers can connect directly to each other |
 | **Who receives it** | The other members of the party, through the CATui server. Cloudflare (`stun.cloudflare.com`) is also contacted to find out your public address |
 

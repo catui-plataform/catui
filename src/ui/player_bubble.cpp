@@ -147,6 +147,11 @@ void draw_friend(App& app, Canvas& c, int cx, int cy, int size, const Friend& f,
     if (status) draw_status(app, c, r, f.status);
 }
 
+void draw_own(App& app, Canvas& c, int cx, int cy, int size) {
+    const Profile* me = app.profiles.active();
+    draw_avatar(c, {cx - size / 2, cy - size / 2, size, size}, me ? me->avatar : Avatar{}, app.look.round(float(size) / 2), me ? &profile_picture(*me) : nullptr, false);
+}
+
 void PlayerBubble::draw_me(App& app, Canvas& c, int x, int y, int size) {
     const Theme& t = app.theme();
     const Level l = level_of(int(std::lround(shown_xp())));

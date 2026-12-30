@@ -40,6 +40,7 @@ Some sections mention the original version of CATui, which was made in Godot. It
 - [Player page](#player-page)
 - [Party](#party)
 - [Shared games](#shared-games)
+- [Grid](#grid)
 - [Party over a game](#party-over-a-game)
 - [Accounts](#accounts)
 - [Connection and server](#connection-and-server)
@@ -829,21 +830,21 @@ It is almost as large as the screen and has three parts, like the friends list i
 
 The content part opens over the screen, with a spring, only for a letter or for something the player has entered (a conversation, the party settings), never for a row that is just focused. Otherwise the page is a bar at the side. When the content part was always open, it was a large empty area explaining buttons.
 
-The shoulder buttons change section from anywhere, and left and right move between the parts. On narrow screens, a chat replaces the list when it is opened.
+The shoulder buttons change section from anywhere, and left and right move between the rail and the list. On narrow screens, a chat replaces the list when it is opened.
 
 ### The list
 
 From top to bottom, the list has:
 
 1. The player. The ring shows the experience, so it is not repeated in text.
-2. The available actions: party, code and new friend. They are always visible, however long the list is. Adding a friend was once the last row, below every friend. On a controller, each has its own button, shown on it, that works from anywhere on the page, because moving to them was slow.
+2. The available actions: create a party, join one and add a friend, each a tile with its icon. They are always visible, however long the list is. In a party they are not needed: the code is on the ticket, and a friend is added from the title of their list. Adding a friend was once the last row, below every friend. On a controller, each has its own button, shown on it, that works from anywhere on the page, because moving to them was slow.
 3. People who are calling.
-4. The party, on one card. Its members are small, with a head and a line in their player colour. The selected one is larger, with its frame and its game.
+4. The party, on one card. Its members are small, with a head and a line in their player colour, in the order of their numbers. The player is one of them, with the tag of the host if they lead, but can't be focused, because there is nothing to do there. The selected one is larger, with its frame and its game.
 5. Friends, in two sections with their counts. The triggers move between sections.
 
 Details:
 
-- The party code is hidden until the player shows it, and is hidden again when the page closes, because many people stream their screen. Copying it does not show it.
+- The party code is only on the ticket (`PartyLobby`), covered until the player presses the stub or its button, and covered again when the page closes, because many people stream their screen. It can't be focused: with it in the way, going from the mode to the button to play took longer. Nothing copies it: it is short enough to read and type, and a button for it on the row of the party only confused.
 - What a friend is playing is shown with the picture of the game, if the player also has it (`draw_game`), both in the list and above a conversation.
 - Everything in the list has the same, almost solid surface. Light tints of each colour over a wallpaper looked like loose pieces.
 - The selection follows a person, not a position in the list (`key_`), so people who arrive or call move the rows without changing it. An invite once closed the chat this way.
@@ -854,7 +855,7 @@ The status is in the options, the third section of the rail, with what the playe
 
 ### Actions
 
-- Ok on a row enters it. On a friend, it opens the conversation. Only Ok does this, never a direction, because right used to call people by accident.
+- Ok on a row enters it. On a friend, it opens the conversation. Only Ok does this, never a direction, because right used to call people by accident. Leaving is only by Back, for the same reason: left at the edge of the ticket or of a chat used to close it.
 - Everything else that can be done with a row is in a menu beside it (`Menu`: invite to the party, remove, by holding), always opened with Edit. No other button does the same.
 - The menu of a friend also opens their profile page (see below), and so does clicking their name above a conversation.
 - Leaving the party is a separate row, the last one on its card and always visible. Ok asks for confirmation.
@@ -900,11 +901,14 @@ It opens in the content part, like a conversation (`ui/friend_page`): the cover,
 
 A party (`core/party`) has at most four members, including the current player, as in the Godot version. Members keep their seat until they leave.
 
-How the party plays (`PartySetup`, `Party::setup`) is a row on the party card, below its name. It opens two choices: the mode, and then the game (`GamePicker`, with games that run on a core). It is asked when the party is created and can be changed at any time by the host, who is the member who has been in the party the longest. The server decides who that is and accepts changes from nobody else. The other members see each change and are told in the chat. Instead of the choices, they see who the host is, and Ok only repeats it. The host has a HOST tag (`draw_tag`, like the console tags) everywhere: in the list, beside the player and on their controller position.
+The party is one row of the list, with its mode and game below its name. It opens a page with two tabs, the chat and how the party plays. They were two rows at first, and it wasn't clear that both were the same party. Tab changes between them, because Q and E are letters while the player types. The tabs and their button are only at the top, always in the same place: the button was also in the hints, where it moved from one tab to the other, and a finger had to look for it. Everything has the same place in every mode, and for the leader and the others. With a controller the shoulders change the tab, the d-pad the mode, and the buttons that choose the game and play work from anywhere on the page and are drawn there.
 
-There are two modes:
+How the party plays (`PartySetup`, `Party::setup`) is the mode and the game (`GamePicker`: in a shared game, only those that run on a core). They are a ticket (`PartyLobby`, `ui/party_lobby`): the art of the game, the mode, and on the stub the code of the party, one letter under the other, with its seats. The code is covered until the player shows it. The mode has its drawing (`draw_sign`) inside a mosaic with a pattern of its own (`draw_tile`), whose tiles turn around when it changes, so there can be any number of them: a mode is a row in `kModes` and those two. It's used once it stays there for a moment (`kWear`), or passing by would change it for everyone. The ticket has the same colors in every theme, like something printed. It is asked when the party is created and can be changed at any time by the host, who is the member who has been in the party the longest. The server decides who that is and accepts changes from nobody else. The other members see each change and are told in the chat. Instead of the choices, they see who the host is, and Ok only repeats it. The host has a HOST tag (`draw_tag`, like the console tags) everywhere: in the list, beside the player and on their controller position.
+
+There are three modes. The server stores the number, so it has to know a new one before it is released (`clean_set` in catui-server).
 
 - **Local co-op**: everyone shares one game, with the controllers of all the members connected to it. See [Shared games](#shared-games).
+- **Grid**: everyone opens the same game, plays their own and sees the screens of the others. See [Grid](#grid).
 - **Online**: the game's own multiplayer. It is not implemented yet and only has its place in the menu.
 
 ## Shared games
@@ -958,6 +962,28 @@ Input goes directly between the computers (`core/direct`: UDP, in `catui_party`)
 A direct connection over the internet reveals each player's IP address to the other. It is therefore used only between friends, and only if the player has not turned it off (`Settings::refuses`, `App::say_net`). With anyone else, only local network addresses are shared, tried and accepted (`Direct::at_home`): the connection is direct on the same network, and goes through the server otherwise. Every message counts there, so guests who need the same frames receive them in a single message. No connection is opened before a game starts.
 
 `CATUI_DIRECT` changes this for tests: `off` uses only the server, and `here` skips the external request for the public address.
+
+## Grid
+
+In the grid (`PartyGrid`, `src/ui/party_grid`) the host opens a game and it opens for everyone, but each one plays their own: only the pictures are shared. It uses the same messages as a shared game (`Netplay::Start::own`), and also reaches who joins later. Since nothing has to stay in sync, every kind of game works, with any core. The same file is preferred, and then one with the same name. Whoever opens another game is still seen. The player's own screen is larger, with those of the others beside it, all the same size (`grid_places`). In portrait they are below it. A setting makes all of them equal instead (`PartyLook::equal`, in the party tab of the game panel): two side by side, three with the first one alone on top, four in 2 x 2.
+
+Every screen has the same shape, between those of the open games, or a GBA next to a SNES would look smaller. What a game doesn't fill has a soft light with its own colors instead of black bars (`PartyGrid::glow_from`). There is no grid while a shared game is open.
+
+- **The pictures go directly between the players**, with the same connections and the same rules about IP addresses as a shared game (`App::say_net`). They are sent with `!`, which `catui_party` drops if there is no direct connection, so they never reach the server by accident.
+- **Through the server there is only a photo** (`LiveEncoder::still`), three per second at most, because every message counts there.
+- **Nothing is sent to someone who isn't looking.** Each member tells the others when their grid is on the screen (`#w`). Versions without the grid never say it, so they don't get anything either.
+- **Whoever hides their game** (`kNoGame`, or the hidden status) doesn't share its picture.
+- There is no sound of the others.
+
+The codec is `gfx/live`. A video codec would need ffmpeg or the hardware of each system. A picture is at most 480 x 272, so those of consoles are sent at their own size.
+
+- Only the blocks that changed are sent, and every packet can be decoded alone. There is no motion compensation: with it, one lost packet would be seen until the next full picture. Here all blocks are sent again every 3 seconds anyway.
+- It takes up to 350 KB/s for each viewer, when everything on the screen moves. If more doesn't fit, the quality goes down first and then the frame rate. The viewers report how many packets were lost, and the worst connection decides for all of them, because everyone gets the same packets.
+- Encoding and decoding run in a thread. Each takes about 2 ms per picture on a PC.
+- A game on the graphics card is scaled down there and read a frame later (`Presenter::peek`), so nothing waits for it. Games shown under the window on Android (`Frame::below`) go back to being drawn by CATui while the grid is visible.
+- On the canvas they are fine images with a `stream` number, which share one texture instead of using a new one for each picture.
+
+`tests/grid.py` plays it with three instances, and `tests/live_sim.cpp` measures the codec with lost packets.
 
 ## Party over a game
 
@@ -1679,7 +1705,7 @@ To test it on a device:
 adb shell am start -n xyz.catui.app/.Main --es test probe --esa args window,/data/data/xyz.catui.app/cache/a.png,home,4
 ```
 
-This runs the script words of `catui window` with separate folders. `adb logcat -s catui` shows how the time of each frame was spent. `libcatui.so mcp`, through `run-as`, runs CATui on the device without a window, which is how a party between it and a computer is tested.
+This runs the script words of `catui window` with separate folders. `--es env "CATUI_PARTY_SERVER=ws://127.0.0.1:8000"` sets variables for it, so with `adb reverse` it can be in a party of a server on the computer. `adb logcat -s catui` shows how the time of each frame was spent. `libcatui.so mcp`, through `run-as`, runs CATui on the device without a window, which is how a party between it and a computer is tested.
 
 ## Windows
 

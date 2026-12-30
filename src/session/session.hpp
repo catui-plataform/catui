@@ -59,6 +59,7 @@ struct Frame {
     // The system shows it under the window, which only needs a hole there (session/underlay).
     bool below = false;
     bool seen() const { return (pixels || gpu || below) && width > 0 && height > 0; }
+    float shape() const { return aspect > 0 ? aspect : height > 0 ? float(width) / float(height) : 0; }
 };
 
 class AudioSink {

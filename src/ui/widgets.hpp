@@ -225,6 +225,8 @@ int hints_height(App& app);
 Rect clock_rect(App& app, int right);
 void draw_clock(App& app, Canvas& c, int right);
 Color player_color(int seat);
+// The place of a player in a party, with its number. back, ink: colors of a free one.
+void draw_seat(Canvas& c, int x, int y, int side, int seat, bool taken, Color back, Color ink);
 int hints_width(App& app, const std::vector<Hint>& hints);
 
 // Popup window with its hints at the bottom. out: opening animation, from 0 to 1. inside: draws the

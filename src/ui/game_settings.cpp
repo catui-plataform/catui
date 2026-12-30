@@ -369,6 +369,11 @@ void GameSettings::party_rows(App& app, std::vector<Row>& out) const {
     auto change = [](auto set) {
         return [set](App& app, int way) { set(app.settings.party_look, way ? way : 1), app.settings.save(); };
     };
+    if (app.party_grid.on(app)) {
+        Row grid{Row::Choice, "grid", look.equal ? tr("iguais", "equal") : tr("minha maior", "mine larger"), look.equal ? tr("todas as telas do mesmo tamanho", "every screen of the same size") : tr("a sua tela em destaque, as outras ao lado", "your screen larger, the others beside it")};
+        grid.change = change([](PartyLook& l, int) { l.equal = !l.equal; });
+        out.push_back(std::move(grid));
+    }
     Row on{Row::Switch, tr("mostrar", "show"), "", app.in_party() ? tr("quem está na party, sobre o jogo", "who is in the party, over the game") : tr("quem está na party, sobre o jogo. você não está em uma agora", "who is in the party, over the game. you are not in one now")};
     on.on = look.on, on.change = change([](PartyLook& l, int) { l.on = !l.on; });
     out.push_back(std::move(on));

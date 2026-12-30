@@ -39,7 +39,9 @@ struct Friend {
 
 struct PartySetup {
     // Coop: one game shared by everyone. Online: the game's own multiplayer (not implemented yet).
-    enum Mode { Coop, Online, kModes } mode = Coop;
+    // Grid: the same game for everyone, each one playing their own and seeing the screens of the others
+    // (ui/party_grid). The server stores the number.
+    enum Mode { Coop, Online, Grid, kModes } mode = Coop;
     std::string game, system;  // Empty if no game was chosen.
     bool operator==(const PartySetup&) const = default;
 };

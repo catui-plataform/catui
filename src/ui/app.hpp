@@ -40,6 +40,7 @@
 #include "ui/dock.hpp"
 #include "ui/notices.hpp"
 #include "ui/page_share.hpp"
+#include "ui/party_grid.hpp"
 #include "ui/party_overlay.hpp"
 #include "ui/player_bubble.hpp"
 #include "ui/player_page.hpp"
@@ -460,6 +461,7 @@ public:
     void play_party();
     void say_net(const std::string& line);
     void join_run();
+    bool plays_run() const { return net || party_grid.plays(); }  // The open game is the one of the party.
     void close_games();
     void end_net();
     const Netplay::Start* party_run() const { return running_ ? &*running_ : nullptr; }
@@ -474,6 +476,7 @@ public:
     PlayerBubble player_bubble;
     PlayerPage player_page;
     PartyOverlay party_overlay;
+    PartyGrid party_grid;
     // Simulates a party event for the debug panel and the `party` command. Returns false if it's
     // unknown.
     bool fake_party(std::string_view what);

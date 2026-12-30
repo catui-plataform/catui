@@ -65,6 +65,10 @@ public class Main extends SDLActivity {
         set("XDG_CONFIG_HOME", new File(mine, "config").getPath());
         set("XDG_DATA_HOME", new File(mine, "data").getPath());
         set("TMPDIR", getCacheDir().getPath());
+        // Variables for that test, like the server of a party.
+        final String given = test != null ? getIntent().getStringExtra("env") : null;
+        for (String one : given != null ? given.split(" ") : new String[0])
+            if (one.indexOf('=') > 0) set(one.substring(0, one.indexOf('=')), one.substring(one.indexOf('=') + 1));
         set("LANG", Locale.getDefault().getLanguage());
         if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) new File(games, "roms").mkdirs();
         else requestPermissions(new String[] {Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE}, 1);

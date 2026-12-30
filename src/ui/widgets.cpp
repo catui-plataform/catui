@@ -752,6 +752,14 @@ Color player_color(int seat) {
     return all[size_t(std::clamp(seat, 0, 3))];
 }
 
+void draw_seat(Canvas& c, int x, int y, int side, int seat, bool taken, Color back, Color ink) {
+    // The digits of the fonts have different widths, so they can't be centered.
+    static const char* const kDigits[4][5] = {{".#.", "##.", ".#.", ".#.", "###"}, {"##.", "..#", ".#.", "#..", "###"}, {"##.", "..#", ".#.", "..#", "##."}, {"#.#", "#.#", "###", "..#", "..#"}};
+    const int n = std::clamp(seat, 0, 3);
+    c.fill_round({x, y, side, side}, taken ? player_color(n) : back, 2);
+    c.mask(kDigits[n], 5, x + (side - 3) / 2, y + (side - 5) / 2, taken ? brand::ink : ink);
+}
+
 static int hint_key_width(App& app, const Hint& h) {
     if (app.input.touching()) return kTouchMark;
     return h.key && !app.input.using_gamepad() ? draw_prompt(app, nowhere(), h.key, 0, 0) : key_width(app, h.act);

@@ -216,8 +216,9 @@ void PartyOverlay::update(App& app, double dt) {
     for (size_t i = 0; i < rows_.size(); ++i) {
         Row& r = rows_[i];
         const bool speaks = r.speaks() || !r.coming.empty();
-        // Over a game that is shown by its own window, only while there is something to read.
-        const bool wanted = open_ && (r.me || !r.here || (app.screen().goes_alone() && !chooses) ? speaks : true);
+        // Over a game that is shown by its own window, or beside their screens (PartyGrid), only while
+        // there is something to read.
+        const bool wanted = open_ && (r.me || !r.here || ((app.screen().goes_alone() || app.party_grid.shown()) && !chooses) ? speaks : true);
         if (open_ && !was && r.in <= 0) r.in = -0.2f * float(i);
         r.in = still() ? float(wanted) : std::clamp(r.in + float(dt) / (wanted ? kIn : -kOut), wanted ? -1.f : 0.f, 1.f);
         talk(app, r, dt), listen(app, r, dt);
@@ -341,11 +342,7 @@ void PartyOverlay::draw_row(App& app, Canvas& c, const Row& r, const Rect& photo
     // A dark line around the color, so it stands out over any game.
     c.fill_round(ring.grown(1), see_through(brand::black, 0.45f), app.look.round(float(kRing) / 2 + 1));
     c.fill_round(ring, player_color(r.me ? app.party.mine : r.who.seat), app.look.round(float(kRing) / 2));
-    if (!r.me) draw_friend(app, c, ring.cx(), ring.cy(), kFace, r.who, false);
-    else {
-        const Profile* me = app.profiles.active();
-        draw_avatar(c, ring.grown(-1), me ? me->avatar : Avatar{}, app.look.round(float(kFace) / 2), me ? &profile_picture(*me) : nullptr, false);
-    }
+    r.me ? draw_own(app, c, ring.cx(), ring.cy(), kFace) : draw_friend(app, c, ring.cx(), ring.cy(), kFace, r.who, false);
     if (!r.level) c.fill_round(ring, see_through(t.panel, 0.55f), app.look.round(float(kRing) / 2));
 }
 

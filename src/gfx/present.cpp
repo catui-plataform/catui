@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "core/platform.hpp"
+#include "gfx/live.hpp"
 
 // Loaded manually, since Windows only exports OpenGL 1.1. Everything is also available in OpenGL ES
 // 3.0 for Android.
@@ -29,7 +30,9 @@
     X(PFNGLDELETETEXTURESPROC, DeleteTextures) X(PFNGLACTIVETEXTUREPROC, ActiveTexture) X(PFNGLUNIFORM1IPROC, Uniform1i) \
     X(PFNGLGENERATEMIPMAPPROC, GenerateMipmap) X(PFNGLDELETEPROGRAMPROC, DeleteProgram) X(PFNGLGETPROGRAMINFOLOGPROC, GetProgramInfoLog) \
     X(PFNGLGENFRAMEBUFFERSPROC, GenFramebuffers) X(PFNGLBINDFRAMEBUFFERPROC, BindFramebuffer) X(PFNGLDISABLEPROC, Disable) \
-    X(PFNGLFRAMEBUFFERTEXTURE2DPROC, FramebufferTexture2D) X(PFNGLDELETEFRAMEBUFFERSPROC, DeleteFramebuffers)
+    X(PFNGLFRAMEBUFFERTEXTURE2DPROC, FramebufferTexture2D) X(PFNGLDELETEFRAMEBUFFERSPROC, DeleteFramebuffers) \
+    X(PFNGLGENBUFFERSPROC, GenBuffers) X(PFNGLBINDBUFFERPROC, BindBuffer) X(PFNGLBUFFERDATAPROC, BufferData) X(PFNGLDELETEBUFFERSPROC, DeleteBuffers) \
+    X(PFNGLMAPBUFFERRANGEPROC, MapBufferRange) X(PFNGLUNMAPBUFFERPROC, UnmapBuffer)
 
 namespace catui {
 namespace gl {
@@ -212,6 +215,7 @@ uniform sampler2D u_canvas;
 uniform vec4 u_band;  // Fine::melt, in canvas pixels
 uniform vec4 u_melt;  // depth, amount at the start and end, horizontal
 uniform float u_panel;
+uniform float u_crisp;  // Fine::stream of a console, with square pixels
 uniform mat3 u_dalton;  // u_sharp 9: color blindness filter (daltonize)
 in vec2 v_uv;
 out vec4 o_color;
@@ -271,7 +275,9 @@ void main() {
             if (abs(hole(cell) - u_index) < 0.5) shown += w.x * w.y * (1.0 - a) * seen(cell);
         }
         if (shown <= 0.0) discard;
-        vec4 c = texture(u_image, mix(u_part.xy, u_part.zw, uv));  // premultiplied alpha
+        vec2 from = mix(u_part.xy, u_part.zw, uv);
+        if (u_crisp > 0.5) from = sharp(from * vec2(textureSize(u_image, 0))) / vec2(textureSize(u_image, 0));
+        vec4 c = texture(u_image, from);  // premultiplied alpha
         ivec2 last = textureSize(u_under, 0) - 1;
         vec4 under = u_clear > 0.5 ? texelFetch(u_under, clamp(ivec2(floor(uv * vec2(last + 1))), ivec2(0), last), 0) : vec4(0.0, 0.0, 0.0, 1.0);
         float a = c.a + under.a * (1.0 - c.a);  // below 1 the backdrop and the glass are visible
@@ -452,6 +458,7 @@ bool Presenter::init(SDL_Window* window) {
     u_rect_ = gl::GetUniformLocation(program_, "u_rect");
     u_size_ = gl::GetUniformLocation(program_, "u_size");
     u_sharp_ = gl::GetUniformLocation(program_, "u_sharp");
+    u_crisp_ = gl::GetUniformLocation(program_, "u_crisp");
     u_backdrop_ = gl::GetUniformLocation(program_, "u_backdrop");
     u_place_ = gl::GetUniformLocation(program_, "u_place");
     u_part_ = gl::GetUniformLocation(program_, "u_part");
@@ -799,6 +806,7 @@ Presenter::~Presenter() {
         if (f.program) gl::DeleteProgram(f.program);
     if (fbo_[0]) gl::DeleteFramebuffers(2, fbo_), gl::DeleteTextures(2, blurred_);
     for (Picture& p : owns_) gl::DeleteTextures(1, &p.texture);
+    if (peek_fbo_[0]) gl::DeleteFramebuffers(2, peek_fbo_), gl::DeleteTextures(2, peek_), gl::DeleteBuffers(1, &peek_pixels_);
     if (plain_) gl::DeleteProgram(plain_);
     if (blur_) gl::DeleteProgram(blur_);
     if (glass_) gl::DeleteProgram(glass_);
@@ -1097,7 +1105,22 @@ void Presenter::draw_fines(const Canvas& canvas, const Layout& l, int ww, int wh
     gl::Uniform1f(u_sharp_, 3);
     for (size_t i = 0; i < fines.size(); ++i) {
         const Fine& f = fines[i];
-        auto it = std::find_if(pictures_.begin(), pictures_.end(), [&](const Picture& p) { return p.image.get() == f.image.get(); });
+        auto it = std::find_if(pictures_.begin(), pictures_.end(), [&](const Picture& p) { return f.stream ? p.stream == f.stream : p.image.get() == f.image.get(); });
+        if (f.stream && (it == pictures_.end() || it->image.get() != f.image.get())) {
+            if (it == pictures_.end()) {
+                Picture p{nullptr, 0, 0, f.stream};
+                gl::GenTextures(1, &p.texture);
+                gl::BindTexture(GL_TEXTURE_2D, p.texture);
+                gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR), gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE), gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                pictures_.push_back(std::move(p)), it = pictures_.end() - 1;
+            }
+            it->image = f.image;
+            gl::BindTexture(GL_TEXTURE_2D, it->texture);
+            gl::PixelStorei(GL_UNPACK_ROW_LENGTH, f.image->w);
+            if (it->w == f.image->w && it->h == f.image->h) gl::TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, it->w, it->h, GL_RGBA, GL_UNSIGNED_BYTE, f.image->px.data());
+            else it->w = f.image->w, it->h = f.image->h, gl::TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, it->w, it->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, f.image->px.data());
+        }
         if (it == pictures_.end()) {
             Picture p{f.image, 0, 0};
             gl::GenTextures(1, &p.texture);
@@ -1128,7 +1151,7 @@ void Presenter::draw_fines(const Canvas& canvas, const Layout& l, int ww, int wh
         gl::Uniform4f(u_place_, f.x, f.y, f.w, f.h);
         gl::Uniform4f(u_part_, f.u0, f.v0, f.u1, f.v1);
         gl::Uniform1f(u_index_, float(i + 1));
-        gl::Uniform1f(u_clear_, f.under ? 1.f : 0.f);
+        gl::Uniform1f(u_clear_, f.under ? 1.f : 0.f), gl::Uniform1f(u_crisp_, f.stream && f.image->h <= 240 ? 1.f : 0.f);
         gl::Uniform4f(u_band_, f.melt.x, f.melt.y, f.melt.w, f.melt.h), gl::Uniform4f(u_melt_, f.melt.deep, f.melt.first, f.melt.last, f.melt.sides ? 1.f : 0.f), gl::Uniform1f(u_panel_, f.panel);
         if (f.under) {
             if (unders_.size() <= i) unders_.resize(i + 1, 0);
@@ -1154,6 +1177,50 @@ void Presenter::swap(bool wait) {
     for (const Imported& i : imported_)
         if (i.image) card::done(static_cast<card::Image>(i.image));
     SDL_GL_SwapWindow(window_);
+}
+
+Image Presenter::peek(const Frame& game) {
+    Image out;
+    if (!peek_fbo_[0]) gl::GenFramebuffers(2, peek_fbo_), gl::GenTextures(2, peek_), gl::GenBuffers(1, &peek_pixels_);
+    gl::BindBuffer(GL_PIXEL_PACK_BUFFER, peek_pixels_);
+    if (peek_asked_.w > 0) {
+        const size_t size = size_t(peek_asked_.w) * size_t(peek_asked_.h) * 4;
+        if (const void* px = gl::MapBufferRange(GL_PIXEL_PACK_BUFFER, 0, GLsizeiptr(size), GL_MAP_READ_BIT)) {
+            out = Image(peek_asked_.w, peek_asked_.h), std::memcpy(out.px.data(), px, size), gl::UnmapBuffer(GL_PIXEL_PACK_BUFFER);
+            for (Color& p : out.px) p |= 0xff000000u;
+        }
+        peek_asked_ = {};
+    }
+    const uint32_t texture = game.gpu ? gpu_texture(game) : 0;
+    const Rect to = live_size(game.width, game.height);
+    if (texture && to.w > 0) {
+        gl::UseProgram(program_), gl::BindVertexArray(vao_), gl::Disable(GL_BLEND), gl::ActiveTexture(GL_TEXTURE0);
+        gl::Uniform1f(u_sharp_, 4), gl::Uniform4f(u_part_, 0, 0, 1, 1), gl::Uniform4f(u_rect_, -1, -1, 2, 2);
+        // A large one goes through double the size first, since each step only averages 2 x 2.
+        const bool twice = game.width > to.w * 2;
+        for (int i = twice ? 0 : 1; i < 2; ++i) {
+            const Rect size{0, 0, to.w * (2 - i), to.h * (2 - i)};
+            gl::BindFramebuffer(GL_FRAMEBUFFER, peek_fbo_[i]);
+            if (peek_size_[i].w != size.w || peek_size_[i].h != size.h) {
+                gl::BindTexture(GL_TEXTURE_2D, peek_[i]);
+                gl::TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, size.w, size.h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+                gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR), gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE), gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                gl::FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, peek_[i], 0);
+                peek_size_[i] = size;
+            }
+            gl::Viewport(0, 0, size.w, size.h);
+            gl::BindTexture(GL_TEXTURE_2D, i && twice ? peek_[0] : texture);
+            gl::DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        }
+        gl::BufferData(GL_PIXEL_PACK_BUFFER, GLsizeiptr(to.w) * to.h * 4, nullptr, GL_STREAM_READ);
+        gl::PixelStorei(GL_PACK_ALIGNMENT, 4);
+        gl::ReadPixels(0, 0, to.w, to.h, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        peek_asked_ = to;
+        gl::Enable(GL_BLEND);
+    }
+    gl::BindBuffer(GL_PIXEL_PACK_BUFFER, 0), gl::BindFramebuffer(GL_FRAMEBUFFER, 0);
+    return out;
 }
 
 Image Presenter::read_back(int w, int h) {

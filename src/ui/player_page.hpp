@@ -23,7 +23,7 @@ struct Notice;
 struct Said;
 struct Hint;
 class TextEntry;
-class GamePicker;
+class PartyLobby;
 class FriendPage;
 class HoldAsk;
 class Menu;
@@ -48,20 +48,22 @@ private:
     enum Place { Together, Letters, Options, kPlaces };
     enum class Part { Rail, List, Body };
     enum class Typing { No, Code, Name, Words };
-    enum class Tool { Open, Enter, Copy, Show, Add, Account };
+    enum class Tool { Open, Enter, Add, Account };
     static std::vector<Tool> tools_of(const App& app);
     static Act button_of(Tool tool);
     void use(App& app, Tool tool);
-    // A row in the list. Tools is the fixed row of buttons above it.
+    // A row in the list. Tools is the fixed row of buttons above it. In a party, whose card has the rest,
+    // it's the title of the friends with the button to add one.
     struct Line {
-        enum Kind { Tools, Call, Ask, All, Setup, Of, Leave, Friend, Letter } kind = Of;
+        enum Kind { Tools, Call, Ask, All, Me, Of, Leave, Friend, Letter } kind = Of;
         std::string key;
         const catui::Friend* who = nullptr;
         const Notice* letter = nullptr;
         std::string title = "";  // Section title above the row, with the number of items.
         int count = 0;
         // Part of the party card.
-        bool member() const { return kind == Setup || kind == Of || kind == Leave; }
+        bool member() const { return kind == Me || kind == Of || kind == Leave; }
+        bool still() const { return kind == Me; }  // Only seen, never in focus.
     };
     std::vector<Line> lines(const App& app) const;
     enum class Choice { Page, Talk, Call, Befriend, Remove, Accept, Refuse, Join, Dismiss, Leave, Clear };
@@ -78,6 +80,7 @@ private:
     bool reads(const App& app) const;  // The selected item has content to show.
     float opened(const App& app) const;
     bool chats(const App& app) const;
+    bool sets(const App& app) const;  // The content is the setup of the party.
     // The content shows the profile page of the selected friend instead of the conversation.
     bool visits(const App& app) const;
     void to_page(App& app);
@@ -97,11 +100,11 @@ private:
     void act_setup(App& app, Act a);
     void to_setup(App& app, bool making = false);
     void draw_setup(App& app, Canvas& c, const Rect& r);
-    void draw_host(App& app, Canvas& c, const Rect& r, const catui::Friend& host);
-    void draw_played(App& app, Canvas& c, const Rect& g, const catui::Friend* host);
-    void draw_places(App& app, Canvas& c, const Rect& r);
-    void draw_begin(App& app, Canvas& c, const Rect& r, bool on);
-    void draw_mode(App& app, Canvas& c, const Rect& r, int mode, bool chosen, bool on);
+    void to_party(App& app);
+    void to_friends(App& app);
+    void turn_tab(App& app);
+    // Title, tabs and code of the party.
+    void draw_title(App& app, Canvas& c, const Rect& r);
     void to_chat(App& app);
     void leave_chat(App& app);
     void scroll_chat(App& app, bool up);
@@ -122,6 +125,8 @@ private:
     void draw_rail(App& app, Canvas& c, const Rect& r);
     void draw_me(App& app, Canvas& c, const Rect& r);
     void draw_tools(App& app, Canvas& c, const Rect& r);
+    void draw_header(App& app, Canvas& c, const Line& l, const Rect& r);  // Title of a group of friends.
+    void draw_add(App& app, Canvas& c, const Line& l, const Rect& r);
     void draw_list(App& app, Canvas& c, const Rect& r);
     int draw_game(App& app, Canvas& c, const std::string& name, int right, int cy, int size);
     void draw_line(App& app, Canvas& c, const Line& l, const Rect& r, bool chosen);
@@ -134,9 +139,6 @@ private:
     void draw_nothing(App& app, Canvas& c, const Rect& r, const char* title, const char* about);
 
     bool open_ = false;
-    // The party code is hidden by default, in case the player is streaming.
-    bool shows_code_ = false;
-    bool made_ = false;  // We created this party, so copy its code once it arrives.
     float out_ = 0;
     bool wide_ = false;
     float wide_t_ = 0;
@@ -191,19 +193,16 @@ struct Row {
     Typing typing_ = Typing::No;
     std::unique_ptr<TextEntry> entry_;
     float typing_t_ = 0;
-    int setup_at_ = 0;
-    float set_t_ = 9;
+    // The party has two tabs, the chat and how it plays.
+    bool setup_ = false;
+    float tab_x_ = 0;
     std::unique_ptr<Menu> menu_;
     std::unique_ptr<HoldAsk> ask_;
     std::string leaving_;
     Rect row_at_;
     std::unique_ptr<FriendPage> page_;
     bool paging_ = false;  // Kept while the content closes, see `visits`.
-    std::unique_ptr<GamePicker> picker_;
-    bool picking_ = false;
-    // Guides the leader through choosing a mode and a game after creating a party.
-    bool making_ = false;
-    bool stacked_ = false;
+    std::unique_ptr<PartyLobby> lobby_;
     EdgeMelt melt_, chat_melt_;
     std::map<std::pair<std::string, int>, Image> games_;
     unsigned games_of_ = 0;  // Changes to the library since games_ was filled.

@@ -133,6 +133,8 @@ struct Fine {
     // panel: opacity of the panel, which the canvas already has over the image.
     Melt melt = {};
     float panel = 0;
+    // Pictures of a video have the same number, so they share a texture. 0 for any other image.
+    int stream = 0;
     float seen(float px, float py) const {
         const float left = melt.seen(px, py);
         return left / std::max(1e-4f, 1 - panel * (1 - left));
@@ -215,7 +217,7 @@ public:
     // Draws a high resolution image (Fine), like `picture`. small is a low resolution copy kept in
     // the canvas.
     void fine(std::shared_ptr<const Image> image, const Image& small, const Rect& r, int radius, float zoom, float dx, float dy, float alpha = 1,
-              const Crop& crop = {});  // small must use the same crop.
+              const Crop& crop = {}, int stream = 0);  // small must use the same crop. With a stream it's stretched to r.
     // Draws an image with transparency, like a logo, stretched to r. small must be the same size as
     // r.
     void fine_clear(std::shared_ptr<const Image> image, const Image& small, const Rect& r, float alpha = 1);

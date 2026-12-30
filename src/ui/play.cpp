@@ -157,10 +157,10 @@ public:
     const GameOptions* game_options() const override { return session_->options(); }
     GameShape shape() const override { return session_->shape(); }
     bool goes_alone() const override { return session_->goes_alone(); }
-    bool show_alone(bool on) override { return session_->show_alone(on && !waiting_ && !paused_ && !leaving_); }
+    bool show_alone(bool on) override { return session_->show_alone(on && !waiting_ && !paused_ && !leaving_ && (!grid_.w || session_->shows_itself())); }
     Rect stats_place() const override { return stats_at_; }
     Session* session() override { return session_.get(); }
-    void show_below(const Session::Place* at) override { session_->show_below(waiting_ || paused_ || leaving_ || shown_ < kIn ? nullptr : at); }
+    void show_below(const Session::Place* at) override { session_->show_below(waiting_ || paused_ || leaving_ || shown_ < kIn || grid_.w ? nullptr : at); }
     void set_game_option(App& app, const std::string& key, const std::string& value) override {
         const GameOptions* all = session_->options();
         if (!all) return;
@@ -185,6 +185,20 @@ public:
     }
 
     void update(App& app, double dt) override {
+        play(app, dt);
+        if (!waiting_ && !leaving_) share(app);
+    }
+    // The others in the grid see our game (PartyGrid).
+    void share(App& app) {
+        grid_ = app.party_grid.shown() && frame_.shape() > 0 ? app.party_grid.place(frame_.shape()) : Rect{};
+        if (grid_.w) app.party_grid.glow(frame_);
+        if (!app.party_grid.wants()) return;
+        // With a window the ones on the graphics card are read by the presenter, which doesn't wait.
+        if (frame_.pixels) app.party_grid.show(frame_);
+        else if (frame_.gpu && !app.visible) app.party_grid.show(session_->grab());
+    }
+
+    void play(App& app, double dt) {
         // External programs and cores with their own threads can't be sped up, and netplay has its own pace.
         const bool fast = session_->fps() > 0 && !session_->own_threads() && !along_;
         touch_.update(app, game_, app.on("play") && !waiting_ && !leaving_ && !app.dock.is_open() && !app.player_page.is_open(), fast);
@@ -352,7 +366,7 @@ public:
         if (waiting_) return c.clear(app.theme().back), card_.draw(app, c, status_, 0);
         const GameView view = view_of(app);
         dark_ = app.settings.dark;
-        under(c, view);
+        under(app, c, view);
         shown_at_ = at_;
         if (paused_ || app.dock.is_seen()) c.fill_round(at_, 0, radius(app, view));
         else if (shown_ < kIn && frame_.gpu) {
@@ -370,6 +384,7 @@ public:
             c.picture(entering_, {at_.cx() - w / 2, at_.cy() - h / 2, w, h}, int(std::lround(float(radius(app, view)) * grow)), 1, 0, 0, alpha);
         // Transparent, so the game is visible below the canvas.
         } else c.fill_round(at_, 0, radius(app, view));
+        if (grid_.w) app.party_grid.draw(app, c);
         touch_.draw(c);
         if (shown_ < kOut) {
             const float under = 0.5f + 0.5f * std::cos(3.14159265f * std::clamp(float(shown_ - 0.065) / 0.295f, 0.f, 1.f));
@@ -423,8 +438,13 @@ private:
     }
     GameView view_of(const App& app) const { return app.settings.view(game_, session_->shape()); }
     std::string building() const { return tr("compilando shaders: ", "building shaders: ") + std::to_string(building_); }
-    int radius(const App& app, const GameView& view) const { return touch_.in_body() ? 2 : is_rounded(view.fit, view.size) ? app.look.game() : 0; }
-    void under(Canvas& c, const GameView& view) {
+    int radius(const App& app, const GameView& view) const { return grid_.w ? app.look.tile() : touch_.in_body() ? 2 : is_rounded(view.fit, view.size) ? app.look.game() : 0; }
+    void under(App& app, Canvas& c, const GameView& view) {
+        if (grid_.w) {
+            at_ = grid_fit(grid_, frame_.shape());
+            background(c);
+            return app.party_grid.draw_under(app, c);
+        }
         if (touch_.in_body() && touch_.plate().w == c.w() && touch_.plate().h == c.h()) {
             const Rect room = touch_.screen();
             at_ = place_game(frame_, Fit::Adjust, kFitSizes.most, room.w, room.h).moved(room.x, room.y);
@@ -432,6 +452,9 @@ private:
         }
         at_ = place_game(frame_, view.fit, view.size, c.w(), c.h());
         if (view.fit == Fit::Fill || own_program()) return c.clear(brand::black);
+        background(c);
+    }
+    void background(Canvas& c) {
         if (back_.w != c.w() || back_.h != c.h() || back_dark_ != dark_) back_ = game_background(c.w(), c.h(), back_dark_ = dark_);
         c.restore(back_);
     }
@@ -466,7 +489,7 @@ private:
         const GameView view = view_of(app);
         Canvas around;
         around.resize(app.canvas.w(), app.canvas.h());
-        under(around, view);
+        under(app, around, view);
         app.close_game_juice(around.image(), paused_ ? still_ : copy(session_->grab()), at_, radius(app, view));
         app.show(make_back(app, back_to_, game_.path));
     }
@@ -497,6 +520,7 @@ private:
     bool dark_ = true, back_dark_ = true;
     Rect at_;  // Position in canvas pixels.
     Rect shown_at_;  // Smaller than at_ during the opening animation.
+    Rect grid_;  // Place of our game among those of the party, empty if it's alone.
     Rect stats_at_;  // Of the performance stats, empty if off.
     unsigned building_ = 0;  // Shaders, as last shown.
     double told_ = 0;

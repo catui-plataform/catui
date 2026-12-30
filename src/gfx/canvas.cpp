@@ -538,7 +538,7 @@ void Canvas::picture(const Image& src, const Rect& r, int radius, float zoom, fl
 }
 
 void Canvas::fine(std::shared_ptr<const Image> image, const Image& small, const Rect& r, int radius, float zoom, float dx, float dy, float alpha,
-                  const Crop& crop) {
+                  const Crop& crop, int stream) {
     if (small.empty() || alpha <= 0 || r.w < 1 || r.h < 1) return;
     // Images with transparency can't be drawn below the canvas, they would show black. Blend them
     // instead.
@@ -549,7 +549,8 @@ void Canvas::fine(std::shared_ptr<const Image> image, const Image& small, const 
     f.image = std::move(image);
     f.w = float(r.w) * zoom, f.h = float(r.h) * zoom;
     f.x = float(r.x) + float(r.w) / 2 + dx - f.w / 2, f.y = float(r.y) + float(r.h) / 2 + dy - f.h / 2;
-    crop_part(crop, float(r.w) / float(r.h), float(f.image->w) / float(f.image->h), f.u0, f.v0, f.u1, f.v1);
+    f.stream = stream;
+    if (!stream) crop_part(crop, float(r.w) / float(r.h), float(f.image->w) / float(f.image->h), f.u0, f.v0, f.u1, f.v1);
     fines_.push_back(std::move(f));
     const uint8_t id = uint8_t(fines_.size());
     const uint32_t seen = uint32_t(std::clamp(alpha, 0.f, 1.f) * 255 + 0.5f);
