@@ -166,7 +166,8 @@ protected:
     }
     void light_backdrop(App& app, const Canvas& c) override { settle(app, c), room_.light_waves(app, {int(lit_.x), int(lit_.y), int(lit_.w), int(lit_.h)}, entrance_); }
     virtual void draw_around(App& app, Canvas& c) {
-        entrance_.piece(c, clock_rect(app, panel_.right()).grown(14), turn::clock, [&](Canvas& on) { draw_clock(app, on, panel_.right()); });
+        const int right = c.w() - margin(c);
+        entrance_.piece(c, clock_rect(app, right).grown(14), turn::clock, [&](Canvas& on) { draw_clock(app, on, right); });
         draw_foot(app, c, c.h() - 18);
         // When the dock is open, the app draws the player bubble instead. Skip it during the
         // opening animation, so it isn't blurred twice.
@@ -737,6 +738,9 @@ protected:
         draw_focus_gliding(app, c, lit_layer_, lit, r, radius);
     }
 
+    // Of the clock and of the hints, on both sides.
+    int margin(const Canvas& c) const { return c.w() < 560 ? std::min(panel_.x, 6) : c.h() < Screen::kLines ? std::min(panel_.x, 24) : panel_.x; }
+
     // Positions only depend on the window size and the widest possible hints, so nothing moves when
     // the focus changes.
     void draw_foot(App& app, Canvas& c, int bottom) {
@@ -747,7 +751,7 @@ protected:
         const std::string where = std::to_string(page_ + 1) + "/" + std::to_string(n);
         const int w = (n <= 12 ? n * 9 - 4 : Canvas::text_width(std::to_string(n) + "/" + std::to_string(n))) + 16;
         const int widest = std::max({hints_width(app, play), hints_width(app, set), hints_width(app, choose), hints_width(app, add), hints_width(app, done)});
-        const int from = c.w() < 560 ? std::min(panel_.x, 6) : c.h() < Screen::kLines ? std::min(panel_.x, 24) : panel_.x, to = std::max(c.w() - from, std::min(widest, c.w()) - 1);
+        const int from = margin(c), to = std::max(c.w() - from, std::min(widest, c.w()) - 1);
         const bool above = c.w() / 2 + w / 2 + key > to - widest;
         const bool apart = from + hints_width(app, menu) + 4 > to - widest;
 
