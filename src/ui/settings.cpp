@@ -1623,6 +1623,12 @@ public:
             else gone_ = trail(app).back(), option_ = path_.back(), path_.pop_back(), turn_page(-1, true);
             return app.mixer.sfx("back");
         }
+        if (parts()[size_t(part_)].about) {
+            if (a != Act::Up && a != Act::Down) return;
+            const float to = std::clamp(list_to_ + (a == Act::Down ? 1.f : -1.f) * kRoll, 0.f, float(list_most_));
+            if (to != list_to_) list_to_ = to, app.mixer.sfx("nav");
+            return;
+        }
         const std::vector<Option> options = page(app);
         if (option_ < 0 || option_ >= int(options.size())) return;
         const Option& o = options[size_t(option_)];
@@ -1751,6 +1757,8 @@ public:
                 focus_y_ = float(focus_to_), focus_x_ = float(focus_x_to_), focus_w_ = float(focus_w_to_), focus_h_ = float(focus_h_to_), focus_snap_ = false;
                 list_scroll_ = list_to_;
             }
+        } else if (parts()[size_t(part_)].about) {
+            list_to_ = std::min(list_to_, float(list_most_));
         } else if (!inside() && !list_rolled_) {
             list_to_ = 0;
         }
@@ -2017,7 +2025,7 @@ private:
         const Part& part = parts()[size_t(part_)];
         draw_panel(app, c, body);
         if (inside() && (visuals_ || own_)) app.spots.wheel(c, body, Act::Up, Act::Down);
-        else if (!part.about) app.spots.roll(c, body, [this](float by) { list_rolled_ = true, list_to_ = std::clamp(list_to_ - by * kRoll, 0.f, float(list_most_)); }, kRoll);
+        else app.spots.roll(c, body, [this](float by) { list_rolled_ = true, list_to_ = std::clamp(list_to_ - by * kRoll, 0.f, float(list_most_)); }, kRoll);
         const bool titled = tall_head(app);
         const int head = titled ? 45 : 25;
         titled ? draw_title_of(app, c, body, head) : draw_trail(app, c, body);
@@ -2028,7 +2036,7 @@ private:
         body_melt_.keep(c, ends);
         Scrolled left;
         auto content = [&](Canvas& on, const Rect& at) {
-            if (part.about) draw_about(app, on, at);
+            if (part.about) left = draw_about(app, on, at);
             else if (visuals_) draw_visuals(app, on, at);
             else if (own_) own_->draw(app, on, at);
             else {
@@ -2053,7 +2061,7 @@ private:
             c.reset_clip();
         }
         if (own_) left = {own_->above(), own_->below()};
-        if (part.about || visuals_) return;
+        if (visuals_) return;
         body_melt_.draw(c, left.above, left.below);
         if (inside_)
             draw_more_beside(app, c, list.right() - taken, beside ? list.right() - kBeside : body.right(), list, left.above, left.below);
@@ -2072,7 +2080,7 @@ private:
         const int at = first(options_of(app, parts()[size_t(to)]));
         option_ = std::max(0, at);
         inside_ = enter || (inside_ && !changed && at >= 0);
-        if (changed) list_scroll_ = 0, inside_ = enter;
+        if (changed) list_scroll_ = list_to_ = 0, inside_ = enter;
     }
     std::vector<Option> page(App& app) const {
         std::vector<Option> options = options_of(app, parts()[size_t(part_)]);
@@ -2556,13 +2564,16 @@ private:
         }
     }
 
-    void draw_about(App& app, Canvas& c, const Rect& list) {
+    Scrolled draw_about(App& app, Canvas& c, const Rect& list) {
         const Theme& t = app.theme();
         static const Image art = load_image(asset_path("icon/catui-art.png").string());
         const int columns = list.w < 300 ? 1 : 2, lines = 6 / columns;
         // Distribute the free height between the card and the rows.
-        const int least = columns == 1 ? 14 : 22, spare = std::max(0, list.h - 72 - 8 - lines * least - 14);
-        const Rect card{list.x, list.y, list.w, 72 + spare / 3};
+        const int least = columns == 1 ? 14 : 22, high = 72 + 8 + lines * least + 14, spare = std::max(0, list.h - high);
+        list_most_ = std::max(0, high - list.h);
+        const int moved = std::min(int(std::lround(list_scroll_)), list_most_);
+        c.set_clip(list.grown(6));
+        const Rect card{list.x, list.y - moved, list.w, 72 + spare / 3};
         const int down = (card.h - 72) / 2;
         draw_panel(app, c, card);
         c.fill_round(card.grown(-1), see_through(app.look.accent, 0.07f), std::max(0, app.look.panel() - 1));
@@ -2588,7 +2599,7 @@ private:
                                         {tr("memória", "memory"), s.memory},
                                         {tr("tela", "display"), display},
                                         {"runtime", s.runtime + " // opengl 3.3"}};
-        const Rect facts{list.x, card.bottom() + 8, list.w, std::max(lines * least + 14, list.bottom() - card.bottom() - 8)};
+        const Rect facts{list.x, card.bottom() + 8, list.w, std::max(high, list.h) - card.h - 8};
         const int pitch = (facts.h - 14) / lines, tall = columns == 1 ? 5 : 15;
         draw_panel(app, c, facts);
         const int column = (facts.w - 28 - (columns - 1) * 8) / columns;
@@ -2608,6 +2619,8 @@ private:
                 c.text(r.x + 5, r.y + 4, hz, t.dim);
             }
         }
+        c.reset_clip();
+        return {moved, list_most_ - moved};
     }
 
     int part_ = 0, option_ = 0, list_most_ = 0;
