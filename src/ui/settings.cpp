@@ -1242,7 +1242,7 @@ void draw_touch_preview(App& app, Canvas& c, const Rect& r) {
     draw_panel(app, c, at.grown(3)), c.picture(shown, at, app.look.key(), 1, 0, 0);
     c.text_center(r.cx(), at.bottom() + 10, look.body ? tr("com o corpo", "with the body") : tr("só os botões", "buttons alone"), app.look.accent);
     int y = at.bottom() + 24;
-    for (const std::string& line : wrap(tr("por enquanto o snes, o gba, o psp, o ps1, o ps2 e o switch têm corpo. os outros usam os botões sobre o jogo", "for now the snes, the gba, the psp, the ps1, the ps2 and the switch have a body. the others use the buttons over the game"), r.w, Font::Thin))
+    for (const std::string& line : wrap(tr("por enquanto o snes, o mega drive, o gba, o psp, o ps1, o ps2 e o switch têm corpo. os outros usam os botões sobre o jogo", "for now the snes, the mega drive, the gba, the psp, the ps1, the ps2 and the switch have a body. the others use the buttons over the game"), r.w, Font::Thin))
         c.text_center(r.cx(), y, line, app.theme().dim, Font::Thin), y += 9;
 }
 

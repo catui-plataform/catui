@@ -202,6 +202,36 @@ public:
         key(TouchPad::Kind::Menu, circle(inner - 15, 70, 15), small, kHome), key(TouchPad::Kind::Hurry, circle(w - inner + 15, 70, 15), small, kHurry);
     }
 
+    void megadrive() {
+        const Color body = rgb(0x1f1f23), dish = rgb(0x29292e), well = rgb(0x1a1a1e), button = rgb(0x3b3b42), small = rgb(0x46464e), red = rgb(0xc9302c), print = rgb(0xb4b4bc);
+        constexpr float kMargin = 8, kHigh = 178;
+        const float side = std::max(150.f, (w - 438) / 2), edge = side - 9, inner = edge - kMargin, left = edge / 2, right = w - left, m = std::min(1.f, (left - 10) / 77);
+        // Two slanted rows, A B C under X Y Z. i goes from -1 to 1.
+        auto lower = [&](int i) { return std::pair{right + float(i) * 48 * m, kHigh + (21 - float(i) * 22) * m}; };
+        auto upper = [&](int i) { return std::pair{right + (float(i) * 45 - 9) * m, kHigh - (31 + float(i) * 20.5f) * m}; };
+        body_ = true;
+        case_of(body, 0.16f, -0.24f);
+        ribs(30, 13, inner - 68, 7, body), ribs(w - inner + 38, 13, inner - 72, 7, body);
+        plate_.fill(circle(left, kHigh, 78 * m), red, 1);
+        plate_.plastic(circle(left, kHigh, 75.5f * m), dish, {0.14f, -0.16f, 6, 0.4f, 0.25f}), plate_.recess(circle(left, kHigh, 65 * m), dish, 0.16f, 0.2f);
+        plate_.recess(pill(lower(0).first, lower(0).second, 158 * m, 54 * m, -24.6f), well, 0.2f, 0.22f), plate_.recess(pill(upper(0).first, upper(0).second, 138 * m, 41 * m, -24.5f), well, 0.2f, 0.22f);
+        lens({side - 7, 10, w - 2 * side + 14, 340}, {10, 10, 10, 10}, rgb(0x0e0e11));
+        room({side, 17, w - 2 * side, 326});
+        print_at(left, 332, "MODE", print), print_at(right, 332, "START", print);
+        lamp(w - 18, 25, rgb(0xff4a3f));
+        ready();
+        cross(left, kHigh, 112 * m, 37 * m, button);
+        // Where genesis_plus_gx and picodrive read them.
+        constexpr struct { Pad low, high; const char *low_name, *high_name; } kColumns[] = {{Pad::Y, Pad::L, "A", "X"}, {Pad::B, Pad::X, "B", "Y"}, {Pad::A, Pad::R, "C", "Z"}};
+        for (int i = 0; i < 3; ++i) {
+            const auto [x, y] = lower(i - 1);
+            const auto [high_x, high_y] = upper(i - 1);
+            key(kColumns[i].low, circle(x, y, 22 * m), red, 4, true, kColumns[i].low_name), key(kColumns[i].high, circle(high_x, high_y, 16 * m), small, 4, true, kColumns[i].high_name);
+        }
+        key(Pad::Select, pill(left, 306, 46, 17), small, 3, false), key(Pad::Start, pill(right, 306, 46, 17), small, 3, false);
+        key(TouchPad::Kind::Menu, circle(inner - 15, 25, 15), small, kHome), key(TouchPad::Kind::Hurry, circle(w - inner + 15, 25, 15), small, kHurry);
+    }
+
     // The Switch and the Switch 2. They follow the theme: black with a color around each stick, or white.
     void joycons(bool dark) {
         const Color body = dark ? rgb(0x2a2b31) : rgb(0xdfe1e6), button = dark ? rgb(0x3a3c45) : rgb(0x24252b), shoulder = dark ? rgb(0x474952) : rgb(0x34363e);
@@ -494,7 +524,7 @@ const char* name_of(TouchLook::Show show) {
 }
 
 bool TouchPad::has_body(const System* system) {
-    static constexpr const char* kBodies[] = {"snes", "gba", "psp", "ps1", "ps2", "switch", "switch2"};
+    static constexpr const char* kBodies[] = {"snes", "megadrive", "gba", "psp", "ps1", "ps2", "switch", "switch2"};
     return system && std::any_of(std::begin(kBodies), std::end(kBodies), [&](const char* id) { return std::strcmp(system->id, id) == 0; });
 }
 bool TouchPad::plays(const System* system) { return kit_of(system) != nullptr; }
@@ -509,6 +539,7 @@ void TouchPad::make(const System* system, const Wear& wear, const TouchLook& loo
     else if (std::strcmp(system->id, "gba") == 0) maker.gba();
     else if (std::strcmp(system->id, "psp") == 0) maker.psp();
     else if (std::strcmp(system->id, "snes") == 0) maker.snes(wear.dark);
+    else if (std::strcmp(system->id, "megadrive") == 0) maker.megadrive();
     else if (std::strcmp(system->id, "ps1") == 0) maker.ps1(wear.wide, wear.dark);
     else if (std::strcmp(system->id, "ps2") == 0) maker.ps2(wear.wide);
     else maker.joycons(wear.dark);

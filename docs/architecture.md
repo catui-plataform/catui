@@ -386,7 +386,7 @@ The controller pictures in `assets/pads` are pixel art made from the drawings us
 
 `TouchPad` (`ui/touch_pad`) is what a game is played with on a touch screen. It belongs to the `play` screen and has two modes:
 
-- **Console body.** The whole screen looks like the console, with the game in its place. Only the SNES, the GBA, the PSP, the PS1, the PS2 and the Switch (1 and 2) have one (`TouchPad::has_body`), all in landscape, because CATui is always used that way. On a screen too narrow for a body (`kNarrowest`), the buttons alone are used. Those of the PS1 and the PS2 are the same shape (`dual_shock`) and follow the one of the game: the sides are narrower in 16:9 than in 4:3. The SNES, the PS1 and the Switch follow the theme, dark or light.
+- **Console body.** The whole screen looks like the console, with the game in its place. Only the SNES, the Mega Drive, the GBA, the PSP, the PS1, the PS2 and the Switch (1 and 2) have one (`TouchPad::has_body`), all in landscape, because CATui is always used that way. On a screen too narrow for a body (`kNarrowest`), the buttons alone are used. Those of the PS1 and the PS2 are the same shape (`dual_shock`) and follow the one of the game: the sides are narrower in 16:9 than in 4:3. The SNES, the PS1 and the Switch follow the theme, dark or light.
 - **Buttons alone**, see-through, over the game. `kKits` says which ones each console has. PC games have none.
 
 How it works:
