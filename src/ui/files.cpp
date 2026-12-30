@@ -249,6 +249,8 @@ public:
         if (edit_.take_changed()) thumbs_.clear(), games_.clear(), ++state_;
         const int columns = grid(app) ? columns_ : 1, line = at_ / columns;
         scroll_ = follow(scroll_, roll_.to(at_, std::clamp(scroll_, float(line - seen_ + 1), float(line))), dt, 16);
+        if (const Span place = span_of(place_); place.bottom > place.top)
+            side_scroll_ = follow(side_scroll_, side_roll_.to(place_, std::clamp(side_scroll_, float(std::min(place.top, place.bottom - side_h_)), float(place.top))), dt, 16);
         lit_ = follow(lit_, float(at_), dt, 26);
         for (auto& [path, thing] : games_) thing.update(focus() && focus()->e.path == path, dt);
         if (weighing_.valid() && weighing_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) weighed(weighing_.get());
@@ -266,7 +268,7 @@ public:
         Still::Key key;
         if (apart_)
             key = {c.w(), c.h(), app.settings.dark, app.look.version, int(std::hash<std::string>{}(app.settings.tint)), portuguese(), app.input.using_gamepad(), app.input.touching(),
-                   int(std::hash<std::string>{}(app.input.prompt(Act::Back))), up, state_, at_, int(std::lround(scroll_ * float(grid(app) ? kCellH : kRow))), side_scroll_, busy(), !undo_.empty(), games_in_,
+                   int(std::hash<std::string>{}(app.input.prompt(Act::Back))), up, state_, at_, int(std::lround(scroll_ * float(grid(app) ? kCellH : kRow))), int(std::lround(side_scroll_)), busy(), !undo_.empty(), games_in_,
                    int(app.file_hand.files.size()), app.file_hand.cut};
         app.spots.still(back_, back_spots_, c, key, [&] {
             draw_pattern(app, c);
@@ -868,17 +870,13 @@ private:
         draw_key(app, c, Act::NextPage, r.right() - 6 - key_width(app, Act::NextPage), r.y + 6);
         if (names) c.text_center(r.cx(), r.y + 10, tr("lugares", "places"), app.look.accent);
         const Rect list{r.x + 5, r.y + 24, r.w - 10, r.h - 29};
-        int all = 0, top = 0, bottom = 0;
-        for (size_t i = 0; i < places_.size(); ++i) {
-            if (int(i) == place_) top = all;
-            all += high_of(i);
-            if (int(i) == place_) bottom = all;
-        }
-        side_scroll_ = std::clamp(std::clamp(side_scroll_, bottom - list.h, top), 0, std::max(0, all - list.h));
+        const int most = std::max(0, span_of(int(places_.size()) - 1).bottom - list.h), moved = std::clamp(int(std::lround(side_scroll_)), 0, most);
+        side_h_ = list.h;
+        side_roll_.area(app, c, r, 1, float(most), float(moved));
         side_melt_.keep(c, list);
         const Rect was = c.clip();
         c.set_clip(intersect(was, list));
-        int y = list.y - side_scroll_;
+        int y = list.y - moved;
         for (size_t i = 0; i < places_.size(); y += high_of(i), ++i) {
             const Place& p = places_[i];
             const bool on = int(i) == place_;
@@ -900,7 +898,13 @@ private:
             c.fill_round({whole.x, whole.y, std::max(2, int(float(whole.w) * full)), 3}, full > 0.88f ? rgb(0xff8a4c) : app.look.accent, 1);
         }
         c.set_clip(was);
-        side_melt_.draw(c, side_scroll_, std::max(0, all - list.h - side_scroll_));
+        side_melt_.draw(c, moved, most - moved);
+    }
+    struct Span { int top = 0, bottom = 0; };
+    Span span_of(int place) const {
+        Span at;
+        for (int i = 0; i <= place && i < int(places_.size()); ++i) at.top = at.bottom, at.bottom += high_of(size_t(i));
+        return at;
     }
     int high_of(size_t i) const { return (places_[i].size ? kDevice : kPlace) + (i && places_[i].device && !places_[i - 1].device ? 7 : 0); }
 
@@ -1157,12 +1161,12 @@ private:
     std::vector<int> shown_;  // Of rows_, in order.
     std::set<fs::path> marks_;
     bool readable_ = true;
-    int at_ = 0, columns_ = 1, seen_ = 1, side_scroll_ = 0;
+    int at_ = 0, columns_ = 1, seen_ = 1, side_h_ = 1000;
     int state_ = 0;  // Changes with anything that is drawn.
     bool apart_ = false;  // The item in focus is drawn over the rest, which is kept.
     Still back_;
     Spots::Kept back_spots_;
-    float scroll_ = 0, lit_ = 0, held_ = 0, came_ = 0, time_ = 0, look_next_ = 2;
+    float scroll_ = 0, side_scroll_ = 0, lit_ = 0, held_ = 0, came_ = 0, time_ = 0, look_next_ = 2;
     Stop stop_ = std::make_shared<std::atomic<bool>>(false), count_stop_ = std::make_shared<std::atomic<bool>>(false), weigh_stop_ = std::make_shared<std::atomic<bool>>(false);
     std::future<Loaded> coming_;
     std::vector<std::future<Loaded>> old_;
@@ -1186,7 +1190,7 @@ private:
     FileView view_;
     WordsEdit words_;
     HoldAsk erase_;
-    ListRoll roll_;
+    ListRoll roll_, side_roll_;
     EdgeMelt melt_, side_melt_;
     Entrance entrance_;
 };
