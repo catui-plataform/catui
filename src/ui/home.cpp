@@ -86,11 +86,10 @@ public:
         pull(app);
         if (!pulling_) slide_ += (float(page_) - slide_) * (1 - std::exp(-14 * float(dt)));
         if (!pulling_ && std::fabs(slide_ - float(page_)) < 0.002f) slide_ = float(page_);
-        glow_ = catui::still() ? float(lights()) : follow(glow_, lights() ? 1.f : 0.f, dt, lights() ? 9 : 16), left_.glow = catui::still() ? 0 : follow(left_.glow, 0, dt, 16);
-        light_ = catui::still() ? float(!away_) : follow(light_, away_ ? 0.f : 1.f, dt, 9);
+        fade(glow_, lights(), dt, lights() ? 9 : 16), fade(left_.glow, false, dt, 16), fade(room_.amount, !away_, dt, 9);
         for (Glide& g : glide_) g.x = follow(g.x, 0, dt, 18), g.y = follow(g.y, 0, dt, 18), g.w = follow(g.w, 0, dt, 18), g.h = follow(g.h, 0, dt, 18);
-        light_x_ = follow(light_x_, float(focus_rect().right()), dt, 22);
-        if (const Rect f = focus_rect(); !lit_set_ || moving_) lit_ = {float(f.x), float(f.y), float(f.w), float(f.h)}, lit_set_ = unit_ > 0;
+        light_x_ = lit_set_ ? follow(light_x_, float(focus_rect().right()), dt, 22) : float(focus_rect().right());
+        if (const Rect f = focus_rect(); !lit_set_ || moving_) lit_ = {float(f.x), float(f.y), float(f.w), float(f.h)}, lit_set_ = unit_ > 0 && !away_;  // it comes back in place, without gliding from the last tile
         else lit_ = {follow(lit_.x, float(f.x), dt, 22), follow(lit_.y, float(f.y), dt, 22), follow(lit_.w, float(f.w), dt, 22), follow(lit_.h, float(f.h), dt, 22)};
         cross_edge(app, dt);
         const int tile = focused();
@@ -165,7 +164,7 @@ protected:
             entrance_.piece(c, panel.grown(14), turn::panel, [&](Canvas& on) { draw_panel(app, on, panel); });
         });
     }
-    void light_backdrop(App& app, const Canvas& c) override { settle(app, c), room_.light_waves(app, {int(lit_.x), int(lit_.y), int(lit_.w), int(lit_.h)}, entrance_, light_); }
+    void light_backdrop(App& app, const Canvas& c) override { settle(app, c), room_.light_waves(app, {int(lit_.x), int(lit_.y), int(lit_.w), int(lit_.h)}, entrance_); }
     virtual void draw_around(App& app, Canvas& c) {
         entrance_.piece(c, clock_rect(app, panel_.right()).grown(14), turn::clock, [&](Canvas& on) { draw_clock(app, on, panel_.right()); });
         draw_foot(app, c, c.h() - 18);
@@ -193,7 +192,7 @@ protected:
         casinos_.resize(layout_.tiles().size());
     }
     bool is_still() const {
-        return slide_ == float(page_) && only_focus_moves(near_, focused()) && !launching_.running() &&
+        return slide_ == float(page_) && room_.amount == float(!away_) && only_focus_moves(near_, focused()) && !launching_.running() &&
                std::all_of(glide_.begin(), glide_.end(), [](const Glide& g) { return g.still(); });
     }
     int focused() const { return layout_.at(page_, at_.x, at_.y); }
@@ -244,6 +243,11 @@ protected:
         return {r.x + x, r.y + y, r.w + int(std::lround(g.w)), r.h + int(std::lround(g.h))};
     }
     Rect landing(int& radius) const override { return radius = -1, unit_ && focused() >= 0 ? focus_rect() : Rect{}; }
+    // follow() is for pixels, and would skip the end of a fade.
+    static void fade(float& now, bool on, double dt, float speed) {
+        const float to = on ? 1.f : 0.f, next = to + (now - to) * std::exp(-speed * float(dt));
+        now = catui::still() || std::fabs(next - to) < 0.01f ? to : next;
+    }
     bool lights() const { return !pulling_ && !away_; }  // The focus is seen.
     int pitch() const { return panel_.w + (peeks_ ? kBeside : 0); }
     int slid(int page) const { return int(std::lround((float(page) - slide_) * float(pitch()))); }
@@ -529,7 +533,7 @@ protected:
     }
     void draw_home(App& app, Canvas& c) {
         settle(app, c);
-        const int light = away_ ? -c.w() : int(light_x_) - unit_;
+        const int light = int(light_x_) - unit_;
         const Rect panel = panel_;
         // Cache the background and the static tiles.
         scene_.draw(c, entrance_.done() && is_still() ? room_key(app, c, light) : Still::Key{}, [&] {
@@ -817,7 +821,7 @@ protected:
     bool peeks_ = false, pulling_ = false;
     bool away_ = false;  // Nothing has the focus, after a press outside the tiles.
     // The focus fades when the page is moved. left_ is the one of the page that is leaving.
-    float glow_ = 1, light_ = 1;  // light_: of the background around it.
+    float glow_ = 1;
     struct { Rect at; int page = 0; float glow = 0; } left_;
     float pull_ = 0;  // How far a finger moved the page, in pixels.
     Entrance entrance_;

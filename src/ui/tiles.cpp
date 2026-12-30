@@ -24,12 +24,12 @@ void Room::update(App& app, const Game* chosen, double dt) {
 }
 Still::Key Room::key(App& app, const Canvas& c, const Rect& panel, int x) const {
     Still::Key key{c.w(), c.h(), panel.y, panel.h, app.settings.dark, app.look.version};
-    if (!app.settings.wallpaper.file.empty()) key.insert(key.end(), {x / 8, int(light_[0]) / 4, int(light_[1]) / 4, int(light_[2]) / 4});
+    if (!app.settings.wallpaper.file.empty()) key.insert(key.end(), {x / 8, int(light_[0]) / 4, int(light_[1]) / 4, int(light_[2]) / 4, int(amount * 32)});
     return key;
 }
-float Room::strength(const App& app, const Entrance& entrance) const { return app.look.room * entrance.seen(turn::panel); }
-void Room::light_waves(App& app, const Rect& focus, const Entrance& entrance, float amount) const {
-    app.wave_light = {light(), float(focus.cx()), float(focus.cy()), strength(app, entrance) * amount, app.time};
+float Room::strength(const App& app, const Entrance& entrance) const { return app.look.room * amount * entrance.seen(turn::panel); }
+void Room::light_waves(App& app, const Rect& focus, const Entrance& entrance) const {
+    app.wave_light = {light(), float(focus.cx()), float(focus.cy()), strength(app, entrance), app.time};
 }
 void Room::draw(App& app, Canvas& c, const Rect& panel, int x, Entrance& entrance, bool paneled) {
     Still::Key same = entrance.done() ? key(app, c, panel, x) : Still::Key{};
