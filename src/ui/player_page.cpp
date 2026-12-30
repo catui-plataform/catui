@@ -20,6 +20,7 @@ static constexpr int kWidest = 720, kRail = 40, kList = 214, kNarrow = 480;
 static constexpr int kCover = 44, kFace = 45, kTop = 6 + kCover + 36;
 static constexpr int kRow = 31, kGap = 3, kMember = 21, kMemberOpen = 35, kTools = 45, kTitle = 15, kAdd = 16, kMargin = 8, kHead = 30, kField = 24;
 static constexpr float kGone = 0.32f;
+static constexpr float kOpened = 0.6f;  // Light of the row whose content has the focus.
 static constexpr int kOptionsHead = 90, kOptionsGap = 3;  // The options after the status, below kOptionsHead.
 static constexpr int kWritten = 11, kSong = 54, kSongWide = 226, kSongRim = 4;
 static const char* const kOut[7] = {"####.....", "#.....#..", "#......#.", "#..######", "#......#.", "#.....#..", "####....."};
@@ -854,7 +855,10 @@ void PlayerPage::point_at(App& app, const Canvas& c, const Rect& r, const std::s
         app.spots.add(c, r, point);
         if (tool < 0) app.spots.right([](App& app) { Spots::press(app, Act::Edit); });
     }
-    else app.spots.add(c, r, nullptr, [this, point](App& app) { to_list(app), point(app), Spots::press(app, Act::Ok); });
+    else {
+        app.spots.add(c, r, nullptr, [this, point](App& app) { to_list(app), point(app), Spots::press(app, Act::Ok); });
+        if (tool < 0 && !menu_->is_open() && !ask_->is_open()) app.spots.right([this, point](App& app) { to_list(app), point(app), Spots::press(app, Act::Edit); });
+    }
 }
 
 static const char* const kNewFriend[7] = {"..##.....", ".####....", ".####..#.", "..##..###", ".####..#.", "######...", "######..."};
@@ -958,10 +962,11 @@ void PlayerPage::draw_list(App& app, Canvas& c, const Rect& r) {
             draw_sparks(c, r.x + 19 + dx, y + high / 2, row.in - 0.12f, 14, 24, colors, 2);
         }
     }
-    if (gone_ < 0 && lit_[1] > 0.02f && all[size_t(at)].kind != Line::Tools)
-{
+    // Fainter while its conversation or its page has the focus.
+    const float lit = std::max(lit_[1], kOpened * lit_[2]);
+    if (gone_ < 0 && lit > 0.02f && all[size_t(at)].kind != Line::Tools) {
         const int in = all[size_t(at)].kind == Line::All || all[size_t(at)].member() ? 3 : 0;
-        draw_focus(app, c, {r.x + in, r.y - scroll + int(std::lround(lit_y_)), r.w - 2 * in, int(std::lround(lit_h_))}, std::max(2, app.look.tile() - (in ? 2 : 0)), lit_[1] * std::clamp((since_ - 0.12f) / 0.2f, still() ? 1.f : 0.f, 1.f));
+        draw_focus(app, c, {r.x + in, r.y - scroll + int(std::lround(lit_y_)), r.w - 2 * in, int(std::lround(lit_h_))}, std::max(2, app.look.tile() - (in ? 2 : 0)), lit * std::clamp((since_ - 0.12f) / 0.2f, still() ? 1.f : 0.f, 1.f));
     }
     c.set_clip(before);
     melt_.draw(c, scroll, most - scroll);

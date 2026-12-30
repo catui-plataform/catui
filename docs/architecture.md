@@ -876,7 +876,8 @@ The status is in the options, the third section of the rail, with what the playe
 - Ok on a friend request or party invite opens the menu, to accept or refuse. A single press does neither.
 - Each friend has only one call at a time, the latest (`Notices::push`), and calls are at the top of the list.
 - A button has only one meaning on the page and is shown only where it works (`roams`). The buttons of the page (sections and actions) work on the rail and the list. Inside a conversation, a choice or a menu, all buttons belong to it.
-- After a party is created and its game chosen, the list focuses the first friend who is online: creating a party means choosing the mode, the game and then who to invite. A friend who has been invited shows it on their row for a minute, or until they join.
+- After a party is created and its game chosen, the ticket stays open, on the button to play. It used to go back to the list, for the player to invite someone, but it looked as if everything had closed. A friend who has been invited shows it on their row for a minute, or until they join.
+- The friend whose conversation or page is open keeps the light of the focus on their row, fainter (`kOpened`). Holding a friend opens their options from anywhere on the page.
 
 ### Conversations
 
