@@ -63,10 +63,12 @@ float Solid::at(float x, float y) const {
     for (const Box& b : boxes_) {
         const float dx = x - b.cx, dy = y - b.cy;
         const float px = dx * b.cos + dy * b.sin, py = dy * b.cos - dx * b.sin;
-        const float r = b.radii[py < 0 ? (px < 0 ? 0 : 1) : (px < 0 ? 3 : 2)];
-        const float qx = std::fabs(px) - b.w / 2 + r, qy = std::fabs(py) - b.h / 2 + r;
-        const float out = qx > 0 && qy > 0 ? std::sqrt(qx * qx + qy * qy) : std::max(qx, qy);
-        least = std::min(least, out - r);
+        // a corner can be taller than half of the box if the one on the same side leaves room for it
+        const float top = b.radii[px < 0 ? 0 : 1], bottom = b.radii[px < 0 ? 3 : 2];
+        const bool upper = py < top - b.h / 2;
+        const float r = upper ? top : bottom, qx = std::fabs(px) - b.w / 2 + r, qy = (upper ? -py : py) - b.h / 2 + r;
+        const float out = qx > 0 && qy > 0 ? std::sqrt(qx * qx + qy * qy) - r : std::max(std::fabs(px) - b.w / 2, std::fabs(py) - b.h / 2);
+        least = std::min(least, out);
     }
     return least;
 }

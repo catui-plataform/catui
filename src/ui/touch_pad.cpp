@@ -11,7 +11,7 @@ namespace catui {
 namespace {
 
 using Mask = const char* const*;
-const char* const kCat[] = {"#.......#", "##.....##", "#########", "#########", "#..###..#", "#..###..#", "#########", "####.####", ".#######."};
+const char* const kHome[] = {"....#....", "...###.#.", "..######.", ".#######.", "#########", ".#######.", ".##...##.", ".##...##.", ".##...##."};
 const char* const kHurry[] = {".........", "#...#....", "##..##...", "###.###..", "#######..", "###.###..", "##..##...", "#...#....", "........."};
 const char* const kTriangle[] = {"......#......", ".....###.....", ".....#.#.....", "....##.##....", "....#...#....", "...##...##...", "...#.....#...",
                                  "..##.....##..", "..#.......#..", ".##.......##.", ".###########.", ".............", "............."};
@@ -74,6 +74,8 @@ const Kit* kit_of(const System* system) {
 constexpr float kTall = 360;  // The layouts are made for this height, and scaled to the one of the canvas.
 constexpr float kNarrowest = 600;  // A body needs this much at that height.
 constexpr float kNear = 9;  // Reach of a button around it. Between two of them, a finger presses both.
+constexpr float kInset = 28;  // A finger this close to the edge of the screen is read as this far in, so the corners always answer.
+constexpr double kShown = 0.12;  // Seconds that button stays down after a tap, so it is seen.
 constexpr int kWays[4][2] = {{0, -1}, {0, 1}, {-1, 0}, {1, 0}};
 constexpr Pad kArms[4] = {Pad::Up, Pad::Down, Pad::Left, Pad::Right};
 
@@ -97,19 +99,18 @@ public:
         const Color body = rgb(0x4a45a8), button = rgb(0xc9c6e0), ink = rgb(0x4a4870), print = rgb(0xd6d4f5);
         body_ = true;
         case_of(body);
-        lens({142, 6, w - 284, 346}, {16, 16, 40, 40}, rgb(0x14141b));
-        room({160, 14, w - 320, 312});
-        plate_.recess(circle(72, 152, 64), body, 0.12f), plate_.recess(pill(w - 72, 158, 136, 66, -32), body, 0.12f);
-        holes(w - 110, 236, 7, 11, body), lamp(186, 340);
-        print_at(w / 2, 340, "CATUI ADVANCE", rgb(0xb9bac8));
+        lens({142, 6, w - 284, 346}, {16, 16, 32, 32}, rgb(0x14141b));
+        room({160, 19, w - 320, 320});
+        plate_.recess(circle(70, 152, 62), body, 0.12f), plate_.recess(pill(w - 72, 158, 136, 66, -32), body, 0.12f);
+        holes(w - 110, 236, 7, 11, body), lamp(151, 179);
         print_left(58, 256, "START", print), print_left(58, 288, "SELECT", print);
         ready();
-        key(Pad::L, box(8, 6, 118, 30, {24, 8, 8, 8}), button, 4, false, "L", nullptr, ink), key(Pad::R, box(w - 126, 6, 118, 30, {8, 24, 8, 8}), button, 4, false, "R", nullptr, ink);
-        cross(72, 152, 108, 36, button);
+        key(Pad::L, box(8, 6, 118, 30, {24, 8, 8, 6}), button, 4, false, "L", nullptr, ink), key(Pad::R, box(w - 126, 6, 118, 30, {8, 24, 6, 8}), button, 4, false, "R", nullptr, ink);
+        cross(70, 152, 108, 36, button);
         key(Pad::B, circle(w - 100, 176, 25), button, 4, true, "B", nullptr, ink), key(Pad::A, circle(w - 43, 140, 25), button, 4, true, "A", nullptr, ink);
         key(Pad::Start, circle(40, 256, 10), button, 3, true), key(Pad::Select, circle(40, 288, 10), button, 3, true);
         const Color small = mix(body, kWhite, 0.16f);
-        key(TouchPad::Kind::Menu, pill(50, 328, 40, 20), small, kCat), key(TouchPad::Kind::Hurry, pill(98, 328, 40, 20), small, kHurry);
+        key(TouchPad::Kind::Menu, pill(44, 326, 44, 26), small, kHome), key(TouchPad::Kind::Hurry, pill(96, 326, 44, 26), small, kHurry);
     }
 
     void psp() {
@@ -118,17 +119,78 @@ public:
         case_of(body, 0.18f, -0.3f);
         lens({114, 4, w - 228, 326}, {10, 10, 10, 10}, rgb(0x0b0b0e));
         room({120, 8, w - 240, 316});
-        plate_.recess(circle(w - 58, 116, 54), body, 0.2f, 0.2f), plate_.recess(circle(58, 232, 33), rgb(0x15151a), 0.55f);
-        holes(w - 78, 236, 5, 10, body), lamp(280, 345);
-        print_at(58, 282, "CATUI", print);
+        plate_.recess(circle(w - 56, 116, 49), body, 0.2f, 0.2f), plate_.recess(circle(56, 232, 33), rgb(0x15151a), 0.55f);
+        holes(w - 76, 212, 5, 10, body), lamp(244, 345);
         print_right(w - 248, 345, "SELECT", print), print_right(w - 160, 345, "START", print);
         ready();
-        key(Pad::L, box(6, 4, 104, 26, {26, 6, 6, 6}), grey, 4, false, "L"), key(Pad::R, box(w - 110, 4, 104, 26, {6, 26, 6, 6}), grey, 4, false, "R");
-        split_cross(58, 116, 31, 30, button);
-        for (const Face& f : kSymbols) key(f.pad, circle(w - 58 + f.dx * 33, 116 + f.dy * 33, 18), button, 4, true, "", f.icon, f.color);
-        stick(Pad::L3, 58, 232, 25, 33, rgb(0x4a4c57));
+        key(Pad::L, box(8, 8, 96, 26, {20, 6, 6, 6}), grey, 4, false, "L"), key(Pad::R, box(w - 104, 8, 96, 26, {6, 20, 6, 6}), grey, 4, false, "R");
+        split_cross(56, 116, 31, 30, button);
+        for (const Face& f : kSymbols) key(f.pad, circle(w - 56 + f.dx * 30, 116 + f.dy * 30, 16.5f), button, 4, true, "", f.icon, f.color);
+        stick(Pad::L3, 56, 232, 25, 33, rgb(0x4a4c57));
         key(Pad::Select, pill(w - 226, 345, 32, 13), grey, 2, false), key(Pad::Start, pill(w - 138, 345, 32, 13), grey, 2, false);
-        key(TouchPad::Kind::Menu, pill(180, 344, 40, 16), grey, kCat, 2), key(TouchPad::Kind::Hurry, pill(228, 344, 40, 16), grey, kHurry, 2);
+        key(TouchPad::Kind::Menu, pill(146, 345, 48, 20), grey, kHome, 2), key(TouchPad::Kind::Hurry, pill(202, 345, 48, 20), grey, kHurry, 2);
+    }
+
+    void ps2(bool wide) {
+        const Color body = rgb(0x202126), dish = rgb(0x272932), button = rgb(0x363a45), smoke = rgb(0x585a62), print = rgb(0x9599a8);
+        constexpr float kMargin = 8;
+        // The sides take what a 4:3 or a 16:9 screen leaves.
+        const float side = std::max(150.f, (w - (wide ? 580 : 438)) / 2), edge = side - 9, inner = edge - kMargin;
+        const float cross_x = edge / 2, m = std::min(1.f, (cross_x - 10) / 77);
+        const float cross_y = 188 - 44 * m, stick_x = cross_x + 28 * m, stick_y = cross_y + 122 * m;
+        body_ = true;
+        case_of(body, 0.12f, -0.3f);
+        for (const bool right : {false, true}) {
+            auto x = [&](float v) { return right ? w - v : v; };
+            plate_.plastic(circle(x(cross_x), cross_y, 77 * m), dish, {0.12f, -0.16f, 6, 0.4f, 0.16f});
+            plate_.recess(Solid::cross(x(cross_x) * k_, cross_y * k_, 138 * m * k_, 50 * m * k_, 7 * k_), body, 0.3f, 0.14f);
+            plate_.recess(circle(x(stick_x), stick_y, 35 * m), rgb(0x121318), 0.55f);
+            ribs(right ? w - inner : 60, 316, inner - 60, 7, body);
+        }
+        for (const auto& way : kWays) plate_.triangle((cross_x + float(way[0]) * 59 * m) * k_, (cross_y + float(way[1]) * 59 * m) * k_, 10 * m * k_, way[0], way[1], rgb(0x0c0d11), 1);
+        lens({side - 7, 10, w - 2 * side + 14, 340}, {10, 10, 10, 10}, rgb(0x0b0b0e));
+        room({side, 17, w - 2 * side, 326});
+        print_at(28, 339, "SELECT", print), print_at(w - 28, 339, "START", print);
+        lamp(w - 18, 70, rgb(0x5b86ff));
+        ready();
+        const float third = std::min(40.f, stick_x - 35 * m - 2 * kMargin);
+        const float half = (inner - kMargin - 4) / 2, second = kMargin + half + 4;
+        key(Pad::L2, box(kMargin, kMargin, half, 34, {22, 3, 3, 10}), smoke, 4, false, "L2"), key(Pad::R2, box(w - kMargin - half, kMargin, half, 34, {3, 22, 10, 3}), smoke, 4, false, "R2");
+        key(Pad::L, box(second, kMargin, half, 34, {3, 6, 17, 3}), smoke, 4, false, "L1"), key(Pad::R, box(w - second - half, kMargin, half, 34, {6, 3, 3, 17}), smoke, 4, false, "R1");
+        split_cross(cross_x, cross_y, 31 * m, 27 * m, button, false);
+        for (const Face& f : kSymbols) key(f.pad, circle(w - cross_x + f.dx * 43 * m, cross_y + f.dy * 43 * m, 20 * m), button, 4, true, "", f.icon, f.color);
+        stick(Pad::L3, stick_x, stick_y, 27 * m, 35 * m, rgb(0x484b56)), stick(Pad::R3, w - stick_x, stick_y, 27 * m, 35 * m, rgb(0x484b56));
+        key(Pad::L3, box(kMargin, stick_y - 13, third, 26, 8), button, 3, false, "L3"), key(Pad::R3, box(w - kMargin - third, stick_y - 13, third, 26, 8), button, 3, false, "R3");
+        key(Pad::Select, box(13, 311, 30, 16, 3), button, 3, false), key(Pad::Start, box(w - 43, 311, 30, 16, 3), button, 3, false);
+        key(TouchPad::Kind::Menu, circle(inner - 15, 70, 15), button, kHome), key(TouchPad::Kind::Hurry, circle(w - inner + 15, 70, 15), button, kHurry);
+    }
+
+    // The Switch and the Switch 2. They follow the theme: black with a color around each stick, or white.
+    void joycons(bool dark) {
+        const Color body = dark ? rgb(0x2a2b31) : rgb(0xdfe1e6), button = dark ? rgb(0x3a3c45) : rgb(0x24252b), shoulder = dark ? rgb(0x474952) : rgb(0x34363e);
+        const Color sink = rgb(0x17181d), cap = mix(sink, kWhite, 0.24f);
+        // Narrower on a narrow screen, to leave room for the game.
+        const float wide = std::clamp(w * 0.16f, 108.f, 132.f), m = std::min(1.f, wide / 128), left = wide / 2, right = w - left;
+        const float high = 56 + 52 * m, low = high + 110 * m, last = (low + 52 * m + 352) / 2, apart = 34 * m, r = 18 * m;
+        body_ = true;
+        plate_.fill(box(0, 0, w, kTall, 0), rgb(0), 1);
+        plate_.plastic(box(wide - 1, 4, w - 2 * wide + 2, 352, 4), dark ? rgb(0x131418) : rgb(0x1c1d22), {0.14f, -0.2f, 4, 0.4f, 0.3f});
+        plate_.plastic(box(0, 0, wide, kTall, {30, 5, 5, 30}), body, {0.12f, -0.18f, 7}), plate_.plastic(box(w - wide, 0, wide, kTall, {5, 30, 30, 5}), body, {0.12f, -0.18f, 7});
+        room({wide + 8, 18, w - 2 * wide - 16, 324});
+        if (dark) plate_.fill(circle(left, high, 36 * m + 3), rgb(0x2fa8dc), 1), plate_.fill(circle(right, low, 36 * m + 3), rgb(0xf2604c), 1);
+        plate_.recess(circle(left, high, 36 * m), sink, 0.55f), plate_.recess(circle(right, low, 36 * m), sink, 0.55f);
+        if (!hurry_)  // The player lights take its place.
+            for (int i = 0; i < 4; ++i) plate_.fill(circle(left + 16 + float(i) * 8, last, 1.6f), i ? mix(body, rgb(0), 0.45f) : rgb(0x5cf06a), 1);
+        ready();
+        const float half = (wide - 22) / 2, second = 12 + half;
+        key(Pad::L2, box(8, 8, half, 28, {20, 3, 3, 8}), shoulder, 4, false, "ZL"), key(Pad::L, box(second, 8, half, 28, {3, 6, 8, 3}), shoulder, 4, false, "L");
+        key(Pad::R, box(w - second - half, 8, half, 28, {6, 3, 3, 8}), shoulder, 4, false, "R"), key(Pad::R2, box(w - 8 - half, 8, half, 28, {3, 20, 8, 3}), shoulder, 4, false, "ZR");
+        key(Pad::Select, circle(wide - 22, 60, 10), button, 3, false, "-"), key(Pad::Start, circle(w - wide + 22, 60, 10), button, 3, false, "+");
+        round_cross(left, low, apart, r, button);
+        for (const Face& f : kNintendo) key(f.pad, circle(right + f.dx * apart, high + f.dy * apart, r), button, 4, true, f.label);
+        stick(Pad::L3, left, high, 27 * m, 36 * m, cap), stick(Pad::R3, right, low, 27 * m, 36 * m, cap);
+        key(Pad::L3, box(left - 42, last - 13, 42, 26, 8), button, 3, false, "L3"), key(Pad::R3, box(right, last - 13, 42, 26, 8), button, 3, false, "R3");
+        key(TouchPad::Kind::Hurry, box(left + 13, last - 14, 28, 28, 7), button, kHurry), key(TouchPad::Kind::Menu, circle(right - 27, last, 15), button, kHome);
     }
 
     // Only the buttons. The groups grow from the edges of the screen.
@@ -166,7 +228,7 @@ public:
         if (*kit.select) pane(Pad::Select, box(x - 33, under - 10, 66, 21, 7), kit.select, nullptr, kWhite, Font::Small);
         if (*kit.start) pane(Pad::Start, box(w - x - 33, under - 10, 66, 21, 7), kit.start, nullptr, kWhite, Font::Small);
         const float ax = sticks ? 108 : 82, ay = sticks ? 330 : 336;
-        pane(TouchPad::Kind::Menu, box(ax - 20, ay - 10, 40, 21, 7), kCat), pane(TouchPad::Kind::Hurry, box(w - ax - 20, ay - 10, 40, 21, 7), kHurry);
+        pane(TouchPad::Kind::Menu, box(ax - 24, ay - 12, 48, 25, 8), kHome), pane(TouchPad::Kind::Hurry, box(w - ax - 24, ay - 12, 48, 25, 8), kHurry);
     }
 
     void leave_out_hurry() { hurry_ = false; }
@@ -201,8 +263,10 @@ private:
             for (int i = 0; i < n; ++i)
                 if (std::hypot(float(i) - middle, float(j) - middle) <= float(n) / 2) plate_.recess(circle(x + float(i) * step, y + float(j) * step, 2.1f), c, 0.75f);
     }
-    void lamp(float x, float y) {
-        const Color c = rgb(0x5cf06a);
+    void ribs(float x, float y, float width, int n, Color c) {
+        for (int i = 0; i < n; ++i) plate_.recess(box(x, y + float(i) * 4, width, 1.6f, 0.8f), c, 0.7f, 0.12f);
+    }
+    void lamp(float x, float y, Color c = rgb(0x5cf06a)) {
         plate_.fill(circle(x, y, 6), c, 0.22f), plate_.fill(circle(x, y, 3.2f), c, 1), plate_.fill(circle(x - 1, y - 1, 1.1f), kWhite, 0.8f);
     }
     struct Print {
@@ -218,10 +282,13 @@ private:
         Image all = plate_.image();
         const Rect area{0, 0, all.w, all.h};
         write_on(all, area, [&](Canvas& c, int, int) {
-            for (const Print& p : prints_) c.text(p.x - Canvas::text_width(p.text) * (p.side + 1) / 2, p.y - 2, p.text, p.color);
+            for (const Print& p : prints_) c.text(p.side ? p.x - Canvas::text_width(p.text) * (p.side + 1) / 2 : centered(p.x, p.text, Font::Small), p.y - 2, p.text, p.color);
         });
         plate_ = Mould(all, area);
     }
+
+    // Where a text starts to look centered: its first letter has an empty column before it.
+    static int centered(int x, const std::string& text, Font font) { return x - (Canvas::text_width(text, font) + (font == Font::Big ? 2 : 1)) / 2; }
 
     struct Mark {
         const char* text = "";
@@ -234,7 +301,7 @@ private:
         write_on(image, area, [&](Canvas& c, int dx, int dy) {
             const int x = cx + dx, y = cy + dy;
             if (m.icon) return c.mask(m.icon, m.icon_rows, x - int(std::strlen(m.icon[0])) / 2, y - m.icon_rows / 2, m.color);
-            if (*m.text) c.text(x - (Canvas::text_width(m.text, m.font) - 1) / 2, y - (m.font == Font::Big ? 5 : 2), m.text, m.color, m.font);
+            if (*m.text) c.text(centered(x, m.text, m.font), y - (m.font == Font::Big ? 5 : 2), m.text, m.color, m.font);
         });
     }
     Key& add(Kind kind, Pad pad, const Solid& s, const Rect& at) {
@@ -315,24 +382,34 @@ private:
         else k.up = up.image();
     }
     // Four separate buttons that point to the middle.
-    void split_cross(float cx, float cy, float apart, float thick, Color c) {
-        const float size = 2 * apart + thick * 1.12f;
+    // Four separate buttons, each made by shape(dx, dy, x, y) at `apart` from the middle. arrow: its size, 0 for none.
+    template <class Shape>
+    void directions(float cx, float cy, float apart, float size, Color c, bool dome, float arrow, float arrow_out, Color ink, Shape shape) {
         const Rect at = Solid(circle(cx, cy, size / 2 + 6)).bounds();
         Key& k = add(Kind::Cross, Pad::Count, circle(cx, cy, size / 2), at);
         const Image under = plate_.image();
         for (int way = 0; way < 4; ++way) {
-            const float dx = float(kWays[way][0]), dy = float(kWays[way][1]), x = cx + dx * apart, y = cy + dy * apart, l = thick * 1.12f, tip = thick * 0.71f;
-            const float bw = dx != 0 ? l : thick, bh = dy != 0 ? l : thick;
-            Solid s = box(x - bw / 2, y - bh / 2, bw, bh, 5);
-            s.add(box(x - dx * l / 2 - tip / 2, y - dy * l / 2 - tip / 2, tip, tip, 2).turned(45));
+            const float dx = float(kWays[way][0]), dy = float(kWays[way][1]), x = cx + dx * apart, y = cy + dy * apart;
+            const Solid s = shape(dx, dy, x, y);
             for (const bool pressed : {true, false}) {
                 Mould m(pressed ? under : plate_.image(), at);
-                m.button(s, c, 4, pressed, false);
-                m.triangle((x + dx * 4) * k_, (y + dy * 4) * k_ + (pressed ? 3.f : 0.f), thick * 0.36f * k_, kWays[way][0], kWays[way][1], mix(c, kWhite, 0.35f), 1);
+                m.button(s, c, 4, pressed, dome);
+                if (arrow > 0) m.triangle((x + dx * arrow_out) * k_, (y + dy * arrow_out) * k_ + (pressed ? 3.f : 0.f), arrow * k_, kWays[way][0], kWays[way][1], ink, 1);
                 if (pressed) m.keep_button(s, 4), k.arms[size_t(way)] = m.image();
                 else paste(m.image(), at);
             }
         }
+    }
+    // They point to the middle.
+    void split_cross(float cx, float cy, float apart, float thick, Color c, bool arrows = true) {
+        const float l = thick * 1.12f, tip = thick * 0.71f;
+        directions(cx, cy, apart, 2 * apart + l, c, false, arrows ? thick * 0.36f : 0, 4, mix(c, kWhite, 0.35f), [&](float dx, float dy, float x, float y) {
+            const float bw = dx != 0 ? l : thick, bh = dy != 0 ? l : thick;
+            return box(x - bw / 2, y - bh / 2, bw, bh, 5).add(box(x - dx * l / 2 - tip / 2, y - dy * l / 2 - tip / 2, tip, tip, 2).turned(45));
+        });
+    }
+    void round_cross(float cx, float cy, float apart, float r, Color c) {
+        directions(cx, cy, apart, 2 * (apart + r), c, true, 9, 0, kWhite, [&](float, float, float x, float y) { return circle(x, y, r); });
     }
     void stick(Pad pad, float cx, float cy, float r, float gate, Color c) {
         const Solid s = circle(cx, cy, gate);
@@ -379,66 +456,84 @@ const char* name_of(TouchLook::Show show) {
     return kNames[size_t(show)];
 }
 
-bool TouchPad::has_body(const System* system) { return system && (std::strcmp(system->id, "gba") == 0 || std::strcmp(system->id, "psp") == 0); }
+bool TouchPad::has_body(const System* system) {
+    static constexpr const char* kBodies[] = {"gba", "psp", "ps2", "switch", "switch2"};
+    return system && std::any_of(std::begin(kBodies), std::end(kBodies), [&](const char* id) { return std::strcmp(system->id, id) == 0; });
+}
 bool TouchPad::plays(const System* system) { return kit_of(system) != nullptr; }
 
-void TouchPad::make(const System* system, bool body, const TouchLook& look, Color light, bool hurry, int w, int h) {
+void TouchPad::make(const System* system, const Wear& wear, const TouchLook& look, Color light, int w, int h) {
     keys_.clear(), holds_.clear(), plate_ = {}, screen_ = {};
     const Kit* kit = kit_of(system);
     if (!kit) return;
     PadMaker maker(*this, w, h, light, float(look.opacity) / 100);
-    if (!hurry) maker.leave_out_hurry();
-    if (!body || !has_body(system) || maker.w < kNarrowest) maker.glass(*kit, float(look.size) / 100);
+    if (!wear.hurry) maker.leave_out_hurry();
+    if (!wear.body || !has_body(system) || maker.w < kNarrowest) maker.glass(*kit, float(look.size) / 100);
     else if (std::strcmp(system->id, "gba") == 0) maker.gba();
-    else maker.psp();
+    else if (std::strcmp(system->id, "psp") == 0) maker.psp();
+    else if (std::strcmp(system->id, "ps2") == 0) maker.ps2(wear.wide);
+    else maker.joycons(wear.dark);
     maker.done();
 }
 
-void TouchPad::update(App& app, const Game& game, bool listens, bool hurry) {
+void TouchPad::update(App& app, const Game& game, bool listens, bool hurry, float shape) {
     const TouchLook& look = app.settings.touch;
     seen_ = plays(game.system) && (look.show == TouchLook::Show::Always || (look.show == TouchLook::Show::Auto && app.input.touching()));
     if (!seen_ || app.canvas.w() < 1) return void((hurries_ = false, was_ = 0, holds_.clear()));
     // With a controller the body only takes room from the game, and handhelds always have one. In the
     // grid there is no room for it.
     const bool body = app.settings.console_body(game) && !app.input.has_gamepad() && !app.party_grid.on(app);
-    const Look now{app.canvas.w(), app.canvas.h(), body, look.opacity, look.size, hurry, int(app.look.accent)};
-    if (now != made_) make(game.system, body, look, app.look.accent, hurry, app.canvas.w(), app.canvas.h()), made_ = now;
+    const Wear wear{body, hurry, body && shape > 1.5f, !body || app.settings.dark};
+    const Look now{app.canvas.w(), app.canvas.h(), body, look.opacity, look.size, hurry, wear.wide, wear.dark, int(app.look.accent)};
+    if (now != made_) make(game.system, wear, look, app.look.accent, app.canvas.w(), app.canvas.h()), made_ = now;
     if (!hurry) hurries_ = false;
     if (listens) return read(app);
-    for (Key& k : keys_) k.held = k.clicked = false, k.pressed = 0, k.x = k.y = 0;
+    for (Key& k : keys_) k.held = k.kind == Kind::Menu && app.time - k.tapped < kShown, k.clicked = false, k.pressed = 0, k.x = k.y = 0;
     holds_.clear(), was_ = 0;
 }
 
 void TouchPad::read(App& app) {
     const float scale = float(app.window_h) / float(app.canvas.h()), near = kNear * float(app.canvas.h()) / kTall;
+    const float edge = kInset * float(app.canvas.h()) / kTall, far_x = float(app.canvas.w()) - edge, far_y = float(app.canvas.h()) - edge;
     PadState pad;
     for (Key& k : keys_) {
         k.held = false, k.pressed = 0, k.x = k.y = 0;
-        const Rect r = k.shape.bounds().grown(int(near));
+        Rect r = k.shape.bounds().grown(int(near));
+        if (float(r.right()) > far_x) r.w = app.canvas.w() - r.x;
+        if (float(r.bottom()) > far_y) r.h = app.canvas.h() - r.y;
+        if (float(r.x) < edge) r.w = r.right(), r.x = 0;
+        if (float(r.y) < edge) r.h = r.bottom(), r.y = 0;
         app.input.pad_areas.push_back({int(float(r.x) * scale), int(float(r.y) * scale), int(float(r.w) * scale), int(float(r.h) * scale)});
     }
     std::map<uint64_t, int> holds;
+    auto lifted = [&](int on) {
+        if (on < 0) return;
+        Key& k = keys_[size_t(on)];
+        if (k.kind == Kind::Menu) app.input.push(Act::Menu), k.tapped = app.time;
+        if (k.kind == Kind::Hurry) hurries_ = !hurries_;
+    };
     for (const Finger& f : app.input.fingers) {
         if (!f.on_pad) continue;
-        const float x = f.x / scale, y = f.y / scale;
+        const float x = f.x / scale, y = f.y / scale, in_x = std::clamp(x, edge, far_x), in_y = std::clamp(y, edge, far_y);
         const auto was = holds_.find(f.id);
         int on = was == holds_.end() ? -1 : was->second;
         for (size_t i = 0; i < keys_.size(); ++i) {
             Key& k = keys_[i];
-            const bool touched = k.shape.at(x, y) < near;
+            const bool touched = k.shape.at(in_x, in_y) < near;
             if (k.kind == Kind::Button) k.held = k.held || (on < 0 && touched);
             else if (was == holds_.end() && touched && on < 0) {
-                if (k.kind == Kind::Menu) app.input.push(Act::Menu);
-                if (k.kind == Kind::Hurry) hurries_ = !hurries_;
                 // Two quick taps press the stick.
                 if (k.kind == Kind::Stick) k.clicked = app.time - k.tapped < 0.3, k.tapped = app.time;
                 if (k.kind == Kind::Menu || k.kind == Kind::Hurry) haptics::play(haptics::Feel::Press, app.settings.vibration);
                 on = int(i);
             }
         }
+        // Sliding away from one of the two buttons of CATui gives up on it.
+        if (on >= 0 && (keys_[size_t(on)].kind == Kind::Menu || keys_[size_t(on)].kind == Kind::Hurry) && keys_[size_t(on)].shape.at(in_x, in_y) > edge) on = -1;
         holds[f.id] = on;
         if (on < 0) continue;
         Key& k = keys_[size_t(on)];
+        if (k.kind == Kind::Menu || k.kind == Kind::Hurry) k.held = true;
         const float dx = (x - k.cx) / k.reach, dy = (y - k.cy) / k.reach, far = std::hypot(dx, dy);
         if (k.kind == Kind::Cross && far > 0.2f) {
             // Eight directions of the same width.
@@ -448,6 +543,10 @@ void TouchPad::read(App& app) {
         }
         if (k.kind == Kind::Stick) k.held = true, k.x = dx / std::max(1.f, far), k.y = dy / std::max(1.f, far);
     }
+    for (const auto& [id, on] : holds_)
+        if (!holds.count(id)) lifted(on);
+    for (const Finger& f : app.input.fingers)
+        if (const auto it = holds.find(f.id); f.gone && it != holds.end()) lifted(it->second), holds.erase(it);
     holds_ = std::move(holds);
     for (Key& k : keys_) {
         if (k.kind == Kind::Button && k.held && k.pad != Pad::Count) pad.set(k.pad, true);
@@ -460,7 +559,8 @@ void TouchPad::read(App& app) {
             else k.clicked = false;
             if (k.clicked) pad.set(k.pad, true);
         }
-        if (k.kind == Kind::Hurry) k.held = hurries_;
+        if (k.kind == Kind::Hurry) k.held = k.held || hurries_;
+        if (k.kind == Kind::Menu) k.held = k.held || app.time - k.tapped < kShown;
     }
     if (pad.buttons & ~was_) haptics::play(haptics::Feel::Press, app.settings.vibration);
     was_ = pad.buttons;
@@ -485,7 +585,7 @@ void TouchPad::draw(Canvas& c) const {
 
 Image TouchPad::picture(const System* system, bool body, const TouchLook& look, Color light, int w, int h) {
     TouchPad pad;
-    pad.make(system, body, look, light, true, w, h);
+    pad.make(system, {body}, look, light, w, h);
     Canvas c;
     c.resize(w, h);
     if (!pad.plate_.empty()) c.restore(pad.plate_), c.fill_round(pad.screen_, 0, 2);

@@ -386,7 +386,7 @@ The controller pictures in `assets/pads` are pixel art made from the drawings us
 
 `TouchPad` (`ui/touch_pad`) is what a game is played with on a touch screen. It belongs to the `play` screen and has two modes:
 
-- **Console body.** The whole screen looks like the console, with the game in its place. Only the GBA and the PSP have one (`TouchPad::has_body`), both in landscape, because CATui is always used that way. On a screen too narrow for a body (`kNarrowest`), the buttons alone are used.
+- **Console body.** The whole screen looks like the console, with the game in its place. Only the GBA, the PSP, the PS2 and the Switch (1 and 2) have one (`TouchPad::has_body`), all in landscape, because CATui is always used that way. On a screen too narrow for a body (`kNarrowest`), the buttons alone are used. The one of the PS2 follows the shape of the game: its sides are narrower in 16:9 than in 4:3. The one of the Switch follows the theme: black in the dark one, white in the light one.
 - **Buttons alone**, see-through, over the game. `kKits` says which ones each console has. PC games have none.
 
 How it works:
@@ -394,8 +394,9 @@ How it works:
 - **When they are shown.** By default, while a finger was the last thing used (`Input::touching`), so a controller or a remote hides them. The setting can also show them always or never.
 - **No body with a controller connected** (`Input::has_gamepad`), even if a finger was used last. It makes the game smaller for buttons nobody needs, and a handheld has a touch screen and a controller at the same time. A finger still brings the buttons alone, for a phone with its controller put aside. The grid of a party has no body either.
 - **Fingers.** `Input::fingers` has all of them. One that lands on a button (`Input::pad_areas`) belongs to the pad until it is lifted, and never moves the mouse, so the touch screen of a DS game still works beside the buttons. What they hold goes to player 1 (`Input::screen_pad`), like any other source, so it works in netplay too.
-- **A finger can slide** from one button to another, and between two of them it presses both (`kNear`), which games that need A and B together rely on. The cross and the sticks keep the finger that started on them. Two quick taps on a stick press it (L3, R3).
-- **The two buttons of CATui.** The cat opens the dock. The arrows run the game three times faster (`Play::kHurry`), with the sound of one frame in three. They are left out where it is not possible: netplay, external programs and cores with their own threads.
+- **Quick taps.** A finger lifted before any frame saw it is kept for one (`Finger::gone`), or a tap would be lost when a game is slow.
+- **A finger can slide** from one button to another, and between two of them it presses both (`kNear`), which games that need A and B together rely on. One near the edge of the screen is read a little further in (`kInset`), so the corners always press the button beside them. The cross and the sticks keep the finger that started on them. Two quick taps on a stick press it (L3, R3).
+- **The two buttons of CATui.** The house opens the dock when the finger lifts, so it is seen pressed first; sliding away gives up. The arrows run the game three times faster (`Play::kHurry`), with the sound of one frame in three. They are left out where it is not possible: netplay, external programs and cores with their own threads.
 - **Drawing.** `Mould` (`gfx/mould`) draws the plastic and the glass from shapes, for the size of the canvas, so any screen gets whole pixels. It is slow, so everything is drawn once when the game opens or a setting changes. After that the body takes the place of the background, and only what is pressed is drawn over it.
 - **Settings.** Those of all games are kept per computer (`"touch"` in `config.json`), because they depend on the size of the screen. The body can be turned on or off for one game (`GameOwn::body`), in the touch tab of the game panel.
 

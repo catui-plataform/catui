@@ -201,7 +201,7 @@ public:
     void play(App& app, double dt) {
         // External programs and cores with their own threads can't be sped up, and netplay has its own pace.
         const bool fast = session_->fps() > 0 && !session_->own_threads() && !along_;
-        touch_.update(app, game_, app.on("play") && !waiting_ && !leaving_ && !app.dock.is_open() && !app.player_page.is_open(), fast);
+        touch_.update(app, game_, app.on("play") && !waiting_ && !leaving_ && !app.dock.is_open() && !app.player_page.is_open(), fast, frame_.shape());
         // Not every change: drawing over the game costs it time.
         if (app.time - told_ >= 0.25) told_ = app.time, building_ = shaders_building().count, tell_core(app);
         if (waiting_) return wait(app, dt);

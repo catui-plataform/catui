@@ -32,7 +32,8 @@ public:
     static bool has_body(const System* system);
     static bool plays(const System* system);  // False for PC games.
     // Call it every frame. listens: the fingers go to the game. hurry: the game can be sped up.
-    void update(App& app, const Game& game, bool listens, bool hurry);
+    // shape: aspect ratio of the game, 0 if unknown.
+    void update(App& app, const Game& game, bool listens, bool hurry, float shape);
     bool is_seen() const { return seen_; }
     bool in_body() const { return seen_ && !plate_.empty(); }
     bool hurries() const { return seen_ && hurries_; }
@@ -60,7 +61,12 @@ private:
         int pressed = 0;  // Arms of a cross, one bit each.
     };
     using Look = std::vector<int>;
-    void make(const System* system, bool body, const TouchLook& look, Color light, bool hurry, int w, int h);
+    struct Wear {
+        bool body = false, hurry = true;
+        bool wide = false;  // The game is wider than 4:3.
+        bool dark = true;
+    };
+    void make(const System* system, const Wear& wear, const TouchLook& look, Color light, int w, int h);
     void read(App& app);
 
     std::vector<Key> keys_;
