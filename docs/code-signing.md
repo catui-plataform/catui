@@ -43,7 +43,7 @@ Open an [issue](https://github.com/catui-plataform/catui/issues). If a signed fi
 
 For maintainers:
 
-1. Update the version in `project(CATui VERSION ...)` in `CMakeLists.txt`, and increase `kBuild` in `src/ui/app.hpp` by one.
+1. Update the version in `project(CATui VERSION ...)` in `CMakeLists.txt`. The build shown in the app is its first number: build 1 until 2.0.0.
 2. Create and push the tag:
 
    ```bash

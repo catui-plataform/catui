@@ -285,7 +285,12 @@ struct Settings {
 const Theme& theme_of(const Profile& p);
 
 inline constexpr const char* kVersion = CATUI_VERSION;
-inline constexpr int kBuild = 6;  // Increase it for every release.
+// Generation of CATui, the first number of the version: build 1 is all of 1.x (build zero was made in Godot).
+inline constexpr int kBuild = [] {
+    int n = 0;
+    for (const char* c = kVersion; *c >= '0' && *c <= '9'; ++c) n = n * 10 + (*c - '0');
+    return n;
+}();
 
 class App;
 
