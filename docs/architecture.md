@@ -1216,7 +1216,7 @@ The size at first depends on the game (`GameShape`, `Settings::view`). Consoles 
 
 `Play` draws around the game. In a panel, it draws the background and the corners (`Look::game_radius`, in F8) on whole canvas pixels and leaves the canvas clear over the game. Otherwise the area around the game is black. The background is `dark.jpeg` or `white.jpeg` from the Godot version, depending on the theme, converted to pixel art once per size (`game_background`): a short palette with ordered dithering and a curved halftone.
 
-The mode is chosen in the screen part of the game panel ("picture", and "size" when adjusted), with the game visible behind it. The two screens of the DS and 3DS will be parts of the same frame, positioned by `place_game`, when those systems are supported.
+The mode is chosen in the screen part of the game panel ("picture", and "size" when adjusted), with the game visible behind it. The two screens of the DS and 3DS are one picture, arranged by the core. Its options for that (`screens_option` in `ui/game_settings`) are listed in the same part, under "screens", with our own names instead of those of the core.
 
 ### Screen filters
 
@@ -1785,7 +1785,6 @@ Screens can hide it with `pointer()`. Using a controller also hides it until the
 ## Not implemented yet
 
 - **Seamless**: more than one player and their order, controllers in Cemu and RPCS3, and the PS3 firmware (RPCS3).
-- **Cores**: those that render on the graphics card (3DS and others), and the two screens of the DS and their layouts.
 - **Windows**: standalone emulators, the temperature of the processor in the stats, and PC games that are started by another program, such as a launcher that is already running.
 
 **CATui Runtime** is the name chosen for the part that runs games without the interface, for other frontends and the terminal: `src/session`, `src/library`, `src/input` and `src/audio`, without `src/ui`. Its library will be `libcatui`, and the terminal command will still be `catui`. "Core" was avoided because it means the emulator in Libretro, and "framework" was avoided too. It is not separate yet, but screens already know only `Session`, and `Host` runs without a window.

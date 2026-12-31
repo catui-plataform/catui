@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include "gfx/frame_gen.hpp"
 #include "library/emulators.hpp"
@@ -43,6 +44,46 @@ float glide(float from, float to, double dt, float speed) { return from + (to - 
 
 std::string number(int n) { return std::to_string(n); }
 std::string percent(float amount) { return number(int(std::lround(amount * 100))); }
+
+// Options of the DS and 3DS cores that place the two screens, listed in the screen tab with our own names.
+struct ScreensOption {
+    struct Value {
+        const char *id, *pt, *en;
+    };
+    const char *key, *pt, *en, *info_pt, *info_en;
+    std::vector<Value> values;
+};
+const ScreensOption* screens_option(const GameOption& o) {
+    static const std::vector<ScreensOption> all = {
+        {"melonds_screen_layout1", "formato", "layout", "como as duas telas do ds aparecem", "how the two screens of the ds are placed",
+         {{"top-bottom", "uma sobre a outra", "one over the other"},
+          {"bottom-top", "a de toque em cima", "touch screen on top"},
+          {"left-right", "lado a lado", "side by side"},
+          {"right-left", "lado a lado, toque à esquerda", "side by side, touch on the left"},
+          {"top", "só a de cima", "top screen only"},
+          {"bottom", "só a de toque", "touch screen only"},
+          {"largescreen-top", "a de cima maior", "large top screen"},
+          {"largescreen-bottom", "a de toque maior", "large touch screen"},
+          {"flipped-largescreen-top", "a de cima maior, à direita", "large top screen, on the right"},
+          {"flipped-largescreen-bottom", "a de toque maior, à direita", "large touch screen, on the right"},
+          {"hybrid-top", "a de cima maior e as duas", "large top screen and both"},
+          {"hybrid-bottom", "a de toque maior e as duas", "large touch screen and both"},
+          {"flipped-hybrid-top", "as duas e a de cima maior", "both and a large top screen"},
+          {"flipped-hybrid-bottom", "as duas e a de toque maior", "both and a large touch screen"},
+          {"rotate-left", "deitadas para a esquerda", "turned left"},
+          {"rotate-right", "deitadas para a direita", "turned right"},
+          {"rotate-180", "de cabeça para baixo", "upside down"}}},
+        {"citra_layout_option", "formato", "layout", "como as duas telas do 3ds aparecem", "how the two screens of the 3ds are placed",
+         {{"Default Top-Bottom Screen", "uma sobre a outra", "one over the other"},
+          {"Single Screen Only", "só a principal", "main screen only"},
+          {"Large Screen, Small Screen", "a principal maior", "large main screen"},
+          {"Side by Side", "lado a lado", "side by side"}}},
+        {"citra_swap_screen", "tela principal", "main screen", "a que fica primeiro, maior ou sozinha", "the one that is first, larger or alone",
+         {{"Top", "a de cima", "the top one"}, {"Bottom", "a de toque", "the touch one"}}},
+    };
+    const auto it = std::find_if(all.begin(), all.end(), [&](const ScreensOption& s) { return o.key == s.key; });
+    return it == all.end() ? nullptr : &*it;
+}
 
 }  // namespace
 
@@ -176,6 +217,19 @@ void GameSettings::screen_rows(App& app, Screen* game, const Game* g, std::vecto
         mouse.change = [g](App& app, int) { app.settings.set_hide_mouse(*g, !app.settings.hides_mouse(*g)); };
         out.push_back(std::move(mouse));
     }
+    if (const GameOptions* options = game->game_options()) {
+        bool any = false;
+        for (GameOption o : options->all) {
+            const ScreensOption* const s = o.shown ? screens_option(o) : nullptr;
+            if (!s) continue;
+            if (!std::exchange(any, true)) out.push_back({Row::Header, tr("telas", "screens")});
+            o.label = tr(s->pt, s->en), o.info = tr(s->info_pt, s->info_en);
+            for (auto& [id, name] : o.values)
+                for (const ScreensOption::Value& v : s->values)
+                    if (id == v.id) name = tr(v.pt, v.en);
+            out.push_back(option_row(app, o));
+        }
+    }
     out.push_back({Row::Header, tr("filtro", "filter")});
     const GameFilter worn = app.settings.filter(*g);
     const std::vector<ScreenFilter>& all = screen_filters();
@@ -219,7 +273,7 @@ void GameSettings::runner_rows(App& app, Screen* game, const Game* g, std::vecto
     for (const auto& [name, in] : groups) {
         bool any = false;
         for (const GameOption* o : in) {
-            if (!o->shown || o->group == kLosslessGroup) continue;
+            if (!o->shown || o->group == kLosslessGroup || screens_option(*o)) continue;
             if (!any) out.push_back({Row::Header, !name.empty() && name != "?" ? name : groups.size() < 2 ? tr("opções", "options") : name.empty() ? tr("gerais", "general") : tr("outras", "others")});
             any = true;
             Row r = option_row(app, *o);
@@ -442,7 +496,14 @@ void GameSettings::defaults(App& app) {
     Screen* game = app.open_game();
     const Game* g = game ? game->open_game() : nullptr;
     if (!g) return;
-    if (tab_ == kScreen) app.settings.set_view(*g, std::nullopt), app.settings.set_hide_mouse(*g, false), app.settings.set_filter(*g, {});
+    if (tab_ == kScreen) {
+        app.settings.set_view(*g, std::nullopt), app.settings.set_hide_mouse(*g, false), app.settings.set_filter(*g, {});
+        if (const GameOptions* options = game->game_options()) {
+            const std::vector<GameOption> all = options->all;
+            for (const GameOption& o : all)
+                if (screens_option(o)) game->set_game_option(app, o.key, app.settings.option(g->core_id, o));
+        }
+    }
     if (tab_ == kTouch) app.settings.set_console_body(*g, app.settings.touch.body), app.settings.touch = {TouchLook::Show::Auto, app.settings.touch.body}, app.settings.save();
     if (tab_ == kRunner) {
         if (const Emulator* e = own_emulator(app))
@@ -451,7 +512,7 @@ void GameSettings::defaults(App& app) {
             // Changing an option may show or hide others.
             const std::vector<GameOption> all = options->all;
             for (const GameOption& o : all)
-                if (o.group != kLosslessGroup) game->set_game_option(app, o.key, app.settings.option(g->core_id, o));
+                if (o.group != kLosslessGroup && !screens_option(o)) game->set_game_option(app, o.key, app.settings.option(g->core_id, o));
         }
     }
     if (tab_ == kLossless) {
