@@ -191,6 +191,14 @@ static int run(First first, std::vector<std::string> script = {}, const std::str
                         } else if (word.rfind("enter:", 0) == 0) app.enter_party(party_code(word.substr(6)));
                         else if (word.rfind("party:", 0) == 0) app.fake_party(word.substr(6));
                         else if (word.rfind("hold:", 0) == 0) app.input.hold_outside(word.substr(5));
+                        else if (word.rfind("finger:", 0) == 0) {  // Held at a place of the canvas (finger:320x180), or lifted if there is none.
+                            int x = 0, y = 0, w = 1, h = 1;
+                            SDL_GetWindowSizeInPixels(window, &w, &h);
+                            const float scale = canvas_layout(w, h, app.lines()).scale;
+                            if (std::sscanf(word.c_str(), "finger:%dx%d", &x, &y) == 2)
+                                app.input.touch(1, (float(x) + 0.5f) * scale, (float(y) + 0.5f) * scale, app.input.fingers.empty() ? Input::Touch::Down : Input::Touch::Move);
+                            else app.input.touch(1, app.input.mouse.x, app.input.mouse.y, Input::Touch::Up);
+                        }
                         else script_at = app.time + std::atof(word.c_str()), since = app.time, drawn = 0, std::fill(std::begin(spent), std::end(spent), 0.0);
                     }
                     const uint64_t t0 = SDL_GetTicksNS();

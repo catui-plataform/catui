@@ -1717,7 +1717,7 @@ To test it on a device:
 adb shell am start -n xyz.catui.app/.Main --es test probe --esa args window,/data/data/xyz.catui.app/cache/a.png,home,4
 ```
 
-This runs the script words of `catui window` with separate folders. `--es env "CATUI_PARTY_SERVER=ws://127.0.0.1:8000"` sets variables for it, so with `adb reverse` it can be in a party of a server on the computer. `adb logcat -s catui` shows how the time of each frame was spent. `libcatui.so mcp`, through `run-as`, runs CATui on the device without a window, which is how a party between it and a computer is tested.
+This runs the script words of `catui window` with separate folders. `finger:320x180` holds a finger there, and `finger:` lifts it. `--es env "CATUI_PARTY_SERVER=ws://127.0.0.1:8000"` sets variables for it, so with `adb reverse` it can be in a party of a server on the computer. `adb logcat -s catui` shows how the time of each frame was spent. `libcatui.so mcp`, through `run-as`, runs CATui on the device without a window, which is how a party between it and a computer is tested.
 
 ## Windows
 
