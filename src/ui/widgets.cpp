@@ -68,7 +68,8 @@ const char* const bolt[8] = {"...##.", "..##..", ".##...", "#####.", ".#####", "
 
 const Image& emulator_icon(const std::string& id, IconCut cut) {
     static std::map<std::string, Image> kept;
-    const std::string file = (cut == IconCut::Disc ? "cores/disc/" : cut == IconCut::Big ? "cores/big/" : "cores/") + id + ".png";
+    const std::string name = id == "melondsds" ? "melonds" : id == "mupen64plus_next_gles3" ? "mupen64plus_next" : id;
+    const std::string file = (cut == IconCut::Disc ? "cores/disc/" : cut == IconCut::Big ? "cores/big/" : "cores/") + name + ".png";
     auto [it, fresh] = kept.try_emplace(file);
     if (fresh) it->second = load_image(asset_path(file).string());
     return it->second;
