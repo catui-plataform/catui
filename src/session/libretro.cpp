@@ -323,6 +323,10 @@ public:
 #endif
         return load(error);
     }
+    // After a failed open. The library stays loaded until the destructor.
+    void give_up() {
+        if (std::exchange(ready_, false)) api_.deinit();
+    }
 
     // Starts the core and the game. Everything after this has to run in the same thread for some
     // cores.
@@ -728,7 +732,18 @@ std::unique_ptr<Session> open_libretro(const Launch& launch, std::string& error)
     // Wait for the previous session to finish closing.
     for (int i = 0; g_open && i < 400; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
     auto session = std::make_unique<Libretro>();
-    if (!session->open(launch, error)) return nullptr;
+    bool opened = false;
+    auto open = [&] {
+        opened = session->open(launch, error);
+        if (!opened) session->give_up();
+    };
+#ifdef __ANDROID__
+    // the thread locals of a core are destroyed by its own code when the thread ends, so unload it after that
+    std::thread(open).join();
+#else
+    open();
+#endif
+    if (!opened) return nullptr;
     return session;
 }
 
