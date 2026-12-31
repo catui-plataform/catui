@@ -169,7 +169,7 @@ public:
         session_->set_option(key, value);
         for (const GameOption& o : all->all)  // Only store the options that differ from the core's.
             if (o.key == key) app.settings.choose_option(game_, game_.core_id, o, o.value);
-        if (paused_) frame_ = session_->preview();
+        if (paused_) frame_ = session_->preview(), still_ = copy(session_->grab());
     }
 
     void act(App& app, Act a) override {

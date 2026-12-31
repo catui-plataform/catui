@@ -454,7 +454,15 @@ public:
         if (update_display_) update_display_();
     }
     Frame preview() override {  // Runs one frame and restores the state, keeping only the image.
-        if (gl_.asked()) return grab();  // Their states are too big for this.
+        if (gl_.asked()) {
+            if (own_threads_ || !gl_.ready() || shutdown_) return grab();
+            // Their states are too big to go back, so the game advances one frame.
+            const CoreGl::Inside inside(gl_);
+            const Players held = std::exchange(pads_, {});
+            api_.run();
+            sound_.clear(), pads_ = held;
+            return frame();
+        }
         std::vector<uint8_t> was(loaded_ ? api_.serialize_size() : 0);
         if (was.empty() || !api_.serialize(was.data(), was.size())) return frame();
         const Players held = pads_;

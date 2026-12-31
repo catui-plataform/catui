@@ -199,7 +199,7 @@ public:
     virtual Frame grab() { return frame(); }  // Image as pixels, even if it lives on the GPU. Slow.
     virtual const GameOptions* options() const { return nullptr; }
     virtual void set_option(const std::string&, const std::string&) {}
-    // Renders one more frame without advancing the game, to preview a changed option. Same as
+    // Renders one more frame to preview a changed option, without advancing the game if the core can go back. Same as
     // grab() if not supported.
     virtual Frame preview() { return grab(); }
 };

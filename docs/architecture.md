@@ -598,7 +598,7 @@ It opens on the last part used. The rows are in groups, each in a darker box. Tw
 - **Size.** The panel is as tall as its content, with a fixed top and width.
 - **Text.** Each row has its name at the left and its value at the right, both wrapped in up to three lines, so nothing is cut off or has to scroll.
 - **Glass.** Over a game the glass is thicker (`draw_panel`), because a game is more detailed than a wallpaper. What is blurred behind it is the game (`Presenter::draw`).
-- **Preview.** Changes are visible immediately while the game is paused. `Session::preview` runs one frame from a copy of the game state and then restores it.
+- **Preview.** Changes are visible immediately while the game is paused. `Session::preview` runs one frame from a copy of the game state and then restores it. The states of cores that draw with the graphics card are too big for that, so their game advances by that frame.
 
 Every scrolling list fades at its ends (`EdgeMelt`). Each pixel near the end returns to what was there before the rows were drawn, including its alpha. It does not fade to the theme colour, because glass has a different colour over a game. The glass of the rows, which is drawn below the canvas, fades with them (`Glass::melt`); otherwise its edges were visibly cut. The fade is at full strength as soon as anything is hidden, because a row that is simply cut looks like a bug.
 
