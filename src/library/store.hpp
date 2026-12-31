@@ -74,8 +74,6 @@ public:
     // SHA-256 of the installed package. Empty for cores the user imported, use on_disk() for those.
     std::string installed_version(const std::string& id) const;
     bool on_disk(const StoreItem& item) const;
-    // The core comes with the package of CATui (Android), so it can't be uninstalled.
-    static bool included(const StoreItem& item);
     // Clearing the history only hides the items, they stay installed.
     bool cleared(const std::string& id) const;
     void clear_history();

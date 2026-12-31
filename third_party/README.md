@@ -21,7 +21,6 @@ CATui is licensed under the [GPL-3.0](../LICENSE). This page lists the code, ass
 | [SDL dynapi tables](#sdl-dynapi-tables) | Virtual controllers for emulators | zlib |
 | [SDL](#sdl) | Windows, input and audio | zlib |
 | [simplewebp](#simplewebp) | WebP decoding | BSD 3-Clause |
-| [Snes9x](#snes9x) | SNES core included on Android | Snes9x (non-commercial) |
 | [stb](#stb) | Images, fonts and Ogg Vorbis | Public domain or MIT |
 | [Vulkan headers](#vulkan-headers-and-frame-generation) | Frame generation | Apache-2.0 |
 | [Xelu's prompts](#xelus-controller-and-key-prompts) | Button icons | CC0 |
@@ -82,10 +81,6 @@ Unmodified SDL headers. zlib license; the notice is at the top of each file.
 `simplewebp.h`, by Miku AuahDark, based on Google's libwebp: https://github.com/MikuAuahDark/simplewebp. BSD 3-Clause with Google's patent grant; see [License.txt](simplewebp/License.txt).
 
 Only `catui_media` uses it, to convert WebP images from iiDB to PNG.
-
-### Snes9x
-
-By the Snes9x team: https://github.com/libretro/snes9x. Distributed under the [Snes9x license](https://github.com/libretro/snes9x/blob/master/LICENSE), which does not allow commercial use. The libretro core is downloaded and built only for the Android package. On other platforms, players install cores from the store.
 
 ### stb
 

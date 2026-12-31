@@ -378,18 +378,7 @@ void Settings::load() {
     if (cores_known)
         for (const Json& c : j["cores"].arr()) cores.push_back({c["id"].str_or(""), c["path"].str_or(""), c["games"].str_or(""), {}});
     std::error_code ec;
-    bool brought = false;
-#ifdef __ANDROID__  // Cores included in the package. Their path changes with every version.
-    for (const auto& file : fs::directory_iterator(self_path().parent_path(), ec)) {
-        const std::string name = file.path().filename().string(), suffix = core_suffix();
-        if (!name.starts_with("lib") || !name.ends_with(suffix)) continue;
-        const std::string id = name.substr(3, name.size() - 3 - suffix.size());
-        const auto it = std::find_if(cores.begin(), cores.end(), [&](const Core& c) { return c.id == id; });
-        if (it == cores.end()) cores.push_back({id, file.path(), "", {}}), brought = true;
-        else if (!fs::exists(it->path, ec)) it->path = file.path(), brought = true;
-    }
-#endif
-    if (games_known && cores_known) return brought ? save() : void();
+    if (games_known && cores_known) return;
 
     // First start: add common ROM folders (EmuDeck, RetroPie, ~/roms) that exist and are not inside
     // another one. ~/Games is skipped, since it may contain a whole Steam library.

@@ -375,18 +375,9 @@ std::string Store::installed_version(const std::string& id) const {
     return at == versions_.end() ? "" : at->second;
 }
 
-bool Store::included([[maybe_unused]] const StoreItem& it) {
-#ifdef __ANDROID__
-    std::error_code ec;
-    return it.kind == StoreItem::Core && fs::is_regular_file(self_path().parent_path() / ("lib" + it.file), ec);
-#else
-    return false;
-#endif
-}
-
 bool Store::on_disk(const StoreItem& it) const {
     std::error_code ec;
-    if (it.kind == StoreItem::Core) return included(it) || fs::is_regular_file(data_dir() / "cores" / it.file, ec);
+    if (it.kind == StoreItem::Core) return fs::is_regular_file(data_dir() / "cores" / it.file, ec);
     return fs::is_regular_file((it.kind == StoreItem::Tool ? tool_folder(it.id) : seamless_folder(it.id)) / it.entry, ec);
 }
 

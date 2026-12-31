@@ -25,13 +25,16 @@ for abi in "$@"; do
     cp "$out/$abi/app/"lib{main,catui,catui_media,catui_party}.so "$out/$abi/deps/lib/libSDL3.so" "$ndk/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/$([ "$abi" = arm64-v8a ] && echo aarch64-linux-android || echo arm-linux-androideabi)/libc++_shared.so" "$lib"
     # Unstripped libraries are kept here for simpleperf and ndk-stack.
     "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" "$lib"/*.so
-    # Cores are included as native libraries.
-    for core in "$out/$abi/cores/"*.so; do cp "$core" "$lib/lib$(basename "$core")"; done
 done
 
 # Assets are packed in a single file and extracted on the first start.
 pack() { python3 -I "$root/platforms/android/pack.py" "$@"; }
 pack "$apk/assets/assets.zip" "$root/assets"
+# Licenses of the bundled software.
+licenses="$apk/assets/licenses" && mkdir "$licenses"
+cp "$root/LICENSE" "$licenses/CATui.txt" && cp "$root/third_party/README.md" "$licenses/README.md"
+for text in "$root"/third_party/*/License.txt; do cp "$text" "$licenses/$(basename "$(dirname "$text")")-License.txt"; done
+cp "$out"/sources/SDL3-*/LICENSE.txt "$licenses/SDL.txt" && cp "$out"/sources/curl-*/COPYING "$licenses/curl.txt" && cp "$out"/sources/mbedtls-*/LICENSE "$licenses/MbedTLS.txt"
 cp -r "$root/platforms/android/res/." "$apk/res/"
 cp "$root/assets/icon/catui-512.png" "$apk/res/drawable/icon.png"
 "$tools/aapt2" compile --dir "$apk/res" -o "$apk/res.zip"

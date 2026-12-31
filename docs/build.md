@@ -148,7 +148,7 @@ platforms/android/build.sh install        # build, install and open on the devic
 
 The package is saved as `dist/CATui-android.apk`. If the SDK is not in `~/Android/Sdk` or the JDK is not in the `PATH`, set `ANDROID_HOME` and `JAVA_HOME`.
 
-Place your games in the `CATui/roms` folder on the device. The SNES core is included.
+Place your games in the `CATui/roms` folder on the device. The cores are in the store.
 
 ## Party server
 
