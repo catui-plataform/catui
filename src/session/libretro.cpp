@@ -3,6 +3,9 @@
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_loadso.h>
 #include <SDL3/SDL_timer.h>
+#ifdef __ANDROID__
+#include <android/log.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -223,8 +226,12 @@ void core_log(retro_log_level level, const char* fmt, ...) {
     if (level < RETRO_LOG_WARN) return;
     va_list args;
     va_start(args, fmt);
+#ifdef __ANDROID__
+    __android_log_vprint(ANDROID_LOG_WARN, "catui core", fmt, args);
+#else
     std::fputs("[core] ", stderr);
     std::vfprintf(stderr, fmt, args);
+#endif
     va_end(args);
 }
 
