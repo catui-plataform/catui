@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 #include "ui/app.hpp"
 #include "ui/widgets.hpp"
@@ -14,6 +15,8 @@ constexpr float kDrag = 4, kSlop = 8;
 constexpr double kHeld = 0.4, kHeldButton = 0.15;
 // Finger movement for one step to the side, and to turn a page.
 constexpr float kSideStep = 40, kPageTurn = 36;
+// How far a held slider can move in one frame, less than the distance between two of them.
+constexpr int kFollow = 16;
 
 static bool inside(const Rect& r, int x, int y) { return x >= r.x && y >= r.y && x < r.right() && y < r.bottom(); }
 
@@ -284,9 +287,14 @@ void Spots::tick(App& app) {
     held_ = held_ && (m.down || goes_);  // Keep moving until the requested value is reached.
     if (held_) {
         touched_ = m.touch;
+        // a list may scroll to show the slider that was just focused
+        const Spot* held = nullptr;
+        auto away = [&](const Spot& s) { return std::abs(s.r.y - held_at_.y); };
         for (const Spot& s : all_)
-            if (s.to && s.r.x == held_at_.x && s.r.y == held_at_.y && s.r.w == held_at_.w) return along(s);
-        return;
+            if (s.to && s.r.x == held_at_.x && s.r.w == held_at_.w && away(s) < kFollow && (!held || away(s) < away(*held))) held = &s;
+        if (!held) return void(goes_ = false);
+        held_at_ = held->r;
+        return along(*held);
     }
     if (m.touch) return touch(app, m, dt);
     if (pressing_) {
