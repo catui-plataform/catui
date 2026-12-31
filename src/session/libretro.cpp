@@ -677,10 +677,12 @@ private:
             if (id == RETRO_DEVICE_ID_POINTER_Y) return int16_t(there ? mouse_.y * 65534 - 32767 : 0);
             return id == RETRO_DEVICE_ID_POINTER_PRESSED || id == RETRO_DEVICE_ID_POINTER_COUNT ? there && (mouse_.buttons & 1) : 0;
         }
+        // Citra takes the position from the pointer but the press from the mouse.
+        if (device == RETRO_DEVICE_MOUSE) return port == 0 && id == RETRO_DEVICE_ID_MOUSE_LEFT && mouse_.x >= 0 && mouse_.y >= 0 && (mouse_.buttons & 1);
         if (port >= kPlayers) return 0;
         const PadState& pad = pads_[port];
         if (device == RETRO_DEVICE_JOYPAD) return id == RETRO_DEVICE_ID_JOYPAD_MASK ? int16_t(pad.buttons) : int16_t(id < 16 ? pad.buttons >> id & 1 : 0);
-        if (device == RETRO_DEVICE_ANALOG && index < 2 && id < 2) return sticks_ = true, pad.sticks[index * 2 + id];
+        if (device == RETRO_DEVICE_ANALOG && index < 2 && id < 2) return sticks_ |= index == RETRO_DEVICE_INDEX_ANALOG_LEFT, pad.sticks[index * 2 + id];
         if (device == RETRO_DEVICE_ANALOG && index == RETRO_DEVICE_INDEX_ANALOG_BUTTON && id < 16) {
             const int trigger = id == RETRO_DEVICE_ID_JOYPAD_L2 ? pad.triggers[0] : id == RETRO_DEVICE_ID_JOYPAD_R2 ? pad.triggers[1] : 0;
             return int16_t(trigger ? trigger : pad.buttons >> id & 1 ? 0x7fff : 0);
@@ -695,7 +697,7 @@ private:
     CoreGl gl_;
     uint64_t gl_from_ = 0;  // When it got its context.
     bool drawn_ = false;  // The last frame was drawn with OpenGL.
-    bool sticks_ = false;  // The core reads the analog sticks.
+    bool sticks_ = false;  // The core reads the left stick.
     Desktop mouse_;
     SDL_SharedObject* library_ = nullptr;
     Api api_{};

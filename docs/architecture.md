@@ -1141,7 +1141,7 @@ Cores for newer consoles (3DS, N64, PSP, Dreamcast, GameCube...) ask for OpenGL 
 - **PPSSPP and other cores built with GLEW** refuse to work without an X11 display, although CATui always uses EGL. `core_gl.cpp` provides the four GLX functions they ask, exported from the program so the core finds them first.
 - **Vulkan is not supported.** Cores that only have Vulkan are refused with a message.
 - **Fibers on Windows.** Cores with coroutines, like Mupen64Plus, use fibers there, which belong to the thread that created them. Those cores are loaded in the main thread, so the loading screen stops for a moment. The others load on their own thread as usual.
-- Cores that read the analog sticks get them as they are. For the others the left stick is also the d-pad. The mouse is the finger on the touch screens of the DS and 3DS.
+- Cores that read the analog sticks get them as they are. For the others the left stick is also the d-pad. The mouse is the finger on the touch screens of the DS and 3DS. Citra reads its position from the pointer but the press from the mouse, so both are answered.
 
 ### Discs
 
