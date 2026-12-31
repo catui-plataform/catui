@@ -678,7 +678,8 @@ struct Presenter::Between {
         std::unique_ptr<FrameGen> gen;
         std::string error;
     };
-    FrameGenLook look;
+    FrameGenLook look, wanted;
+    double wanted_at = 0;
     int w = 0, h = 0;
     // Shaders are compiled in the background. The game runs without frame generation until then.
     std::future<Made> coming;
@@ -696,7 +697,7 @@ struct Presenter::Between {
     float since = 0, each = 0;  // FrameGenState, and the average of it
     bool resting = false;  // See FrameGenState::Enough.
 
-    Between(const FrameGenLook& look, int w, int h) : look(look), w(w), h(h) {
+    Between(const FrameGenLook& look, int w, int h) : look(look), wanted(look), w(w), h(h) {
         static const bool can = shared::Link::init();
         if (!can) {
             error = tr("o opengl não divide imagens com o vulkan", "opengl does not share pictures with vulkan");
@@ -709,15 +710,31 @@ struct Presenter::Between {
         });
     }
     ~Between() {
+        if (compiling()) leave(std::move(coming));
         if (gen && gen->gpu_ms() > 0) log("lossless: %.1f ms on the graphics card per frame made", double(gen->gpu_ms()));
         gl::DeleteTextures(kPictures, pictures);
         if (into) gl::DeleteFramebuffers(1, &into);
     }
 
+    bool compiling() const { return coming.valid() && coming.wait_for(std::chrono::seconds(0)) != std::future_status::ready; }
+    // the destructor of a future waits for its thread, which would freeze the interface
+    static void leave(std::future<Made> made) {
+        static std::vector<std::future<Made>> all;
+        std::erase_if(all, [](const std::future<Made>& f) { return f.wait_for(std::chrono::seconds(0)) == std::future_status::ready; });
+        all.push_back(std::move(made));
+    }
+    // Returns true if it has to be made again. Waits for a slider to stop first.
+    bool outdated(const FrameGenLook& asked, int bw, int bh) {
+        constexpr double kSettled = 0.4;
+        const double now = steady_now();
+        if (asked != wanted) wanted = asked, wanted_at = now;
+        return (look != wanted || w != bw || h != bh) && now - wanted_at >= kSettled && !compiling();
+    }
+
     // Returns true once it's ready.
     bool arrived() {
         if (gen) return true;
-        if (!coming.valid() || coming.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
+        if (!coming.valid() || compiling()) return false;
         Made m = coming.get();
         if (!m.gen) return error = m.error, log("lossless: %s", error.c_str()), false;
         gen = std::move(m.gen);
@@ -912,7 +929,7 @@ void Presenter::draw(const Canvas& canvas, const Layout& l, const Frame* game, c
     else {
         // Upscale small images by an integer factor, which improves motion estimation.
         const int times = std::max(1, Between::kLines / game->height), bw = game->width * times, bh = game->height * times;
-        if (!between_ || between_->look != look || between_->w != bw || between_->h != bh) {
+        if (!between_ || between_->outdated(look, bw, bh)) {
             between_.reset();
             between_ = std::make_unique<Between>(look, bw, bh);
         }
