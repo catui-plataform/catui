@@ -113,11 +113,15 @@ public:
     enum class Touch { Down, Move, Up };
     void touch(uint64_t id, float x, float y, Touch what);
     void end_frame();
+    // Keeps the current press for the caller, as if there was none for the others. Call it while `taken`.
+    void take() { taken = mouse.down || taken, mouse.down = false, clicked &= uint8_t(~1), buttons &= uint8_t(~1); }
+    bool taken = false;  // Until it's released.
     std::vector<Finger> fingers;  // Those on the screen now.
     bool touch_screen = false;  // The device has one, or a finger was used.
     // Set every frame while the buttons on the screen are used (ui/touch_pad): where they are, in window
     // pixels, and what they hold, which goes to player 1.
     std::vector<Rect> pad_areas;
+    std::vector<Rect> top_areas;  // Drawn over those buttons (ui/notices), in window pixels.
     PadState screen_pad;
     // Whether the cursor is visible. Hidden by the gamepad, shown again by the mouse.
     bool pointer = true;

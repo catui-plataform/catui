@@ -1376,9 +1376,10 @@ void App::tick(double dt) {
     // Process the mouse first, since it can trigger actions. During a game the mouse belongs to it,
     // but the right button opens the dock if the game doesn't use it.
     const unsigned sounds = mixer.sfx_count();
-    const bool leads = leads_mouse();
+    // The notifications are on top of everything, even a game.
+    const bool held = notices.hold(*this, dt), leads = !held && leads_mouse();
     if (leads) spots.tick(*this);
-    else if (input.clicked & 4 && !screen_->own_program()) Spots::press(*this, Act::Menu);
+    else if (!held && (input.clicked & 4) && !screen_->own_program()) Spots::press(*this, Act::Menu);
     for (Act a; !next_ && (a = input.next()) != Act::None;) {
         if (a >= Act::Up && a <= Act::Right && !input.from_mouse()) spots.follow_buttons();
         if (a == Act::View && !picker_ && input.using_gamepad() && party_overlay.offers(*this)) a = Act::Chat;

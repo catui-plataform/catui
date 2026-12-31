@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/haptics.hpp"
 #include "ui/widgets.hpp"
 
 namespace catui {
@@ -10,6 +11,8 @@ namespace catui {
 static constexpr int kMost = 50;
 static constexpr float kPopIn = 0.45f, kPopOut = 0.32f;
 static constexpr int kPopW = 196, kPopH = 42, kPopGap = 6, kPopMost = 3, kEdge = 6;
+// Pixels before a press becomes a drag, and to leave when released. Pixels per second of a flick, and when leaving.
+static constexpr float kSlop = 6, kPull = 56, kFlick = 350, kThrow = 1600;
 static constexpr Color kGold = rgb(0xffc61a);
 
 NoticeKind notice_kind(std::string_view name) {
@@ -158,25 +161,75 @@ void Notices::update(App& app, double dt) {
             if (const Notice* n = find(p.id)) p.t = std::max(p.t, double(kPopIn + stay(*n, app)));
     }
     for (size_t i = 0; i < popups_.size(); ++i) {
-        popups_[i].t += dt;
-        popups_[i].slot = follow(popups_[i].slot, float(popups_.size() - 1 - i), dt, 14);
+        Popup& p = popups_[i];
+        const bool held = p.id == held_;
+        if (!held || p.t < kPopIn) p.t += dt;
+        if (p.thrown) p.drag += float(p.thrown) * kThrow * float(dt);
+        else {
+            if (!held) p.drag = follow(p.drag, 0, dt, 14);
+            p.slot = follow(p.slot, float(std::count_if(popups_.begin() + long(i) + 1, popups_.end(), [](const Popup& o) { return !o.thrown; })), dt, 14);
+        }
     }
     std::erase_if(popups_, [&](const Popup& p) {
         const Notice* n = find(p.id);
-        return !n || p.t >= kPopIn + stay(*n, app) + kPopOut;
+        return !n || p.t >= kPopIn + stay(*n, app) + kPopOut || (p.thrown && (still() || p.at.right() < 0 || p.at.x > app.canvas.w()));
     });
     if (coming_.empty() || int(popups_.size()) >= kPopMost || app.time - popped_ < 0.25) return;
     if (const Notice* n = find(coming_.front())) app.mixer.sfx(notice_sound(n->kind)), popups_.push_back({n->id}), popped_ = app.time;
     coming_.pop_front();
 }
 
+bool Notices::opens_updates(App& app, const Notice& n) {
+    return n.code == kNewVersion && app.leads_mouse() && !app.on("loading") && !app.screen().busy() && !app.screen().typing();
+}
+
+void Notices::choose(App& app, int id) {
+    const Notice* n = find(id);
+    if (!n) return;
+    app.input.by_mouse();
+    if (opens_updates(app, *n)) read(id), app.mixer.sfx("ok"), app.open_settings("system", "updates");
+    else if (app.screen().player() || app.dock.is_open()) app.input.click(Act::Notices);
+}
+
+bool Notices::hold(App& app, double dt) {
+    Input& in = app.input;
+    const Mouse m = app.mouse();
+    auto card = [&](auto fits) {
+        const auto it = std::find_if(popups_.begin(), popups_.end(), fits);
+        return it == popups_.end() ? nullptr : &*it;
+    };
+    if (in.clicked & 1) {
+        held_ = -1;
+        const int x = int(std::floor(m.from_x)), y = int(std::floor(m.from_y));
+        const Popup* p = m.touch || (in.pointer && app.screen().pointer())
+                             ? card([&](const Popup& o) { return !o.thrown && x >= o.at.x && y >= o.at.y && x < o.at.right() && y < o.at.bottom(); }) : nullptr;
+        if (p) held_ = p->id, pulled_ = false, held_from_ = p->drag, last_x_ = m.from_x, speed_ = 0;
+    }
+    if (held_ < 0 && !in.taken) return false;
+    in.take();
+    Popup* const p = card([&](const Popup& o) { return o.id == held_; });
+    if (!p) return held_ = -1, true;
+    pulled_ |= std::hypot(m.x - m.from_x, m.y - m.from_y) > kSlop;
+    if (pulled_) p->drag = held_from_ + m.x - m.from_x;
+    if (dt > 0) speed_ += ((m.x - std::exchange(last_x_, m.x)) / float(dt) - speed_) * 0.4f;
+    if (in.taken) return true;
+    const int id = std::exchange(held_, -1);
+    if (!pulled_) return choose(app, id), true;
+    if (std::fabs(p->drag) < kPull && (std::fabs(speed_) < kFlick || speed_ * p->drag < 0)) return true;
+    p->thrown = p->drag < 0 ? -1 : 1, app.mixer.sfx("back");
+    if (m.touch) haptics::play(haptics::Feel::Press, app.settings.vibration);
+    return true;
+}
+
 void Notices::draw(App& app, Canvas& c) {
+    app.input.top_areas.clear();
     const Corner corner = Corner(app.settings.notice_corner);
     const int w = std::min(kPopW, c.w() - 16);
     const bool center = corner == Corner::BottomCenter || corner == Corner::TopCenter, right = corner == Corner::BottomRight || corner == Corner::TopRight;
     const bool bottom = corner == Corner::BottomRight || corner == Corner::BottomLeft || corner == Corner::BottomCenter;
     const int foot = c.h() - kEdge - kPopH, head = kEdge + (corner == Corner::TopLeft ? app.player_bubble.under() : 0);
-    for (const Popup& p : popups_) {
+    const float scale = float(app.window_h) / float(c.h());
+    for (Popup& p : popups_) {
         const Notice* n = find(p.id);
         if (!n) continue;
         const float t = float(p.t), stay = this->stay(*n, app);
@@ -186,10 +239,13 @@ void Notices::draw(App& app, Canvas& c) {
         const int dx = center ? 0 : int(std::lround(away * float(w + kEdge + 12))), dy = center ? int(std::lround(away * float(kPopH + kEdge + 12))) : 0;
         const int lift = int(std::lround(p.slot * float(kPopH + kPopGap)));
         const int x = center ? (c.w() - w) / 2 : right ? c.w() - kEdge - w + dx : kEdge - dx;
-        const Rect at{x, bottom ? foot - lift + dy : head + lift - dy, w, kPopH};
-        if (n->code == kNewVersion && app.leads_mouse() && !app.on("loading") && !app.screen().busy() && !app.screen().typing())
-            app.spots.add(c, at, nullptr, [id = n->id](App& app) { app.notices.read(id), app.mixer.sfx("ok"), app.open_settings("system", "updates"); });
-        else if (app.screen().player() || app.dock.is_open()) app.spots.button(c, at, Act::Notices);
+        const Rect at{x + int(std::lround(p.drag)), bottom ? foot - lift + dy : head + lift - dy, w, kPopH};
+        p.at = at;
+        if (!p.thrown) app.input.top_areas.push_back({int(float(at.x) * scale), int(float(at.y) * scale), int(float(at.w) * scale), int(float(at.h) * scale)});
+        // The presses are handled by hold(), this only covers what is behind.
+        if (opens_updates(app, *n) || app.screen().player() || app.dock.is_open()) app.spots.add(c, at, nullptr, [id = n->id](App& app) { app.notices.choose(app, id); });
+        else app.spots.cover(c, at);
+        app.spots.roll(c, at, nullptr);
         draw_card(app, c, *n, at, t, 1 - std::clamp((t - kPopIn) / stay, 0.f, 1.f));
     }
 }

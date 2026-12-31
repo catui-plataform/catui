@@ -335,6 +335,7 @@ void Host::put_mouse(int x, int y, bool down, int clicked, int wheel, bool touch
     }
     Mouse& m = app.input.mouse;
     m.x = (float(x) + 0.5f) * scale, m.y = (float(y) + 0.5f) * scale, m.wheel = float(wheel), m.down = down, m.touch = app.input.finger = false, app.input.pointer = true;
+    if (down != mouse_down) app.input.taken = false;
     if (down && !mouse_down) m.from_x = m.x, m.from_y = m.y;
     app.input.clicked = uint8_t(clicked | (down && !mouse_down ? 1 : 0)), mouse_down = down;
     app.tick(1 / 60.0);

@@ -179,6 +179,7 @@ void Input::event(const SDL_Event& e) {
             if (!moved && e.button.button == SDL_BUTTON_LEFT) {
                 mouse.down = e.button.down;
                 if (mouse.down) mouse.from_x = mouse.x, mouse.from_y = mouse.y;
+                taken = false;
             }
             if (const int bit = moved ? 0 : e.button.button == SDL_BUTTON_LEFT ? 1 : e.button.button == SDL_BUTTON_MIDDLE ? 2 : e.button.button == SDL_BUTTON_RIGHT ? 4 : 0)
                 buttons = uint8_t(e.button.down ? buttons | bit : buttons & ~bit), clicked = uint8_t(e.button.down ? clicked | bit : clicked);
@@ -221,7 +222,7 @@ void Input::event(const SDL_Event& e) {
                 }
             break;
         // We won't get the key up events.
-        case SDL_EVENT_WINDOW_FOCUS_LOST: keys.reset(), buttons = 0, fingers.clear(); break;
+        case SDL_EVENT_WINDOW_FOCUS_LOST: keys.reset(), buttons = 0, fingers.clear(), taken = false; break;
         case SDL_EVENT_KEY_DOWN:
         case SDL_EVENT_KEY_UP: {
             if (e.key.scancode < keys.size()) keys[e.key.scancode] = e.key.down;
@@ -291,7 +292,10 @@ void Input::touch(uint64_t id, float x, float y, Touch what) {
     auto at = std::find_if(fingers.begin(), fingers.end(), [id](const Finger& f) { return f.id == id; });
     if (what == Touch::Down) {
         if (at != fingers.end()) fingers.erase(at);
-        const bool on_pad = std::any_of(pad_areas.begin(), pad_areas.end(), [x, y](const Rect& r) { return x >= float(r.x) && y >= float(r.y) && x < float(r.right()) && y < float(r.bottom()); });
+        auto on = [x, y](const std::vector<Rect>& areas) {
+            return std::any_of(areas.begin(), areas.end(), [x, y](const Rect& r) { return x >= float(r.x) && y >= float(r.y) && x < float(r.right()) && y < float(r.bottom()); });
+        };
+        const bool on_pad = on(pad_areas) && !on(top_areas);
         fingers.push_back({id, x, y, on_pad}), at = fingers.end() - 1;
         gamepad_last_ = false, finger = touch_screen = true;
         // The last finger to touch the screen takes over, so typing with two thumbs works.
@@ -305,6 +309,7 @@ void Input::touch(uint64_t id, float x, float y, Touch what) {
     }
     if (on_pad || id != finger_id_) return;
     mouse.x = x, mouse.y = y, mouse.touch = finger = pointer = true;
+    if (what != Touch::Move) taken = false;
     if (what == Touch::Down) mouse.from_x = mouse.x, mouse.from_y = mouse.y, mouse.down = true, buttons |= 1, clicked |= 1;
     else if (what == Touch::Up) mouse.down = false, buttons &= uint8_t(~1), finger_id_ = 0;
 }

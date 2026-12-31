@@ -831,6 +831,7 @@ New ones appear on a card in the corner chosen by the player, or in the middle o
 - Each type has its own sound (`notice_sound`): `friend` (a message or invite), `alert`, `achievement`, `mastery` (a completed game, a fanfare) and `notice` for everything else. They were made in the Orbitrei project "CATui sfx".
 - Notifications wait until a profile is open, and all of them are listed on the player page.
 - The notification of a new version of CATui (`kNewVersion`) opens the updates page, both from its card, with the mouse, and from its letter.
+- **Dragging a card to a side** takes it off the screen, with a finger or the mouse. Its letter stays on the player page. The timer waits while it is held, and a short pull brings it back. A card is on top of everything, so `Notices::hold` gets the press before the spots, the buttons on the screen and the game (`Input::take`, `Input::top_areas`), and nothing behind it reacts.
 - They last while the app is running. Their senders (friends, updates, RetroAchievements), and saving them, are added as each one is first needed.
 
 An alert (`App::alert`) is different. It is a brief response to what the player has just done, such as "no saved state". Only one is shown at a time, and it disappears quickly.
