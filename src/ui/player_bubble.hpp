@@ -10,6 +10,7 @@
 
 #include "core/party.hpp"
 #include "gfx/canvas.hpp"
+#include "library/achievements.hpp"
 
 namespace catui {
 
@@ -26,7 +27,20 @@ struct News {
     int level = 0;
     bool said = false;  // The text was typed by the user, so keep its case.
     bool alone = false;  // Only for the player, not for the whole party.
-    bool own() const { return xp || level; }  // About the player, so it's also shown while busy.
+    // An achievement: text goes below its title, or its progress if there is none. Also a leaderboard, which has no badge. count: of the open game.
+    std::optional<Achievement> what = {};
+    AchievementCount count = {};
+    bool hardcore = false;
+    static News of_achievement(const Achievement& what, std::string text) {
+        News n;
+        return n.what = what, n.text = std::move(text), n;
+    }
+    static News of_game(const AchievementCount& count, bool hardcore) {
+        News n;
+        return n.count = count, n.hardcore = hardcore, n;
+    }
+    bool earning() const { return what || count.of; }
+    bool own() const { return xp || level || earning(); }  // About the player, so it's also shown while busy.
 };
 
 class PlayerBubble {

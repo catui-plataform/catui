@@ -1148,6 +1148,42 @@ void draw_focus_gliding(App& app, Canvas& c, Canvas& layer, const Rect& now, con
     c.stretch(layer, room, float(now.w) / float(to.w), float(now.h) / float(to.h), 0, 1);
 }
 
+Color trophy_color(const App& app) { return app.settings.dark ? rgb(0xffc61a) : rgb(0xb06a00); }
+
+void draw_bar(App& app, Canvas& c, const Rect& r, float full, Color ink) {
+    c.fill_round(r, mix(app.theme().panel, app.theme().text, 0.16f), r.h / 2);
+    if (full <= 0) return;
+    const int w = std::clamp(int(std::lround(float(r.w) * full)), r.h, r.w);
+    c.fill_round({r.x, r.y, w, r.h}, ink, r.h / 2);
+    if (w > 2) c.fill({r.x + 1, r.y, w - 2, 1}, mix(ink, brand::cream, 0.45f));
+}
+
+void draw_badge(App& app, Canvas& c, const Rect& r, const Achievement& what) {
+    constexpr int kLongest = 96;
+    constexpr size_t kKept = 800;
+    const bool dark = app.settings.dark;
+    const int round = std::max(2, r.w / 9);
+    const Rect in = r.grown(-1);
+    c.fill_round(r, what.hardcore ? rgb(0xffc61a) : what.won ? rgb(0xc9d2e0) : mix(app.theme().panel, app.theme().text, dark ? 0.2f : 0.35f), round);
+    static std::map<std::tuple<std::string, int, bool, bool>, Image> kept;
+    const std::tuple<std::string, int, bool, bool> key{what.badge, in.w, what.won, dark};
+    auto it = kept.find(key);
+    if (it == kept.end()) {
+        const fs::path file = app.achievements.badge(what.badge);
+        const auto whole = file.empty() ? nullptr : app.art.image(file, kLongest);
+        if (!whole) return c.fill_round(in, mix(app.theme().panel, app.theme().text, 0.08f), round - 1);
+        if (kept.size() >= kKept) kept.clear();
+        Image small = cover_fit(*whole, in.w, in.h);
+        if (!what.won)
+            for (Color& p : small.px) {
+                const int grey = int((p & 255) * 3 + (p >> 8 & 255) * 6 + (p >> 16 & 255)) / 10, v = dark ? 14 + grey * 46 / 100 : 120 + grey * 42 / 100;
+                p = (p & 0xff000000u) | (uint32_t(v) | uint32_t(v + 2) << 8 | uint32_t(v + 6) << 16);
+            }
+        it = kept.emplace(key, std::move(small)).first;
+    }
+    c.picture(it->second, in, round - 1, 1, 0, 0, 1);
+}
+
 int tag_width(std::string_view text) { return Canvas::text_width(text) + 9; }
 
 int draw_tag(Canvas& c, int x, int y, std::string_view text, Color color) {

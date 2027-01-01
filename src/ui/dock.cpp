@@ -16,7 +16,7 @@ struct Place {
     const char* screen;
     Shape icon;
     Color color;
-    std::unique_ptr<Screen> (*make)(App&);  // nullptr if the screen isn't implemented yet.
+    std::unique_ptr<Screen> (*make)(App&);
     bool (*shown)(const App&) = nullptr;  // nullptr if it always is.
     bool here(const App& app) const { return !shown || shown(app); }
 };
@@ -27,7 +27,7 @@ const Place kPlaces[] = {
          if constexpr (launcher::kBuilt) return make_apps(app);
          else return make_home(app);
      }, [](const App&) { return launcher::on(); }},
-    {"achievements", icon::cup, rgb(0xffc61a), nullptr},
+    {"achievements", icon::cup, rgb(0xffc61a), [](App& app) { return make_achievements(app, app.on("play") ? app.open_game()->open_game()->path : fs::path()); }},
     {"profile", icon::person, rgb(0x6c42b4), [](App& app) { return make_profile_page(app); }, [](const App& app) { return app.account.in(); }},
     {"settings", icon::gears, kSettingsColor, [](App& app) { return make_settings(app); }},
 };
@@ -121,8 +121,6 @@ void Dock::quick_act(App& app, Act a) {
 void Dock::choose(App& app) {
     punch_ = 1;
     if (order_[size_t(at_)] == kGame) return app.mixer.sfx("ok"), app.back_to_game();
-    const Place& to = kPlaces[order_[size_t(at_)]];
-    if (!to.make) return app.mixer.sfx("back"), app.alert(tr("essa tela ainda não existe", "this screen does not exist yet"));
     open_ = false;
     app.mixer.sfx("ok");
     go(app, order_[size_t(at_)]);
@@ -141,7 +139,7 @@ void Dock::step(App& app, int way) {
     if (app.open_game()) places.push_back(kGame);
     int at = -1;
     for (int i = 0; i < kPlacesCount; ++i)
-        if (kPlaces[i].make && kPlaces[i].here(app)) {
+        if (kPlaces[i].here(app)) {
             if (app.on(kPlaces[i].screen)) at = int(places.size());
             places.push_back(i);
         }

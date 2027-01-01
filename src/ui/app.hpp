@@ -26,6 +26,7 @@
 #include "input/input.hpp"
 #include "library/animated.hpp"
 #include "library/app_art.hpp"
+#include "library/achievements.hpp"
 #include "library/art.hpp"
 #include "library/library.hpp"
 #include "library/drivers.hpp"
@@ -280,6 +281,11 @@ struct Settings {
     fs::path lossless_file;
     bool discord = true;
     bool cloud_saves = true;  // Only with an account (ui/cloud_saves).
+    // RetroAchievements. The rest are what is shown in a game.
+    AchievementRules achievements;
+    struct AchievementNews {
+        bool won = true, progress = true, challenges = true, boards = true, sound = true;
+    } achievement_news;
     void load();  // On the first start, also looks for games in common folders.
     void wear(bool in);  // Applies the look and wallpaper of the profile, or the defaults.
     void save() const;  // The look only stores what differs from the defaults.
@@ -420,6 +426,7 @@ public:
     Steam steam;
     ArtBook art;
     PlayLog play_log;
+    Achievements achievements;
     AppArt app_art;
     Animations animations;
     std::vector<ProtonPackage> protons;
@@ -513,6 +520,9 @@ public:
     std::string gpu;
     bool quit = false;
     bool visible;
+    bool scripted = false;  // Driven by a script (main.cpp).
+    // Those of the settings. Nothing earned by a script counts as hardcore.
+    AchievementRules achievement_rules() const;
     bool fake_widgets = false;
     bool fake_saves = false;
     DeviceStatus fake_device;
@@ -561,6 +571,7 @@ private:
     double friends_next_ = 0;
     void with_friends(const Friend& me);
     void presence();
+    void tell_achievements();
     unsigned returns_ = 0;  // launcher::returns
     std::map<std::string, Json> places_;
     const Game* presence_game_ = nullptr;
@@ -587,6 +598,7 @@ std::unique_ptr<Screen> make_library(App& app, const fs::path& focus = {});
 // first section.
 std::unique_ptr<Screen> make_settings(App& app, std::string_view part = {}, std::string_view option = {});
 std::unique_ptr<Screen> make_saves(App& app);
+std::unique_ptr<Screen> make_achievements(App& app, const fs::path& focus = {});
 std::unique_ptr<Screen> make_store(App& app);
 std::unique_ptr<Screen> make_apps(App& app, const std::string& focus = {});  // Only while launcher::on(). focus: DeviceApp::id.
 std::unique_ptr<Screen> make_profile_page(App& app);

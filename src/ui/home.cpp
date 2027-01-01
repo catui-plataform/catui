@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include "library/home_layout.hpp"
+#include "ui/achievements_tile.hpp"
 #include "ui/add_home.hpp"
 #include "ui/collection_edit.hpp"
 #include "ui/media_edit.hpp"
@@ -114,6 +115,7 @@ public:
         if (arrived_ != app.art.arrived()) arrived_ = app.art.arrived(), scene_.drop();
         arrival_.update(app, dt);
         launching_.update(app, dt);
+        if (std::any_of(layout_.tiles().begin(), layout_.tiles().end(), [](const Tile& t) { return t.is_achievements(); }) && earned_.update(app)) scene_.drop();
         for (int i = 0; i < int(casinos_.size()); ++i)
             if (is_casino(i)) casinos_[size_t(i)].update(app, dt, i == tile && !away_ && !open_menu() && !launching_.running() ? i : -1, won(app));
     }
@@ -165,6 +167,7 @@ protected:
         else if (is_words(tile)) open_words(app, tile);
         else if (is_divider(tile)) open_edit(app);
         else if (is_collection(tile)) open_shelf(app, tile);
+        else if (is_achievements(tile)) open_achievements(app);
         else if (is_casino(tile)) casinos_[size_t(tile)].act(app, Act::Ok, tile, won(app));
         else
             launching_.start(app, game_of(app, tile), focus_rect(), std::min(app.look.tile(), unit_ / 3), layout_.tiles()[size_t(tile)].art, layout_.tiles()[size_t(tile)].crop), scene_.drop();
@@ -405,6 +408,7 @@ protected:
                 if (t.is_words()) return open_words(*a, tile);
                 if (t.is_collection()) return open_icon(*a, tile);
                 if (t.is_casino()) return;
+                if (t.is_achievements()) return open_achievements(*a);
                 game_edit_.open(*a, t.game, t.path, name_of(*a, t), t.at.w, t.at.h, [this, tile](const fs::path& art, const Crop& crop) {
                     layout_.set_art(tile, art, crop), layout_.save();
                 }, t.art, t.crop, t.detail, [this, tile](Detail d) { layout_.set_detail(tile, d), layout_.save(), still(); });
@@ -451,6 +455,10 @@ protected:
             }
             if (kind == Tile::Kind::Divider) {
                 if (!layout_.put_divider(page, to.x, to.y)) return;
+                return still(), layout_.save(), focus_on(int(layout_.tiles().size()) - 1), a->mixer.sfx("ok");
+            }
+            if (kind == Tile::Kind::Achievements) {
+                if (!layout_.put_achievements(page, to.x, to.y)) return;
                 return still(), layout_.save(), focus_on(int(layout_.tiles().size()) - 1), a->mixer.sfx("ok");
             }
             if (kind == Tile::Kind::Words) {
@@ -506,6 +514,11 @@ protected:
         });
     }
 
+    void open_achievements(App& app) {
+        const Game* g = earned_.game(app);
+        app.mixer.sfx("ok"), app.show(make_achievements(app, g ? g->path : fs::path()));
+    }
+
     void open_words(App& app, int tile) {
         words_edit_.open(app, layout_.tiles()[size_t(tile)].words, [this, tile](const std::string& words) { layout_.set_words(tile, words), layout_.save(), scene_.drop(); });
     }
@@ -521,6 +534,7 @@ protected:
         }
         if (t.is_casino()) return tr("tigrinho", "casino");
         if (t.is_words()) return tr("texto", "text");
+        if (t.is_achievements()) return tr("conquistas", "achievements");
         if (t.is_divider()) return tr("separador", "divider");
         if (t.is_collection()) return t.collection.discs.size() == 1 && !t.collection.discs[0].title.empty() ? t.collection.discs[0].title : tr("coleção", "collection");
         return t.game < 0 ? (t.name.empty() ? missing_name(t.path) : t.name) : app.library.games()[size_t(t.game)].name;
@@ -529,6 +543,7 @@ protected:
     bool is_collection(int tile) const { return tile >= 0 && layout_.tiles()[size_t(tile)].is_collection(); }
     bool is_words(int tile) const { return tile >= 0 && layout_.tiles()[size_t(tile)].is_words(); }
     bool is_divider(int tile) const { return tile >= 0 && layout_.tiles()[size_t(tile)].is_divider(); }
+    bool is_achievements(int tile) const { return tile >= 0 && layout_.tiles()[size_t(tile)].is_achievements(); }
     bool is_casino(int tile) const { return tile >= 0 && layout_.tiles()[size_t(tile)].is_casino(); }
     // Has to be drawn every frame, so it's not part of the cached scene.
     bool alive(int tile) const { return is_media(tile) || is_casino(tile) || (tile >= 0 && moves(layout_.tiles()[size_t(tile)].game < 0 ? layout_.tiles()[size_t(tile)].picture() : layout_.tiles()[size_t(tile)].art)); }
@@ -727,7 +742,9 @@ protected:
         else if (tile && tile->is_divider()) draw_divider(app, c, r, tile->upright);
         else if (tile && tile->is_words()) draw_words(app, c, r, tile->words, radius, on);
         else if (tile && tile->is_casino()) casinos_[size_t(s.tile)].draw(app, c, r, radius, s.tile);
-        else if (tile && tile->is_collection()) {
+        else if (tile && tile->is_achievements()) {
+            if (!earned_.draw(app, c, r, radius)) kinds_.draw(app, c, KindCards::kAchievements, r, radius, 0, false);
+        } else if (tile && tile->is_collection()) {
             if (tile->art.empty()) kinds_.draw(app, c, KindCards::kCollection, r, radius, 0, false);
             else tiles_.draw(app, c, -1, name_of(app, *tile), r, radius, near_[size_t(s.tile)], tile->art, tile->crop);
         } else if (tile) {
@@ -796,7 +813,7 @@ protected:
         if (!moving_) draw_hints(app, c, menu, from + hints_width(app, menu), bottom, entrance_, turn::menu);
         if (!game_edit_.is_open() && !add_home_.is_open() && !media_edit_.is_open() && !words_edit_.is_open() && !collection_edit_.is_open() &&
                  !shelf_.is_open() && !away_)
-            draw_hints(app, c, moving_ ? done : edit_.is_open() ? choose : focused() < 0 ? add : is_divider(focused()) ? options : is_media(focused()) || is_words(focused()) ? set : is_collection(focused()) ? look
+            draw_hints(app, c, moving_ ? done : edit_.is_open() ? choose : focused() < 0 ? add : is_divider(focused()) ? options : is_media(focused()) || is_words(focused()) ? set : is_collection(focused()) || is_achievements(focused()) ? look
                                : is_casino(focused()) ? casinos_[size_t(focused())].hints() : play, to, actions, entrance_, turn::actions);
         hints_right_ = to, hints_bottom_ = actions;
     }
@@ -809,6 +826,7 @@ protected:
     Shelf shelf_;
     KindCards kinds_;
     std::vector<Casino> casinos_;
+    AchievementsTile earned_;
     int hints_right_ = 0, hints_bottom_ = 0;
     int back_to_shelf_ = -1;  // Tile whose shelf is reopened after closing the editor.
     GameEdit game_edit_;

@@ -68,8 +68,8 @@ struct Tile {
     Crop crop;
     std::string name;  // Name and image of a game that is missing. Empty if unknown.
     fs::path shown;
-    // Casino: slot machine (ui/casino). Words: text (ui/words). Divider: a line.
-    enum class Kind { Game, Media, Collection, Casino, Words, Divider } kind = Kind::Game;
+    // Casino: slot machine (ui/casino). Words: text (ui/words). Divider: a line. Achievements: ui/achievements_tile.
+    enum class Kind { Game, Media, Collection, Casino, Words, Divider, Achievements } kind = Kind::Game;
     Media media;  // Files of a media tile (ui/media_edit). Empty when just created.
     Collection collection;
     std::string words;
@@ -82,6 +82,7 @@ struct Tile {
     bool is_casino() const { return kind == Kind::Casino; }
     bool is_words() const { return kind == Kind::Words; }
     bool is_divider() const { return kind == Kind::Divider; }
+    bool is_achievements() const { return kind == Kind::Achievements; }
     bool big() const { return is_collection() || is_casino(); }  // At least 2x2.
 };
 
@@ -112,6 +113,7 @@ public:
     bool put_casino(int page, int x, int y);
     bool put_words(int page, int x, int y);
     bool put_divider(int page, int x, int y);
+    bool put_achievements(int page, int x, int y);
     bool turn(int tile);  // Rotates a divider, keeping its length if possible.
     void set_words(int tile, const std::string& words) { tiles_[size_t(tile)].words = words; }
     void set_media(int tile, const Media& media) { tiles_[size_t(tile)].media = media; }

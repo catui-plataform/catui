@@ -81,8 +81,9 @@ void HomeLayout::load(const Library& library) {
                 Tile t;
                 const std::string kind = j["kind"].str_or("");
                 const bool media = kind == "media", collection = kind == "collection";
-                if (!kind.empty() && !media && !collection && kind != "casino" && kind != "words" && kind != "divider") continue;
+                if (!kind.empty() && !media && !collection && kind != "casino" && kind != "words" && kind != "divider" && kind != "achievements") continue;
                 if (kind == "casino") t.kind = Tile::Kind::Casino;
+                if (kind == "achievements") t.kind = Tile::Kind::Achievements;
                 if (kind == "divider") t.kind = Tile::Kind::Divider, t.upright = j["upright"].as_bool(false);
                 if (kind == "words") t.kind = Tile::Kind::Words, t.words = j["words"].str_or("");
                 if (media) t.kind = Tile::Kind::Media, t.media = media_of(j);
@@ -130,6 +131,7 @@ Json tile_json(const Tile& t) {
     Json o = Json::object();
     if (t.is_media()) o["kind"] = "media", write_media(o, t.media);
     else if (t.is_casino()) o["kind"] = "casino";
+    else if (t.is_achievements()) o["kind"] = "achievements";
     else if (t.is_divider()) o["kind"] = "divider", o["upright"] = t.upright;
     else if (t.is_words()) o["kind"] = "words", o["words"] = t.words;
     else if (t.is_collection()) {
@@ -246,6 +248,15 @@ bool HomeLayout::put_divider(int page, int x, int y) {
     Tile t{{}, -1, page, {x, y, 1, 1}};
     t.kind = Tile::Kind::Divider;
     while (x + t.at.w < kColumns && at(page, x + t.at.w, y) < 0) ++t.at.w;
+    tiles_.push_back(std::move(t));
+    return true;
+}
+
+bool HomeLayout::put_achievements(int page, int x, int y) {
+    if (at(page, x, y) >= 0) return false;
+    Tile t{{}, -1, page, {x, y, 1, 1}};
+    t.kind = Tile::Kind::Achievements;
+    if (x + 1 < kColumns && at(page, x + 1, y) < 0) t.at.w = 2;
     tiles_.push_back(std::move(t));
     return true;
 }

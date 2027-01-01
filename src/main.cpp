@@ -99,6 +99,7 @@ static int run(First first, std::vector<std::string> script = {}, const std::str
     int code = 0;
     {
         App app(true);
+        app.scripted = !script.empty();
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
 #ifdef __ANDROID__
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);

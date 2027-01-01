@@ -23,6 +23,7 @@
 #include "core/platform.hpp"
 #include "core/worker.hpp"
 #include "libretro.h"
+#include "rc_libretro.h"
 #include "session/catui_libretro.h"
 #include "session/core_gl.hpp"
 #include "session/underlay.hpp"
@@ -414,6 +415,7 @@ public:
         if (!sound_.empty()) audio.play(sound_.data(), sound_.size() / 2);
         // Save the battery memory every 10 seconds, in case we crash.
         if (++steps_ % 600 == 0) flush(false);
+        if (moved_ && console_) share_memory(console_);
     }
 
     // Cores that emulate in their own threads go on between frames, unless they are told to stop.
@@ -520,6 +522,32 @@ public:
         const std::vector<uint8_t> all = snapshot();
         return fingerprint(all.data(), all.size());
     }
+    bool share_memory(unsigned console) override {
+        if (no_achievements_) return false;
+        console_ = console, moved_ = false;
+        const retro_memory_map map{maps_.data(), unsigned(maps_.size())};
+        return rc_libretro_memory_init(&regions_, maps_.empty() ? nullptr : &map, [](uint32_t id, rc_libretro_core_memory_info_t* info) {
+            info->data = static_cast<uint8_t*>(g_active->api_.get_memory_data(id)), info->size = info->data ? g_active->api_.get_memory_size(id) : 0;
+        }, console);
+    }
+    std::string refuses_hardcore(unsigned console, const std::string& key, const std::string& value) const override {
+        const std::string name = kind_.substr(0, kind_.find('/'));
+        if (!rc_libretro_is_system_allowed(name.c_str(), console)) return "core";
+        for (const rc_disallowed_setting_t* all : {rc_libretro_get_disallowed_settings(name.c_str()), rc_libretro_get_disallowed_settings_for_system(name.c_str(), console)})
+            for (const GameOption& o : options_.all)
+                if (all && (key.empty() || o.key == key) && !rc_libretro_is_setting_allowed(all, o.key.c_str(), (key.empty() ? o.value : value).c_str())) return o.label;
+        return "";
+    }
+    uint32_t peek(uint32_t address, uint8_t* to, uint32_t size) const override { return rc_libretro_memory_read(&regions_, address, to, size); }
+
+    void keep_memory(std::vector<uint8_t>& to) const override {
+        to.resize(regions_.total_size);
+        uint8_t* at = to.data();
+        for (unsigned i = 0; i < regions_.count; at += regions_.size[i++])
+            if (regions_.data[i]) std::memcpy(at, regions_.data[i], regions_.size[i]);
+            else std::memset(at, 0, regions_.size[i]);
+    }
+
     // For more than two players on a console with two ports, plug the multitap the core offers into
     // the second port.
     void seats(int players) override {
@@ -576,6 +604,12 @@ private:
                         if (ports[port].types[i].desc && lowered(ports[port].types[i].desc).find("multitap") != std::string::npos) multitap_ = ports[port].types[i].id;
                 return true;
             }
+            case RETRO_ENVIRONMENT_SET_MEMORY_MAPS: {
+                const auto* map = static_cast<const retro_memory_map*>(data);
+                maps_.assign(map->descriptors, map->descriptors + map->num_descriptors), moved_ = true;
+                return true;
+            }
+            case RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS: no_achievements_ = !*static_cast<const bool*>(data); return true;
             case RETRO_ENVIRONMENT_SET_AUDIO_CALLBACK: own_audio_ = data ? *static_cast<const retro_audio_callback*>(data) : retro_audio_callback{}; return true;
             case CATUI_ENVIRONMENT_SHADERS: {
                 const auto* now = static_cast<const catui_shaders*>(data);
@@ -716,6 +750,11 @@ private:
     std::vector<float> times_;  // in seconds, between the pictures shown below
     std::string said_;  // Last message of the core, it may be why a game was refused.
     unsigned multitap_ = 0;
+    // moved_: the core gave other maps since regions_ was made.
+    std::vector<retro_memory_descriptor> maps_;
+    rc_libretro_memory_regions_t regions_{};
+    unsigned console_ = 0;
+    bool moved_ = false, no_achievements_ = false;
     std::vector<uint8_t> rom_, saved_, clock_;
     std::atomic<bool> unwritten_ = false;
     Worker writer_;

@@ -45,7 +45,7 @@ endif()
 file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/*.cpp)
 list(FILTER SOURCES EXCLUDE REGEX "/src/session/guard/")  # preloaded into the games, see catui_guard
 list(FILTER SOURCES EXCLUDE REGEX "/src/library/media.cpp$")  # catui_media
-list(FILTER SOURCES EXCLUDE REGEX "/src/core/(party|account|saves)_net.cpp$")  # catui_party
+list(FILTER SOURCES EXCLUDE REGEX "/src/core/(party|account|saves|achievements)_net.cpp$")  # catui_party
 if(NOT ANDROID)  # only used when CATui is the home screen of the device (core/launcher)
   list(FILTER SOURCES EXCLUDE REGEX "/src/(ui/(apps|app_edit|app_tile)|library/app_art).cpp$")
 endif()
@@ -64,6 +64,29 @@ target_include_directories(catui SYSTEM PRIVATE third_party/stb third_party/dr_l
 target_compile_definitions(catui PRIVATE CATUI_SOURCE_DIR="${CMAKE_SOURCE_DIR}" CATUI_VERSION="${PROJECT_VERSION}")
 target_link_libraries(catui PRIVATE SDL3::SDL3 ${CMAKE_DL_LIBS})  # dl: loads NVML (core/sensors)
 
+# RetroAchievements (library/achievements, session/libretro).
+file(GLOB_RECURSE RCHEEVOS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/third_party/rcheevos/src/*.c)
+add_library(rcheevos STATIC ${RCHEEVOS})
+target_include_directories(rcheevos SYSTEM PUBLIC third_party/rcheevos/include third_party/rcheevos/src third_party/libretro)
+target_compile_definitions(rcheevos PUBLIC RC_STATIC RC_DISABLE_LUA RC_HASH_NO_ENCRYPTED)
+set_target_properties(rcheevos PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if(NOT MSVC)
+  target_compile_options(rcheevos PRIVATE -w -ffunction-sections -fdata-sections)
+endif()
+target_link_libraries(catui PRIVATE rcheevos)
+
+# Disc images in the CHD format (library/disc).
+set(CHDR ${CMAKE_SOURCE_DIR}/third_party/libchdr)
+file(GLOB CHDR_SOURCES CONFIGURE_DEPENDS ${CHDR}/src/*.c)
+add_library(chdr STATIC ${CHDR_SOURCES} ${CHDR}/deps/lzma-25.01/src/LzmaDec.c ${CHDR}/deps/miniz-3.1.1/miniz.c ${CHDR}/deps/zstd-1.5.7/zstddeclib.c)
+target_include_directories(chdr SYSTEM PUBLIC ${CHDR}/include)
+target_compile_definitions(chdr PRIVATE WANT_RAW_DATA_SECTOR=1 WANT_SUBCODE=0 VERIFY_BLOCK_CRC=1 MINIZ_NO_ARCHIVE_APIS MINIZ_NO_DEFLATE_APIS MINIZ_NO_STDIO MINIZ_NO_TIME)
+set_target_properties(chdr PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
+if(NOT MSVC)
+  target_compile_options(chdr PRIVATE -w -ffunction-sections -fdata-sections)
+endif()
+target_link_libraries(catui PRIVATE chdr)
+
 # Downloads game media (library/media).
 add_executable(catui_media src/library/media.cpp src/library/webp.c src/core/json.cpp src/core/platform.cpp src/core/worker.cpp src/gfx/canvas.cpp src/gfx/stb.cpp)
 target_include_directories(catui_media PRIVATE src)
@@ -72,8 +95,8 @@ target_compile_definitions(catui_media PRIVATE CATUI_SOURCE_DIR="${CMAKE_SOURCE_
 target_link_libraries(catui_media PRIVATE SDL3::SDL3 CURL::libcurl)
 add_dependencies(catui catui_media)
 
-# Network connection for parties and accounts (core/party_link).
-add_executable(catui_party src/core/party_net.cpp src/core/account_net.cpp src/core/saves_net.cpp src/core/json.cpp)
+# Network connection for parties, accounts and achievements (core/party_link).
+add_executable(catui_party src/core/party_net.cpp src/core/account_net.cpp src/core/saves_net.cpp src/core/achievements_net.cpp src/core/json.cpp)
 target_include_directories(catui_party PRIVATE src)
 target_link_libraries(catui_party PRIVATE CURL::libcurl)
 if(WIN32)

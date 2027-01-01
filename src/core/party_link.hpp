@@ -30,7 +30,7 @@ public:
     PartyProcess(const PartyProcess&) = delete;
     PartyProcess& operator=(const PartyProcess&) = delete;
     ~PartyProcess() { stop(); }
-    // to: "new", a party code, "me", "account" or "saves".
+    // to: "new", a party code, "me", "account", "saves" or "achievements".
     bool start(const std::string& to, const std::string& key);
     void stop();
     bool runs() const { return process_; }

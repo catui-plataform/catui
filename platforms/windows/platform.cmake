@@ -7,6 +7,7 @@ foreach(one catui catui_media catui_party)
   target_link_options(${one} PRIVATE -static)
 endforeach()
 target_link_libraries(catui PRIVATE d3d11 dwmapi runtimeobject ole32 oleaut32 uuid)  # window capture (session/seamless_windows.cpp)
+target_link_libraries(rcheevos PUBLIC winpthread)  # clock_gettime
 target_link_libraries(catui PRIVATE dxgi pdh)  # the graphics card in the stats (core/sensors.cpp)
 target_link_libraries(catui PRIVATE wlanapi bthprops iphlpapi)  # core/device_status.cpp
 target_link_options(catui PRIVATE LINKER:--stack,8388608)  # same stack size as on Linux, some cores need it

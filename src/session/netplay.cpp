@@ -322,8 +322,15 @@ void Netplay::stream(const std::string& id, Guest& g) {
     send_("=" + id + "|" + text);
 }
 
-int Netplay::play(Session& session, double dt, int due, const PadState& mine, AudioSink& audio) {
-    time_ += dt, fps_ = session.fps();
+// Called after each step. A guess is only told once it's confirmed (settle).
+void Netplay::watched(const Session& session, Guess* guess) {
+    if (guess && watch_) session.keep_memory(guess->after);
+    else if (guess) guess->after.clear();
+    else if (watch_) watch_->played(nullptr);
+}
+
+int Netplay::play(Session& session, double dt, int due, const PadState& mine, AudioSink& audio, const Watch* watch) {
+    time_ += dt, fps_ = session.fps(), watch_ = watch;
     const PadState pad = pad_ = rested(mine);
     if (!hosts()) {
         // Don't miss presses shorter than one frame.
@@ -345,7 +352,7 @@ int Netplay::play(Session& session, double dt, int due, const PadState& mine, Au
     send_packed();
     for (int i = 0; i < due; ++i) {
         const Players all = pads_now(pad);
-        session.step(all, audio);
+        session.step(all, audio), watched(session);
         past_.push_back(all), ++frame_;
         if (past_.size() > kPast) past_.pop_front();
         if (frame_ % kMark == 0) {
@@ -454,6 +461,7 @@ void Netplay::load(Session& session) {
     if (state_at_ < sure_ - int64_t(log_.size()) || state_at_ > sure_) log_.clear(), sure_ = state_at_;
     frame_ = state_at_, begun_ = true, lost_ = false, misses_ = 0, dry_ = 0;
     guesses_.clear(), here_.clear();
+    if (watch_) watch_->jumped();
     tell(host_, "got " + start_.run);
 }
 
@@ -468,7 +476,7 @@ void Netplay::try_rewind(Session& session, const std::vector<uint8_t>& whole) {
     for (int turn = 0; turn < 2; ++turn) {
         const double began = seconds();
         for (uint64_t& mark : marks[turn]) {
-            spare_.resize(1), spare_[0] = session.snapshot(std::move(spare_[0]));
+            spare_.resize(1), spare_[0].before = session.snapshot(std::move(spare_[0].before));
             session.step({}, silent), mark = session.mark();
         }
         cost_ = (seconds() - began) / kFrames;
@@ -498,9 +506,12 @@ void Netplay::settle(Session& session) {
             wrong = session.restore(guess.before);
         } else if (f >= sure_) guess.before = session.snapshot(std::move(guess.before));
         if (f % kMark == 0) here_[f] = session.mark();
-        session.step(guess.used = input_of(f), silent);
+        session.step(guess.used = input_of(f), silent), watched(session, &guess);
     }
-    for (int64_t f = first; f < std::min(sure_, frame_); ++f) spare_.push_back(std::move(guesses_.front().before)), guesses_.pop_front();
+    for (int64_t f = first; f < std::min(sure_, frame_); ++f) {
+        if (watch_ && !guesses_.front().after.empty()) watch_->played(&guesses_.front().after);
+        spare_.push_back(std::move(guesses_.front())), guesses_.pop_front();
+    }
     while (!own_.empty() && own_to_ - int64_t(own_.size()) < sure_) own_.pop_front();
     compare();
 }
@@ -519,15 +530,16 @@ void Netplay::advance(Session& session, AudioSink& audio) {
     const double began = seconds();
     const bool guessed = frame_ >= sure_;
     if (guessed) {
-        std::vector<uint8_t> reuse;
-        if (!spare_.empty()) reuse = std::move(spare_.back()), spare_.pop_back();
-        guesses_.push_back({all, session.snapshot(std::move(reuse))});
+        Guess guess;
+        if (!spare_.empty()) guess = std::move(spare_.back()), spare_.pop_back();
+        guess.used = all, guess.before = session.snapshot(std::move(guess.before));
+        guesses_.push_back(std::move(guess));
     }
     if (frame_ % kMark == 0 && frame_ > state_at_) {
         here_[frame_] = session.mark();
         if (here_.size() > 32) here_.erase(here_.begin());
     }
-    session.step(all, audio), ++frame_;
+    session.step(all, audio), ++frame_, watched(session, guessed ? &guesses_.back() : nullptr);
     cost_ += (std::min(seconds() - began, cost_ * 4 + 1e-5) - cost_) * 0.02;
 }
 

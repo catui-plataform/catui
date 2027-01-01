@@ -49,6 +49,8 @@ fs::path emulator_home(const Emulator& e);  // data_dir()/emulators/<home>
 // are written to the emulator's config. Everything else uses our defaults.
 bool emulator_pads(const Emulator& e);  // True if it uses our virtual controllers (Launch::pads).
 Launch emulator_launch(const Emulator& e, const fs::path& program, const fs::path& game, const std::map<std::string, std::string>& chosen = {});
+// Signs PCSX2 in to RetroAchievements. Without a token it only signs out an account that was put there by us.
+void share_achievements(const Emulator& e, const std::string& name, const std::string& token, bool encore, bool unofficial);
 // Options we can set, in the same format as core options. The console language goes first, with
 // "auto" following CATui's.
 GameOptions emulator_options(const Emulator& e);

@@ -49,6 +49,11 @@ bool PlayerBubble::quiet(const App& app, const News& n) const {
 void PlayerBubble::tell(App& app, News news) {
     if (app.party_overlay.take(app, news)) return;
     if (news.from && app.player_page.is_open()) return app.mixer.sfx(news.sound);
+    // Progress of the one that is already shown, or waiting.
+    auto same = [&](const News& n) { return news.what && n.what && n.what->id == news.what->id && n.what->badge == news.what->badge && (n.text == news.text || n.what->badge.empty()); };
+    if (now_ && close_ <= 0 && same(*now_)) return now_->what = news.what, now_->text = news.text, since_ = std::min(since_, kOpen), void();
+    for (News& n : coming_)
+        if (same(n)) return void((n.what = news.what, n.text = news.text));
     coming_.push_back(std::move(news));
 }
 
@@ -103,8 +108,10 @@ void PlayerBubble::update(App& app, double dt) {
     std::erase_if(coming_, [&](const News& n) { return quiet(app, n); });
     if (now_ && close_ <= 0 && quiet(app, *now_)) close_ = float(dt);
 
+    // The notification of an achievement goes first.
+    const bool waits = !coming_.empty() && coming_.front().earning() && app.notices.popping();
     const bool game = app.on("play"), opening = app.on("loading") || (game && app.screen().busy());
-    const bool wanted = app.screen().player() || (!opening && (app.dock.is_open() || now_ || !coming_.empty() || (game && app.settings.in_game == InGame::Always)));
+    const bool wanted = app.screen().player() || (!opening && (app.dock.is_open() || now_ || (!coming_.empty() && !waits) || (game && app.settings.in_game == InGame::Always)));
     leaves_ = !wanted;
     here_ = std::clamp(here_ + float(wanted ? dt / kCome : -dt / kGo), 0.f, 1.f);
     if (still()) here_ = wanted ? 1.f : 0.f;
@@ -112,7 +119,7 @@ void PlayerBubble::update(App& app, double dt) {
 
     if (!now_) {
         out_ = 0;
-        if (coming_.empty() || !wanted) return;
+        if (coming_.empty() || !wanted || waits) return;
         now_ = std::move(coming_.front()), coming_.pop_front(), was_.reset();
         open_ = close_ = since_ = 0, wide_ = float(needs(*now_));
         app.mixer.sfx(now_->sound);
@@ -191,7 +198,14 @@ void PlayerBubble::draw_me(App& app, Canvas& c, int x, int y, int size) {
     draw_status(app, c, ring, app.settings.status);
 }
 
+static std::string part_text(const Achievement& a) { return a.of == 100 ? std::to_string(a.now) + "%" : std::to_string(a.now) + "/" + std::to_string(a.of); }
+static std::string count_text(const AchievementCount& n) { return std::to_string(n.won) + tr(" de ", " of ") + std::to_string(n.of) + tr(" conquistas", " achievements"); }
+
 int PlayerBubble::needs(const News& n) const {
+    if (n.earning()) {
+        const int title = n.what ? Canvas::text_width(n.what->title) + (n.text.empty() ? 6 + Canvas::text_width(part_text(*n.what)) : 0) : Canvas::text_width(count_text(n.count));
+        return std::clamp(29 + 22 + std::max(title, Canvas::text_width(n.text, Font::Thin)), 150, kMostWide);
+    }
     if (n.own()) return 150;
     return std::max(kLeast, 9 + 21 + 8 + std::max(n.from ? Canvas::text_width(n.from->name) : 0, Canvas::text_width(n.text, n.said ? Font::Cased : Font::Thin)) + 14);
 }
@@ -206,6 +220,21 @@ void PlayerBubble::draw_news(App& app, Canvas& c, const News& n, int x, int y, i
         const Font font = n.said ? Font::Cased : Font::Thin;
         c.text(words, y + (n.said ? 2 : 3), ellipsis(n.text, width, font), see_through(n.said ? mix(t.dim, t.text, 0.4f) : t.dim, left), font);
         return;
+    }
+    if (n.what) {
+        if (n.what->badge.empty()) draw_place_icon(app, c, {cx - 9, y - 9, 19, 19}, rgb(0xffc61a), icon::cup);
+        else draw_badge(app, c, {cx - 10, y - 10, 21, 21}, *n.what);
+        const std::string now = n.text.empty() ? part_text(*n.what) : "";
+        const int taken = now.empty() ? 0 : Canvas::text_width(now) + 6;
+        c.text(words, y - 8, ellipsis(n.what->title, width - taken), t.text);
+        if (now.empty()) return c.text(words, y + 3, ellipsis(n.text, width, Font::Thin), t.dim, Font::Thin);
+        c.text(words + width - taken + 6, y - 8, now, t.text);
+        return draw_bar(app, c, {words, y + 2, width, 5}, float(n.what->now) / float(std::max(1, n.what->of)), app.look.accent);
+    }
+    if (n.count.of) {
+        draw_place_icon(app, c, {cx - 9, y - 9, 19, 19}, rgb(0xffc61a), icon::cup);
+        c.text(words, y - 8, ellipsis(count_text(n.count), width), t.text);
+        return c.text(words, y + 3, n.hardcore ? tr("modo hardcore", "hardcore mode") : tr("modo casual", "casual mode"), t.dim, Font::Thin);
     }
     draw_place_icon(app, c, {cx - 9, y - 9, 19, 19}, n.level ? brand::orange : app.look.accent, up_sign);
     if (n.level) {

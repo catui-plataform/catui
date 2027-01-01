@@ -219,6 +219,11 @@ struct PageTab {
 };
 constexpr int kPageTabs = 20;
 void draw_page_tabs(App& app, Canvas& c, const Rect& r, const std::vector<PageTab>& tabs, int chosen, float lit, bool keys = true);
+// Picture of an achievement with its rim: gold in hardcore, silver in casual, and grey if it wasn't earned.
+void draw_badge(App& app, Canvas& c, const Rect& r, const Achievement& what);
+Color trophy_color(const App& app);  // Gold that can also be read on the light theme.
+// Thin bar, from 0 to 1.
+void draw_bar(App& app, Canvas& c, const Rect& r, float full, Color ink);
 // Pill with a short text, 9 pixels tall. Returns its width.
 int tag_width(std::string_view text);
 int draw_tag(Canvas& c, int x, int y, std::string_view text, Color color);

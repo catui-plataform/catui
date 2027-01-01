@@ -11,6 +11,7 @@ CATui is licensed under the [GPL-3.0](../LICENSE). This page lists the code, ass
 | [OpenGL headers](#opengl-headers) | Rendering | MIT |
 | [OpenSSL](#openssl) | Secure connections on Linux | Apache-2.0 |
 | [iiDB](#iidb) | Game artwork and sounds | Online service, see below |
+| [RetroAchievements](#retroachievements) | Achievements | Online service, see below |
 | [LaunchBox Games Database](#launchbox-games-database) | Game logos and artwork | Online service, see below |
 | [FFmpeg](#ffmpeg) | Animations of the home | Installed from the store, see below |
 | [GE-Proton](#ge-proton) | Windows games on Linux | Downloaded when the player asks, see below |
@@ -18,6 +19,8 @@ CATui is licensed under the [GPL-3.0](../LICENSE). This page lists the code, ass
 | [Kenney Input Prompts](#kenney-input-prompts) | Button icons | CC0 |
 | [Kenney Input Prompts Pixel 16x](#kenney-input-prompts-pixel-16x) | Default button icons | CC0 |
 | [libretro API](#libretro-api) | Running emulator cores | MIT |
+| [libchdr](#libchdr) | Disc images in the CHD format | BSD 3-Clause |
+| [rcheevos](#rcheevos) | RetroAchievements | MIT |
 | [SDL dynapi tables](#sdl-dynapi-tables) | Virtual controllers for emulators | zlib |
 | [SDL](#sdl) | Windows, input and audio | zlib |
 | [simplewebp](#simplewebp) | WebP decoding | BSD 3-Clause |
@@ -33,7 +36,7 @@ Credits for fonts, sounds, emulator icons and controller art are kept next to th
 
 By Daniel Stenberg and contributors: https://curl.se. Distributed under the [curl license](https://curl.se/docs/copyright.html).
 
-There is no copy in this folder. It is built with CATui, except for local builds on Linux, which link it from the system. Only the helper programs `catui_media` (game media) and `catui_party` (parties and accounts) link to it.
+There is no copy in this folder. It is built with CATui, except for local builds on Linux, which link it from the system. Only the helper programs `catui_media` (game media) and `catui_party` (parties, accounts and achievements) link to it.
 
 ### dr_libs
 
@@ -81,6 +84,20 @@ Unmodified SDL headers. zlib license; the notice is at the top of each file.
 `simplewebp.h`, by Miku AuahDark, based on Google's libwebp: https://github.com/MikuAuahDark/simplewebp. BSD 3-Clause with Google's patent grant; see [License.txt](simplewebp/License.txt).
 
 Only `catui_media` uses it, to convert WebP images from iiDB to PNG.
+
+### libchdr
+
+v0.3.0, by Romain Tisserand and contributors: https://github.com/rtissera/libchdr. BSD 3-Clause; see [License.txt](libchdr/License.txt).
+
+It includes, in `deps` and `include/dr_libs`, the decoder of the [LZMA SDK](https://www.7-zip.org/sdk.html) by Igor Pavlov (public domain), [miniz](https://github.com/richgel999/miniz) by Rich Geldreich and contributors (MIT), the decoder of [Zstandard](https://github.com/facebook/zstd) by Meta (BSD 3-Clause) and `dr_flac` by David Reid (public domain or MIT-0).
+
+Left out: its tests, build files and the assembly versions of LZMA.
+
+### rcheevos
+
+v12.5.0, by RetroAchievements.org: https://github.com/RetroAchievements/rcheevos. MIT; see [License.txt](rcheevos/License.txt).
+
+Left out: RAIntegration, the validator and the hashing of encrypted 3DS games.
 
 ### stb
 
@@ -139,6 +156,10 @@ Players use their own API key, from https://accounts.iisu.network, set in Settin
 - Artwork, logos and sounds belong to their authors and are not covered by that license. CATui stores them only in the player's own library and never shares or mirrors them.
 
 See the iiDB [terms](https://iisu.network/terms) and [license](https://iisu.network/license).
+
+### RetroAchievements
+
+https://retroachievements.org. Achievements for classic games, accessed through rcheevos. Players connect their own account, in Settings > System > Integrations. The achievements and their pictures belong to their authors, and CATui only keeps a copy for the player.
 
 ### LaunchBox Games Database
 

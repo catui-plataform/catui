@@ -1309,6 +1309,7 @@ void PlayerPage::draw_letter(App& app, Canvas& c, const Rect& r) {
     const int high = 46 + 14 + int(title.size()) * 14 + 6 + int(words.size()) * 10;
     int y = std::max(r.y + 12, r.cy() - high / 2 - 8) + dy;
     if (n.from) draw_friend(app, c, r.cx(), y + 23, 45, *n.from, false);
+    else if (n.won) draw_badge(app, c, {r.cx() - 19, y + 4, 38, 38}, *n.won);
     else draw_notice_sign(app, c, {r.cx() - 19, y + 4, 38, 38}, n.kind);
     y += 46 + 14;
     for (const std::string& line : title) c.text_center(r.cx(), y, line, see_through(t.text, in), Font::Big), y += 14;

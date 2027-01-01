@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "core/party.hpp"
+#include "library/achievements.hpp"
 #include "gfx/canvas.hpp"
 
 namespace catui {
@@ -36,11 +37,14 @@ struct Notice {
     int id = 0;
     bool read = false;
     std::string code = "";  // Party code of an invite, kAsksFriend or kNewVersion.
+    std::optional<Achievement> won = {};
 };
 
 class Notices {
 public:
     void push(App& app, NoticeKind kind, std::string title, std::string text, std::optional<Friend> from = {}, std::string code = "");
+    void push_won(App& app, const Achievement& what);
+    bool popping() const { return !popups_.empty() || !coming_.empty(); }
     const std::vector<Notice>& all() const { return all_; }  // Newest first.
     int unread() const;
     void read(int id);

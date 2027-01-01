@@ -15,6 +15,7 @@ mupen64plus_next.png  Mupen64Plus-Next  https://github.com/libretro/mupen64plus-
 pcsx2.png  PCSX2  https://github.com/PCSX2/pcsx2
 ppsspp.png  PPSSPP  https://github.com/hrydgard/ppsspp
 rpcs3.png  RPCS3  https://github.com/RPCS3/rpcs3
+retroachievements.png  RetroAchievements  https://github.com/RetroAchievements/RAWeb
 shadps4.png  shadPS4  https://github.com/shadps4-emu/shadPS4
 snes9x.png  Snes9x  https://github.com/snes9xgit/snes9x
 suyu.png  suyu  https://github.com/suyu-emu/suyu-main

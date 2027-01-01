@@ -340,6 +340,7 @@ void Mixer::set_volume(float v) {
 }
 
 void Mixer::sfx(const std::string& name, float pitch) {
+    if (name.empty()) return;
     last_ = name, ++sfx_count_;
     if (voices_.empty()) return;
     auto [it, fresh] = clips_.try_emplace(name);

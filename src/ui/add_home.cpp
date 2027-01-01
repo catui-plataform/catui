@@ -66,12 +66,12 @@ struct Kind {
 const Kind kKinds[] = {
     {"jogo", "game", icon::pad, 0x2f6cf0, 0x27c6ee, true},           {"coleção", "collection", cards, 0x6a3ce0, 0xc04fd0, true},
     {"pasta", "folder", folder, 0xf0a020, 0xe0532e, false},          {"mídia", "media", media, 0xd8409a, 0x7a3ce8, true},
-    {"conquistas", "achievements", trophy, 0xf0b81c, 0xd0641a, false}, {"tigrinho", "casino", slot, 0xf0566e, 0xf09a3c, true},
+    {"conquistas", "achievements", trophy, 0xf0b81c, 0xd0641a, true}, {"tigrinho", "casino", slot, 0xf0566e, 0xf09a3c, true},
     {"texto", "text", letter, 0x22a884, 0x2a6fc0, true},             {"separador", "divider", divider, 0x5a6478, 0x363d4e, true},
 };
 constexpr int kKindCount = int(std::size(kKinds)), kGame = 0, kCollection = KindCards::kCollection, kCasino = 5;
 // Same order as kKinds.
-constexpr Tile::Kind kTiles[] = {Tile::Kind::Game, Tile::Kind::Collection, Tile::Kind::Game, Tile::Kind::Media, Tile::Kind::Game, Tile::Kind::Casino, Tile::Kind::Words, Tile::Kind::Divider};
+constexpr Tile::Kind kTiles[] = {Tile::Kind::Game, Tile::Kind::Collection, Tile::Kind::Game, Tile::Kind::Media, Tile::Kind::Achievements, Tile::Kind::Casino, Tile::Kind::Words, Tile::Kind::Divider};
 
 // App::fake_widgets adds many simulated types, to test long lists.
 const std::vector<Kind>& kinds_of(bool fake) {
@@ -132,7 +132,7 @@ void AddHome::search_kinds(App& app) {
     const std::string want = search_key(search_.query);
     kinds_shown_.clear();
     for (int i = 0; i < int(all.size()); ++i)
-        if (page_ && (!all[size_t(i)].ready || i == kCollection || i == kCasino)) continue;
+        if (page_ && (!all[size_t(i)].ready || i == kCollection || i == kCasino || i == KindCards::kAchievements)) continue;
         else if (want.empty() || search_key(tr(all[size_t(i)].pt, all[size_t(i)].en)).find(want) != std::string::npos) kinds_shown_.push_back(i);
     kinds_for_ = all.size(), kind_ = 0, kinds_scroll_ = 0, kinds_roll_.reset(), lit_set_ = false;
 }

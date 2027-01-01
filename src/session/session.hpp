@@ -178,6 +178,15 @@ public:
     virtual bool detach() { return false; }
     virtual void unload() {}
     virtual bool pointer() const { return true; }
+    // Memory of the console for RetroAchievements, by its console id (rc_consoles.h). share_memory returns false if
+    // the core shares none, or not yet. peek returns how many bytes it could read.
+    virtual bool share_memory([[maybe_unused]] unsigned console) { return false; }
+    virtual uint32_t peek([[maybe_unused]] uint32_t address, [[maybe_unused]] uint8_t* to, [[maybe_unused]] uint32_t size) const { return 0; }
+    // Copies all of it, in the order of its addresses.
+    virtual void keep_memory(std::vector<uint8_t>& to) const { to.clear(); }
+    // What hardcore doesn't allow in this core: the label of one of its options, or "core" for the whole core
+    // on that console. Empty if it's fine. With a key, only asks about that value of it.
+    virtual std::string refuses_hardcore([[maybe_unused]] unsigned console, [[maybe_unused]] const std::string& key = "", [[maybe_unused]] const std::string& value = "") const { return ""; }
     // Asks to show the game's own window instead of frame(), so nothing has to be drawn. Called every
     // frame, returns true while that window is what the player sees.
     virtual bool show_alone(bool) { return false; }

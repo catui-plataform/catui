@@ -300,6 +300,7 @@ fs::path state_slot(const fs::path& state, int slot) {
     return slot <= 1 ? state : state.parent_path() / (state.stem().string() + ".slot" + std::to_string(slot) + state.extension().string());
 }
 fs::path state_picture(const fs::path& slot) { return fs::path(slot).replace_extension(".png"); }
+fs::path state_achievements(const fs::path& slot) { return fs::path(slot).replace_extension(".achievements"); }
 int64_t written(const fs::path& file) {
     std::error_code ec;
     const auto t = fs::last_write_time(file, ec);
@@ -402,8 +403,8 @@ std::vector<GameSaves> find_saves(const std::vector<Game>& games) {
             const bool states = kind[2] == 'a' && kind[3] == 't';
             for (const fs::path& file : inside(console)) {
                 std::error_code ec;
-                // Screenshots are handled along with their state.
-                if (!fs::is_regular_file(file, ec) || file.extension() == ".png") continue;
+                // Handled along with their state.
+                if (!fs::is_regular_file(file, ec) || file.extension() == ".png" || file.extension() == ".achievements") continue;
                 std::string stem = file.stem().string();
                 if (std::string(of->id) == "ps1" && is_empty_card(file)) continue;
                 std::string title;
@@ -418,6 +419,7 @@ std::vector<GameSaves> find_saves(const std::vector<Game>& games) {
                 if (!title.empty()) s.name = title;
                 s.kind = states ? Save::State : Save::Battery, s.slot = slot, s.paths.push_back(file), s.bytes += w.bytes, s.time = std::max(s.time, w.time);
                 if (const fs::path picture = state_picture(file); states && fs::exists(picture, ec)) s.paths.push_back(picture), s.picture = picture;
+                if (const fs::path earning = state_achievements(file); states && fs::exists(earning, ec)) s.paths.push_back(earning);
             }
             for (auto& [of_game, save] : found) {
                 const auto it = stems.find({of->id, of_game.first});

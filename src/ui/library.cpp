@@ -53,6 +53,7 @@ constexpr float kListMargin = 52, kListMin = 170, kListMax = 640;
 // Width of the facts at the right of a card: all of them, or without the last time. The name keeps at least kNameRoom.
 constexpr float kAllFacts = 226, kTimeFacts = 125, kNameRoom = 120;
 constexpr int kTimeColumn = 97, kDayColumn = 108;
+constexpr int kWonColumn = 99, kWonShort = 66;  // Achievements. Short: only the icon and the number.
 constexpr Crop kBannerCrop = CoverRow::kBannerCrop;
 constexpr float kModeTime = 0.64f, kResponse = 13.5f, kPulse = 0.045f;
 constexpr float kSpring = 280, kDamping = 26, kPunch = 9, kMaxSpeed = 900, kMaxStep = 0.05f, kBob = 1.8f, kBreathe = 0.014f;
@@ -156,7 +157,10 @@ public:
             if (o.lit >= 0 && o.came) o.lit = still() ? 1 : std::min(1.f, o.lit + float(dt) / kArtComes);
         }
         if (older_.valid() && older_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) app.play_log.take_saves(older_.get());
-        if (const unsigned facts = app.play_log.changes() + app.cloud_saves.changes(); played_ != facts) played_ = facts, art_.clear();
+        if (const unsigned facts = facts_changes(app); played_ != facts) {
+            played_ = facts, art_.clear(), earning_.clear();
+            for (const Game& g : app.library.games()) earning_.push_back(app.achievements.count(g).has_value());
+        }
         if (morph_ >= 0 && still()) morph_ = kModeTime;
         if (morph_ >= 0) {
             morph_ += float(dt);
@@ -221,7 +225,7 @@ public:
         if (open_ >= 0.45f && art_t_ >= kArtFade && title_t_ >= 0.22f && !game_edit_.is_seen() && (!scene || row_.scene_rests()))
             key = {c.w(), c.h(), app.settings.dark, app.look.version, art_of_, int(app.library.games().size()), system_, app.input.using_gamepad(), app.input.touching(), portuguese(),
                    // The title moves when the player bubble is shown.
-                   listed(), search_.focused, app.player_bubble.above(), int(app.play_log.changes() + app.cloud_saves.changes()), int(list_.size())};
+                   listed(), search_.focused, app.player_bubble.above(), int(facts_changes(app)), int(list_.size())};
         std::vector<Hint> hints{{Act::Ok, tr("jogar", "play")}, {Act::Edit, tr("editar", "edit")}, {Act::View, tr("mudar visão", "change view")}};
         if (!classic()) hints.pop_back();
         if (listed()) hints.insert(hints.begin() + 2, {Act::Notices, tr("pesquisar", "search")});
@@ -644,9 +648,11 @@ private:
     int radius(const Rect& r, float k) const { return int(std::lround(lerp(float(std::min(r.w, r.h)) / 2, kCardRadius * k, mix_))); }
 
     Color body(App& app) const { return mix(app.theme().back, app.theme().panel, 0.55f); }
+    static unsigned facts_changes(const App& app) { return app.play_log.changes() + app.cloud_saves.changes() + app.achievements.changes() + app.library.changes(); }
+    bool earns(int i) const { return size_t(list_[size_t(i)]) < earning_.size() && earning_[size_t(list_[size_t(i)])]; }
     float facts_room(int i) const {
         const float room = card_of(i).x - disc_left(i) - disc_side(i) - 10 - kNameRoom;
-        return room >= kAllFacts ? kAllFacts : room >= kTimeFacts ? kTimeFacts : 0;
+        return room >= kAllFacts ? kAllFacts + (earns(i) && room >= kAllFacts + kWonShort ? kWonShort : 0) : room >= kTimeFacts ? kTimeFacts : 0;
     }
     // Part of the card with the banner, which fades into the rest (draw_face).
     Rect scene_of(int i, const Rect& r) const {
@@ -747,16 +753,21 @@ private:
         bool ever;
         std::string time, day;
         CloudSaves::About save;
+        std::string won = {};  // Achievements, empty if the game has none.
+        bool whole = false;
     };
     Facts facts_of(App& app, int i) const {
         const Played p = app.play_log.of(game_at(app, i));
         CloudSaves::About save = app.cloud_saves.of(app, game_at(app, i));
         // A save says it was played, even where CATui didn't count the time.
         const int64_t last = std::max(p.last, save.time);
-        return {last > 0, p.seconds > 0 ? time_text(p.seconds) : "-", day_text(last), std::move(save)};
+        const std::optional<AchievementCount> count = app.achievements.count(game_at(app, i));
+        return {last > 0, p.seconds > 0 ? time_text(p.seconds) : "-", day_text(last), std::move(save),
+                count ? std::to_string(count->won) + "/" + std::to_string(count->of) : "", count && count->whole()};
     }
     static const char* never() { return tr("nunca jogado", "never played"); }
     static const char* time_label() { return tr("jogado", "played"); }
+    static const char* won_label() { return tr("conquistas", "achievements"); }
     static const char* day_label() { return tr("última vez", "last time"); }
     static Color time_ink() { return rgb(0x61de68); }
     static void draw_line(Canvas& c, int x, int y, Color color) { c.fill({x, y, 1, 14}, color); }
@@ -775,8 +786,10 @@ private:
             return;
         }
         const int from = r.right() - room - 8, top = y - 7;
-        if (!facts.ever) return c.text_center(from + room / 2, y - 2, never(), t.dim);
         int at = from + 9;
+        const int won = room > int(kAllFacts) ? kWonShort : 0;
+        if (won) draw_mask(c, mask::trophy, at + 4, y, 1, trophy_color(app)), c.text(at + 13, y - 2, facts.won, facts.whole ? trophy_color(app) : t.text), at += won, draw_line(c, at - 9, top, t.edge);
+        if (!facts.ever) return c.text_center(from + won + (room - won) / 2, y - 2, never(), t.dim);
         draw_stat(app, c, at, top, mask::clock, time_label(), facts.time, t.dim), at += kTimeColumn;
         if (room >= int(kAllFacts)) draw_line(c, at - 9, top, t.edge), draw_stat(app, c, at, top, mask::calendar, day_label(), facts.day, t.dim), at += kDayColumn;
         draw_line(c, at - 9, top, t.edge), draw_cloud(c, at - 2, top + 3, facts.save.state);
@@ -808,22 +821,31 @@ private:
         const Color glass = see_through(body(app), 0.8f);
         const int top = bottom - 19;
         if (!facts.ever) {
-            c.fill_round({x, top, Canvas::text_width(never()) + 16, 17}, glass, 4);
-            return c.text(x + 8, top + 6, never(), t.text), true;
+            const int text = Canvas::text_width(never()), won = facts.won.empty() ? 0 : 27 + Canvas::text_width(facts.won);
+            c.fill_round({x, top, text + won + 16, 17}, glass, 4), c.text(x + 8, top + 6, never(), t.text);
+            if (won) draw_mask(c, mask::trophy, x + text + 26, top + 8, 1, trophy_color(app)), c.text(x + text + 35, top + 6, facts.won, t.text);
+            return true;
         }
         const std::string& save = facts.save.text;
-        const int cloud = kCloudW + 5 + std::max(Canvas::text_width(save), Canvas::text_width(tr("na nuvem", "in the cloud"))), all = 8 + kTimeColumn + kDayColumn + cloud + 8;
+        const int won = facts.won.empty() ? 0 : kWonColumn, words = 5 + std::max(Canvas::text_width(save), Canvas::text_width(tr("na nuvem", "in the cloud")));
+        // With the achievements the columns get closer, and the cloud has no text.
+        const bool tight = won && room < 8 + kTimeColumn + kDayColumn + won + kCloudW + words + 8;
+        const int time = kTimeColumn - 4 * tight, day = kDayColumn - 7 * tight, all = 8 + time + day + won + kCloudW + (tight ? 0 : words) + 8;
         if (room >= all) {
             c.fill_round({x, top - 5, all, 24}, glass, 4);
             int at = x + 8;
-            draw_stat(app, c, at, top, mask::clock, time_label(), facts.time, time_ink()), at += kTimeColumn;
-            draw_line(c, at - 9, top, t.edge), draw_stat(app, c, at, top, mask::calendar, day_label(), facts.day, t.dim), at += kDayColumn;
+            draw_stat(app, c, at, top, mask::clock, time_label(), facts.time, time_ink()), at += time;
+            draw_line(c, at - 9, top, t.edge), draw_stat(app, c, at, top, mask::calendar, day_label(), facts.day, t.dim), at += day;
+            if (won) draw_line(c, at - 9, top, t.edge), draw_stat(app, c, at, top, mask::trophy, won_label(), facts.won, trophy_color(app)), at += won;
             draw_line(c, at - 9, top, t.edge), draw_cloud(c, at, top + 3, facts.save.state);
-            c.text(at + kCloudW + 5, top, "save", t.dim), c.text(at + kCloudW + 5, top + 9, save, t.text);
+            if (!tight) c.text(at + kCloudW + 5, top, "save", t.dim), c.text(at + kCloudW + 5, top + 9, save, t.text);
             return true;
         }
         // A narrow window: one line each.
-        c.fill_round({x, top - 5, 12 + std::max(Canvas::text_width(facts.time), Canvas::text_width(facts.day)) + 14, 26}, glass, 4);
+        const int wide = 12 + std::max(Canvas::text_width(facts.time), Canvas::text_width(facts.day)) + 14, beside = won ? 19 + Canvas::text_width(facts.won) : 0;
+        const bool both = beside && wide + beside <= room;
+        c.fill_round({x, top - 5, wide + (both ? beside : 0), 26}, glass, 4);
+        if (both) draw_mask(c, mask::trophy, x + wide + 2, top + 2, 1, trophy_color(app)), c.text(x + wide + 11, top, facts.won, t.text);
         draw_mask(c, mask::clock, x + 9, top + 2, 1, time_ink()), c.text(x + 18, top, facts.time, t.text);
         draw_mask(c, mask::calendar, x + 9, top + 13, 1, t.dim), c.text(x + 18, top + 11, facts.day, t.text);
         return false;
@@ -883,14 +905,19 @@ private:
         const Color ink = see_through(mix(t.text, t.dim, 0.35f), alpha);
         const int tag = tag_width(g.system->tag), time = 12 + Canvas::text_width(facts.time), day = 12 + Canvas::text_width(facts.day);
         int wide = tag + kBetween + (facts.ever ? time + kBetween + kCloudW : Canvas::text_width(never()));
+        const int won = facts.won.empty() ? 0 : 13 + Canvas::text_width(facts.won);
+        const bool wins = won && wide + kBetween + won <= room;
+        if (wins) wide += kBetween + won;
         const bool days = facts.ever && wide + kBetween + day <= room;
         if (days) wide += kBetween + day;
         int left = c.w() / 2 - wide / 2;
         const int line = y + 19;
         draw_tag(c, left, line, g.system->tag, rgb(g.system->color)), left += tag + kBetween;
-        if (!facts.ever) return c.text(left, line + 2, never(), ink);
+        auto trophies = [&] { draw_mask(c, mask::trophy, left + 4, line + 4, 1, see_through(trophy_color(app), alpha)), c.text(left + 13, line + 2, facts.won, ink), left += won + kBetween; };
+        if (!facts.ever) return c.text(left, line + 2, never(), ink), left += Canvas::text_width(never()) + kBetween, wins ? trophies() : void();
         draw_mask(c, mask::clock, left + 3, line + 4, 1, ink), c.text(left + 12, line + 2, facts.time, ink), left += time + kBetween;
         if (days) draw_mask(c, mask::calendar, left + 3, line + 4, 1, ink), c.text(left + 12, line + 2, facts.day, ink), left += day + kBetween;
+        if (wins) trophies();
         draw_cloud(c, left, line + 1, facts.save.state);
     }
 
@@ -1160,10 +1187,12 @@ private:
         if (most.w < kLeast / 2) return;
         const int time = game && facts.ever ? 2 * kEdge + std::max(stat_width(time_label(), facts.time), stat_width("", "00 h 00 min")) : 0;
         const int day = time ? 2 * kEdge + stat_width(day_label(), facts.day) : 0, cloud = time ? 2 * kEdge + kCloudW : 0;
-        const int room = most.w - 2 * kEdge - kLeast;
+        const int won = facts.won.empty() ? 0 : 2 * kEdge + stat_width(won_label(), facts.won);
+        const bool wins = won && most.w - 2 * kEdge - kLeast >= won;
+        const int room = most.w - 2 * kEdge - kLeast - (wins ? won : 0);
         const bool clouds = time && room >= time + cloud, days = clouds && room >= time + day + cloud, times = time && room >= time;
         const int none = game && !facts.ever && room >= Canvas::text_width(never()) + 2 * kEdge ? Canvas::text_width(never()) + 2 * kEdge : 0;
-        const int taken = none + (times ? time : 0) + (days ? day : 0) + (clouds ? cloud : 0), wide = most.w - 2 * kEdge - taken;
+        const int taken = none + (wins ? won : 0) + (times ? time : 0) + (days ? day : 0) + (clouds ? cloud : 0), wide = most.w - 2 * kEdge - taken;
         const Rect bar{most.x, most.y, taken ? most.w : std::min(most.w, 2 * kEdge + std::max(Canvas::text_width(title), Canvas::text_width(under))), most.h};
         draw_panel(app, c, bar);
 
@@ -1188,6 +1217,7 @@ private:
         if (none) c.text(part(none), top + 5, never(), t.dim);
         if (times) draw_stat(app, c, part(time), top, mask::clock, time_label(), facts.time, time_ink());
         if (days) draw_stat(app, c, part(day), top, mask::calendar, day_label(), facts.day, t.dim);
+        if (wins) draw_stat(app, c, part(won), top, mask::trophy, won_label(), facts.won, trophy_color(app));
         if (clouds) draw_cloud(c, part(cloud), top + 3, facts.save.state);
     }
 
@@ -1211,7 +1241,8 @@ private:
     Image veil_;
     Canvas face_, words_;
     std::future<std::vector<GameSaves>> older_;  // Saves from before the play log.
-    unsigned played_ = 0;  // Changes of PlayLog and CloudSaves.
+    unsigned played_ = 0;  // facts_changes
+    std::vector<bool> earning_;  // Games with achievements, in the order of the library.
     std::map<std::string, float> fades_;  // Pictures that just came, since when.
     fs::path focus_path_;
     unsigned art_changes_ = 0, arrived_ = 0;

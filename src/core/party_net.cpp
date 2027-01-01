@@ -1,4 +1,4 @@
-// Implements `catui_party <server> <code|new|me|account>`, the network side of core/party_link.
+// Implements `catui_party <server> <code|new|me|account|saves|achievements>`, the network side of core/party_link.
 // Relays lines between stdin/stdout and the server's WebSocket. The first line is the session key.
 // "me" receives messages and invites for the player instead of joining a party, and never gives up
 // reconnecting.
@@ -14,7 +14,8 @@
 //   ~<id or *>|...  send through the server, reliable and in order
 //   =<id>|...  send through the fastest path available
 //   !<id>,<id>|...  send only directly, or not at all. Arrives as =<id>|
-// Exits when stdin is closed. `account` is implemented in account_net.cpp.
+// Exits when stdin is closed. `account` is implemented in account_net.cpp and `achievements`
+// in achievements_net.cpp.
 #include <curl/curl.h>
 
 #include <atomic>
@@ -39,6 +40,7 @@
 
 int account_main(const std::string& server);
 int saves_main(const std::string& server);
+int achievements_main();
 
 namespace {
 
@@ -175,13 +177,14 @@ bool talk(CURL* curl, std::string& code) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 3) return std::fprintf(stderr, "catui_party server code|new|me|account|saves\n"), 2;
+    if (argc != 3) return std::fprintf(stderr, "catui_party server code|new|me|account|saves|achievements\n"), 2;
 #ifdef _WIN32
     _setmode(_fileno(stdin), _O_BINARY), _setmode(_fileno(stdout), _O_BINARY);
 #endif
     catui::find_certificates();
     if (std::string(argv[2]) == "account") return account_main(argv[1]);
     if (std::string(argv[2]) == "saves") return saves_main(argv[1]);
+    if (std::string(argv[2]) == "achievements") return achievements_main();
     curl_global_init(CURL_GLOBAL_DEFAULT);
     waiting = curl_multi_init();
     std::thread(read_lines).detach();

@@ -528,6 +528,20 @@ Launch emulator_launch(const Emulator& e, const fs::path& program, const fs::pat
     return l;
 }
 
+void share_achievements(const Emulator& e, const std::string& name, const std::string& token, bool encore, bool unofficial) {
+    const fs::path ini = pcsx2_ini(e), secrets = ini.parent_path() / "secrets.ini";
+    std::error_code ec;
+    if (token.empty()) {
+        if (get_ini(ini, "Achievements", "FromCATui") != "true") return;
+        set_ini(ini, "Achievements", {{"Enabled", "false"}, {"Username", ""}, {"Token", ""}, {"FromCATui", "false"}});
+        if (fs::exists(secrets, ec)) set_ini(secrets, "Achievements", {{"Token", ""}});
+        return;
+    }
+    // Newer versions move the token to secrets.ini.
+    set_ini(ini, "Achievements", {{"Enabled", "true"}, {"Username", name}, {"Token", token}, {"EncoreMode", encore ? "true" : "false"}, {"UnofficialTestMode", unofficial ? "true" : "false"}, {"FromCATui", "true"}});
+    fs::permissions(ini, fs::perms::owner_read | fs::perms::owner_write, ec);
+}
+
 fs::path core_home(const Emulator& e) { return data_dir() / "system" / e.mark; }
 
 static void link_lossless(const fs::path& link, const fs::path& lossless) {

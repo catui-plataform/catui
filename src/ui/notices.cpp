@@ -10,6 +10,7 @@ namespace catui {
 
 static constexpr int kMost = 50;
 static constexpr float kPopIn = 0.45f, kPopOut = 0.32f;
+static constexpr int kWonW = 232;  // Of an achievement, which has more to say.
 static constexpr int kPopW = 196, kPopH = 42, kPopGap = 6, kPopMost = 3, kEdge = 6;
 // Pixels before a press becomes a drag, and to leave when released. Pixels per second of a flick, and when leaving.
 static constexpr float kSlop = 6, kPull = 56, kFlick = 350, kThrow = 1600;
@@ -136,6 +137,11 @@ void Notices::push(App& app, NoticeKind kind, std::string title, std::string tex
     if (int(all_.size()) > kMost) all_.pop_back();
 }
 
+void Notices::push_won(App& app, const Achievement& what) {
+    push(app, NoticeKind::Achievement, what.title, what.text);
+    all_.front().won = what;
+}
+
 int Notices::unread() const { return int(std::count_if(all_.begin(), all_.end(), [](const Notice& n) { return !n.read; })); }
 void Notices::read(int id) {
     for (Notice& n : all_) n.read |= n.id == id;
@@ -179,7 +185,7 @@ void Notices::update(App& app, double dt) {
         return !n || p.t >= kPopIn + stay(*n, app) + kPopOut || (p.thrown && (still() || p.at.right() < 0 || p.at.x > app.canvas.w()));
     });
     if (coming_.empty() || int(popups_.size()) >= kPopMost || app.time - popped_ < 0.25) return;
-    if (const Notice* n = find(coming_.front())) app.mixer.sfx(notice_sound(n->kind)), popups_.push_back({n->id}), popped_ = app.time;
+    if (const Notice* n = find(coming_.front())) (n->won && !app.settings.achievement_news.sound ? void() : void(app.mixer.sfx(notice_sound(n->kind)))), popups_.push_back({n->id}), popped_ = app.time;
     coming_.pop_front();
 }
 
@@ -228,7 +234,6 @@ bool Notices::hold(App& app, double dt) {
 void Notices::draw(App& app, Canvas& c) {
     app.input.top_areas.clear();
     const Corner corner = Corner(app.settings.notice_corner);
-    const int w = std::min(kPopW, c.w() - 16);
     const bool center = corner == Corner::BottomCenter || corner == Corner::TopCenter, right = corner == Corner::BottomRight || corner == Corner::TopRight;
     const bool bottom = corner == Corner::BottomRight || corner == Corner::BottomLeft || corner == Corner::BottomCenter;
     const int foot = c.h() - kEdge - kPopH, head = kEdge + (corner == Corner::TopLeft ? app.player_bubble.under() : 0);
@@ -236,6 +241,7 @@ void Notices::draw(App& app, Canvas& c) {
     for (Popup& p : popups_) {
         const Notice* n = find(p.id);
         if (!n) continue;
+        const int w = std::min(n->won ? kWonW : kPopW, c.w() - 16);
         const float t = float(p.t), stay = this->stay(*n, app);
         const float in = ease_back(std::clamp(t / kPopIn, 0.f, 1.f), app.look.bounce);
         const float out = 1 - std::pow(1 - std::clamp((t - kPopIn - stay) / kPopOut, 0.f, 1.f), 2.f);
@@ -265,11 +271,16 @@ void Notices::draw_card(App& app, Canvas& c, const Notice& n, const Rect& r, flo
     const float pop = ease_back(std::clamp((t - (won ? 0.26f : 0.12f)) / 0.3f, 0.f, 1.f), app.look.bounce);
     if (const int size = int(std::lround(float(icon) * pop)); size >= 6) {
         if (n.from && size >= 19) draw_friend(app, c, cx, cy, size | 1, *n.from, false);
+        else if (n.won) draw_badge(app, c, {cx - size / 2 - 1, cy - size / 2 - 1, size + 2, size + 2}, *n.won);
         else if (!n.from) draw_notice_sign(app, c, {cx - size / 2, cy - size / 2, size, size}, n.kind);
     }
 
     const int x = r.x + 42, room = r.right() - 10 - x;
     c.text(x, r.y + 8, ellipsis(label_of(n.kind), room, Font::Thin), all ? brand::green : color, Font::Thin);
+    if (n.won) {
+        const std::string points = "+" + std::to_string(n.won->points);
+        c.text(r.right() - 10 - Canvas::text_width(points), r.y + 8, points, color);
+    }
     c.text(x, r.y + 17, ellipsis(n.title, room), th.text);
     c.text(x, r.y + 27, ellipsis(n.text, room, Font::Thin), th.dim, Font::Thin);
     if (life > 0 && !all) c.fill({r.x + 10, r.bottom() - 3, int(float(r.w - 20) * life), 1}, mix(color, th.panel, 0.35f));

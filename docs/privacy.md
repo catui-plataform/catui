@@ -74,6 +74,15 @@ If you use CATui without an account and outside of a party, you are not counted.
 | **Who receives it** | The CATui server. Only your account can download them |
 | **What is kept** | The last version of each save and the one before it, up to 250 MB, until you delete your account. Turning it off sends nothing more, but doesn't delete what was sent |
 
+### RetroAchievements
+
+| | |
+|---|---|
+| **When** | Only after you connect your RetroAchievements account, in Settings > System > Integrations |
+| **What is sent** | Your user name and, once, your password, which gives CATui a token to use from then on. The identification (a hash) of the game you open, what you earn in it, your scores in its leaderboards and, while you play, where you are in the game. Also the version of CATui, of the core and of your system. For the games in your library, only which consoles they are of |
+| **Who receives it** | RetroAchievements (`retroachievements.org`), which shows it on your profile there. See its [terms](https://retroachievements.org/terms). Nothing of this goes through the CATui server, except for which notifications you want, which are part of [your settings](#your-settings-and-your-home-on-all-of-your-devices) |
+| **What is kept** | On your computer: your user name, the token, a copy of the lists and pictures, and what you earned without a connection, until it can be sent. Never the password. If you open a PlayStation 2 game, the PCSX2 of CATui also gets the name and the token, and talks to RetroAchievements by itself. Disconnecting deletes the name, the token and your progress from all of it |
+
 ### The store
 
 | | |

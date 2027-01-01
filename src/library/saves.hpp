@@ -56,6 +56,7 @@ std::vector<GameSaves> find_saves(const std::vector<Game>& games);
 inline constexpr int kSlots = 3;
 fs::path state_slot(const fs::path& state, int slot);
 fs::path state_picture(const fs::path& slot);
+fs::path state_achievements(const fs::path& slot);  // Achievements::state, next to it too.
 // Modification time of a file (Unix time), or 0 if it doesn't exist.
 int64_t written(const fs::path& file);
 // Can't be undone. On PS2 memory cards only that save is removed.

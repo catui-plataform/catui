@@ -61,6 +61,7 @@ std::vector<Debug::Tab> Debug::tabs(App& app) {
         all[size_t(s.tab)].rows.push_back({tr(s.pt, s.en), app.look.*s.value, original.*s.value, s.least, s.most, [a, &s](float v) { a->settings.defaults.*s.value = a->settings.look.*s.value = v, a->wear_look(); }, nullptr});
     all[size_t(LookTab::Alert)].actions = {{tr("chamar o alerta", "call the alert"), [a] { a->alert(tr("isso é um alerta", "this is an alert")); }}};
     all[size_t(LookTab::General)].actions = {{tr("iidb falso", "fake iidb"), [a] { a->library.fake_media(12); }},
+                                              {std::string(tr("testar o hardcore: ", "try hardcore: ")) + (Achievements::trying ? tr("sim", "yes") : tr("não", "no")), [] { Achievements::trying = !Achievements::trying; }, 0, true},
                                               {tr("100 saves falsos", "100 fake saves"), [a] { a->fake_saves = !a->fake_saves; }, 0, true}};
     all[size_t(LookTab::Home)].actions = {{tr("widgets falsos: lotar ou tirar", "fake widgets: fill or clear"), [a] { a->fake_widgets = !a->fake_widgets; }, 0, true}};
     auto send = [a](NoticeKind kind, const char* title, const char* text) { a->notices.push(*a, kind, title, text); };

@@ -380,6 +380,9 @@ void Settings::load() {
     steam = j["steam"].as_bool(false), steam_art = j["steam_art"].as_bool(true), steam_opens = j["steam_opens"].as_bool(true), steam_folder = j["steam_folder"].str_or("");
     updates = j["updates"].as_bool(true);
     discord = me["discord"].as_bool(true), cloud_saves = me["cloud_saves"].as_bool(true);
+    const Json& earning = me["achievements"];
+    achievements = {earning["hardcore"].as_bool(false), earning["encore"].as_bool(false), earning["unofficial"].as_bool(false)};
+    achievement_news = {earning["won"].as_bool(true), earning["progress"].as_bool(true), earning["challenges"].as_bool(true), earning["boards"].as_bool(true), earning["sound"].as_bool(true)};
     lossless_file = j["lossless_dll"].str_or("");
     cores.clear();
     const bool cores_known = j["cores"].is_array() && (j["cores"].arr().empty() || j["cores"].arr().front().is_object());
@@ -566,7 +569,7 @@ void Settings::controls(Input& input) const { input.order = pad_order, input.nin
 // Files of the profile and of the computer. A root profile uses the same one.
 static fs::path config_of(bool profile) { return (profile ? profile_config_dir() : config_dir()) / "config.json"; }
 static constexpr const char* kSharedByProfile[] = {"theme", "tint", "library", "adaptive_text", "text_color", "colorblind", "reduce_motion", "strong_focus", "bubble_on", "bubble_opacity", "bubble_stay", "bubble_wait",
-                                                   "bubble_in_game", "language", "inputs", "sounds", "notices", "discord", "face_buttons", "mappings", "game_panel", "stats", "party_overlay", "home_peek", "cloud_saves"};
+                                                   "bubble_in_game", "language", "inputs", "sounds", "notices", "discord", "achievements", "face_buttons", "mappings", "game_panel", "stats", "party_overlay", "home_peek", "cloud_saves"};
 static constexpr const char* kSharedByComputer[] = {"launchbox", "updates"};
 static constexpr const char* kDeviceByProfile[] = {"low_end", "screen_keyboard", "core_options", "status"};
 static constexpr const char* kDeviceByComputer[] = {"volume", "music_volume", "interface_volume", "games_volume", "steam", "steam_art", "steam_opens"};
@@ -671,6 +674,10 @@ void Settings::save() const {
     me["game_cores"] = Json::object();
     for (const auto& [game, core] : game_cores) me["game_cores"][game] = core;
     me["discord"] = discord, me["cloud_saves"] = cloud_saves;
+    Json earning = Json::object();
+    earning["hardcore"] = achievements.hardcore, earning["encore"] = achievements.encore, earning["unofficial"] = achievements.unofficial, earning["won"] = achievement_news.won;
+    earning["progress"] = achievement_news.progress, earning["challenges"] = achievement_news.challenges, earning["boards"] = achievement_news.boards, earning["sound"] = achievement_news.sound;
+    me["achievements"] = earning;
     me["face_buttons"] = nintendo_face ? "nintendo" : "standard";
     me["mappings"] = Json::object();
     for (const auto& [runner, m] : mappings) {
@@ -816,7 +823,7 @@ void App::remove_profile() {
     const Profile* me = profiles.active();
     if (!me) return;
     drop_kept_game(), closings.finish(), cloud_saves.stop();
-    sign_out();
+    sign_out(), achievements.leave();
     profiles.remove(std::string(me->id));
     forget_profile_pictures(), art.forget(), play_log.forget();
     settings.inside = false, settings.load();
@@ -1262,6 +1269,7 @@ std::unique_ptr<Screen> make_first(App& app) {
 std::unique_ptr<Screen> make_place(App& app, const Json& place) {
     const std::string screen = place["screen"].str_or(""), game = place["game"].str_or("");
     if (screen == "library") return make_library(app, game);
+    if (screen == "achievements") return make_achievements(app, game);
     if (screen == "files") return make_files(app, place["folder"].str_or(""), game);
     if constexpr (launcher::kBuilt)
         if (screen == "apps") return make_apps(app, place["app"].str_or(""));
@@ -1501,6 +1509,10 @@ void App::tick(double dt) {
         library.fetch_media(), animations.update();
         if constexpr (launcher::kBuilt) app_art.update(settings.iidb_key);
     }
+    if (settings.inside && !screen_->outside()) {
+        achievements.update(library.games(), library.changes(), !open_game() && !on("loading"));
+        achievements.follow(achievement_rules()), tell_achievements();
+    }
     notices.update(*this, dt), player_bubble.update(*this, dt), player_page.update(*this, dt), party_overlay.update(*this, dt);
     if (visible) presence();
     debug_.update(*this);
@@ -1514,6 +1526,54 @@ void App::tick(double dt) {
     if (!player_page.sings(*this, tune, of)) tune = screen_->tune();
     mixer.tune(tune, of);
     input.end_frame();
+}
+
+AchievementRules App::achievement_rules() const {
+    AchievementRules rules = settings.achievements;
+    static const bool tested = std::getenv("CATUI_ACHIEVEMENTS_SERVER");
+    rules.hardcore &= Achievements::has_hardcore() && !net && ((visible && !scripted) || tested);
+    return rules;
+}
+
+// What was earned is a notification. The rest comes out of the bubble, once the notification is gone.
+void App::tell_achievements() {
+    if (!achievements.trouble.empty()) mixer.sfx("back"), alert(std::exchange(achievements.trouble, ""));
+    const Settings::AchievementNews& shown = settings.achievement_news;
+    for (Achievements::Event& e : achievements.take_events()) {
+        const std::string count = std::to_string(e.count.won) + "/" + std::to_string(e.count.of);
+        switch (e.kind) {
+            case Achievements::Event::Won:
+                if (shown.won) notices.push_won(*this, e.what);
+                break;
+            case Achievements::Event::Complete:
+                if (const Game* g = shown.won ? shown_game() : nullptr) notices.push(*this, NoticeKind::Mastery, g->name, count + tr(" conquistas", " achievements"));
+                break;
+            case Achievements::Event::Started:
+                if (shown.progress) player_bubble.tell(*this, News::of_game(e.count, achievements.hardcore()));
+                break;
+            case Achievements::Event::Progress:
+                if (shown.progress) player_bubble.tell(*this, News::of_achievement(e.what, ""));
+                break;
+            case Achievements::Event::Challenge:
+                if (shown.challenges) player_bubble.tell(*this, News::of_achievement(e.what, tr("desafio valendo", "challenge started")));
+                break;
+            case Achievements::Event::Board: {
+                const std::string place = e.count.of ? "  //  " + std::to_string(e.count.won) + tr("º de ", " of ") + std::to_string(e.count.of) : "";
+                if (shown.boards) player_bubble.tell(*this, News::of_achievement(e.what, e.text.empty() ? tr("placar valendo", "leaderboard started") : e.text + place));
+                break;
+            }
+            case Achievements::Event::Restart:
+                if (Screen* game = open_game(); game && game->session()) game->session()->reset();
+                achievements.reset(), alert(tr("hardcore ligado: o jogo recomeçou", "hardcore is on: the game started over"));
+                break;
+            case Achievements::Event::Refused:
+                alert(e.text == "core" ? tr("esse core não aceita hardcore nesse console", "this core has no hardcore for this console") : tr("sem hardcore, por causa da opção: ", "no hardcore, because of the option: ") + e.text);
+                break;
+            case Achievements::Event::Offline: alert(tr("sem conexão com o retroachievements", "no connection to retroachievements")); break;
+            case Achievements::Event::Online: alert(tr("conquistas enviadas", "achievements sent")); break;
+            case Achievements::Event::SignedOut: achievements.leave(), alert(tr("conecte o retroachievements de novo", "connect retroachievements again")); break;
+        }
+    }
 }
 
 // Updates the Discord activity: the current game with its image, or the menus. Nothing is sent

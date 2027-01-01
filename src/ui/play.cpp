@@ -77,7 +77,7 @@ class Play final : public Screen {
 public:
     const char* name() const override { return "play"; }
     Play(App& app, const Game& game, std::unique_ptr<Session> session, LoadCard card, const std::string& back_to, double loaded)
-        : game_(game), closings_(app.closings), log_(app.play_log), session_(std::move(session)), back_to_(back_to), card_(std::move(card)), loaded_(loaded) {
+        : game_(game), closings_(app.closings), log_(app.play_log), achievements_(app.achievements), session_(std::move(session)), back_to_(back_to), card_(std::move(card)), loaded_(loaded) {
         processes_ = session_->processes();
         // Otherwise the program plays its own audio.
         if (session_->sample_rate() > 0) app.mixer.game_start(session_->sample_rate());
@@ -85,8 +85,10 @@ public:
         if (app.net && !session_->can_save_state()) app.end_net(), app.alert(tr("esse core não sincroniza com a party", "this core cannot be played by a party"));
         if ((along_ = app.net != nullptr)) app.net->opened(*session_);
         tell_core(app);
+        achievements_.open(game_, *session_, app.achievement_rules());
+        watch_ = {[this](const std::vector<uint8_t>* memory) { achievements_.frame(memory); }, [this] { achievements_.restore({}); }};
     }
-    ~Play() override { count(), closings_.add(std::move(session_)); }
+    ~Play() override { count(), achievements_.close(session_.get()), closings_.add(std::move(session_)); }
     bool pointer() const override { return waiting_ || (!(hide_mouse_ && !paused_) && session_->pointer()); }
     bool busy() const override { return waiting_; }
 
@@ -112,12 +114,20 @@ public:
             item.danger = saving && at;
             if (saving) item.run = [this, a, file, slot] {
                 const bool kept = session_->save_state(file);
+                if (kept) {  // Never the ones of the state that was there.
+                    std::error_code ec;
+                    const std::vector<uint8_t> earning = achievements_.state();
+                    if (earning.empty()) fs::remove(state_achievements(file), ec);
+                    else write_file(state_achievements(file), earning.data(), earning.size());
+                }
                 if (kept) save_png(state_picture(file).string(), copy(session_->grab())), a->art.changed(state_picture(file));
                 a->mixer.sfx(kept ? "flash" : "back"), a->alert(kept ? tr("salvo no slot ", "saved in slot ") + std::to_string(slot) : tr("não deu pra salvar", "could not save"));
                 a->back_to_game();
             };
             else if (at) item.run = [this, a, file] {
+                if (achievements_.hardcore()) return no_states(*a);
                 if (!session_->load_state(file)) return a->alert(tr("não deu pra carregar", "could not load it"));
+                achievements_.restore(read_file(state_achievements(file)).value_or(std::vector<uint8_t>{}));
                 if (a->net) a->net->again();
                 a->back_to_game();
             };
@@ -125,6 +135,8 @@ public:
         }
         return out;
     }
+
+    static void no_states(App& app) { app.mixer.sfx("back"), app.alert(tr("no hardcore não dá pra carregar", "states cannot be loaded in hardcore")); }
 
     void game_menu(App& app, std::vector<Menu::Item>& items) override {
         App* a = &app;
@@ -134,12 +146,13 @@ public:
             for (const bool saving : {false, true}) {
                 Menu::Item item;
                 item.text = saving ? tr("salvar", "save") : tr("carregar", "load");
-                item.inside = [this, a, saving](int& first) { return slots(*a, saving, first); };
+                if (!saving && achievements_.hardcore()) item.run = [a] { no_states(*a); };
+                else item.inside = [this, a, saving](int& first) { return slots(*a, saving, first); };
                 items.push_back(std::move(item));
             }
         }
         if (!guest) items.push_back({tr("reiniciar", "restart"), [this, a] {
-            session_->reset();
+            session_->reset(), achievements_.reset();
             if (a->net) a->net->again();
             a->back_to_game();
         }});
@@ -166,10 +179,12 @@ public:
         if (!all) return;
         // Core options have to match for everyone and can't change during netplay.
         if (along_) return app.alert(tr("não dá pra mudar no jogo da party", "it cannot be changed in the game of a party"));
+        if (!achievements_.refuses(key, value).empty()) return app.mixer.sfx("back"), app.alert(tr("não pode no hardcore", "not allowed in hardcore"));
         session_->set_option(key, value);
         for (const GameOption& o : all->all)  // Only store the options that differ from the core's.
             if (o.key == key) app.settings.choose_option(game_, game_.core_id, o, o.value);
-        if (paused_) frame_ = session_->preview(), still_ = copy(session_->grab());
+        // Each preview would be a frame of advance with some cores.
+        if (paused_ && !achievements_.hardcore()) frame_ = session_->preview(), still_ = copy(session_->grab());
     }
 
     void act(App& app, Act a) override {
@@ -210,10 +225,11 @@ public:
         if (leaving_) return;
         if (along_) return go_along(app, dt);
         // A game shown by its own window is covered first, so the dock opens over its picture.
-        if (const bool open = app.dock.is_open(); open != paused_ && !(open && session_->alone() && session_->running())) pause(app, open);
+        if (const bool open = app.dock.is_open(); open != paused_ && !(open && session_->alone() && session_->running()) && (!open || achievements_.can_pause())) pause(app, open);
         if (paused_) return void(hide_mouse_ = own_program() && app.settings.hides_mouse(game_));
         if (!session_->running()) return leave(app);
-        step(app, dt, app.mixer, app.input.players(app.settings.mapping(app.library.runner(game_))));
+        // The dock can be open for a moment before hardcore lets it pause.
+        step(app, dt, app.mixer, app.dock.is_open() ? Players{} : app.input.players(app.settings.mapping(app.library.runner(game_))));
     }
 
     // Netplay games keep running while the dock or another screen is open, without input.
@@ -319,9 +335,9 @@ public:
         }
         const bool measured = app.settings.stats.on && !waiting_;
         const auto began = std::chrono::steady_clock::now();
-        if (along_ && app.net && (!waiting_ || !app.net->hosts())) steps = app.net->play(*session_, dt, steps, pads[0], audio);
+        if (along_ && app.net && (!waiting_ || !app.net->hosts())) steps = app.net->play(*session_, dt, steps, pads[0], audio, achievements_.playing() ? &watch_ : nullptr);
         else
-            for (int i = 0; i < steps * (touch_.hurries() ? kHurry : 1); ++i) session_->step(pads, i < steps ? audio : still_silent_);
+            for (int i = 0; i < steps * (touch_.hurries() ? kHurry : 1); ++i) session_->step(pads, i < steps ? audio : still_silent_), achievements_.frame();
         frame_ = session_->frame();
         // Time the frame was due, not when it was rendered.
         if (fps > 0) frame_.at = std::chrono::duration<double>(began.time_since_epoch()).count() - owed_ / fps;
@@ -509,6 +525,8 @@ private:
     Game game_;
     Closings& closings_;
     PlayLog& log_;
+    Achievements& achievements_;
+    Netplay::Watch watch_;
     double played_ = 0;  // Seconds not in the log yet.
     std::unique_ptr<Session> session_;
     std::string back_to_;

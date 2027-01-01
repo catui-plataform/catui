@@ -107,6 +107,10 @@ struct Option {
     // Row shortcuts: X (Act::Notices) plays the sound, Y (Act::Edit) restores the default.
     std::function<void(App&)> listen = nullptr, undo = nullptr;
     bool roomy = false;  // Choice: use a wide control, for long values.
+    // Field: what to show while it's empty, and whether its text is hidden (a password) or fully shown. By
+    // default only its first letters are, like those of a key.
+    const char *hint_pt = nullptr, *hint_en = nullptr;
+    enum class Shown : uint8_t { Start, Whole, Never } shown = Shown::Start;
     // Action: shows a refresh button that spins while this returns true, or at least once.
     std::function<bool(App&)> again = nullptr;
     // Action: shown instead of the arrow, which looks like it opens another page.
@@ -1200,10 +1204,72 @@ std::vector<Option> steam_page(App& app) {
     return page;
 }
 
+std::string g_retro_user;  // Typed, until the password is.
+
+std::vector<Option> retroachievements_page(App& app) {
+    const Achievements& all = app.achievements;
+    const bool in = all.in();
+    Option card{Option::Card, "retroachievements", "retroachievements", "conquistas nos jogos clássicos", "achievements in classic games"};
+    card.art = "retroachievements";
+    if (in) card.chips = {all.name(), std::to_string(all.points()) + " pts"};
+    else card.chips = {all.entering() ? tr("conectando...", "connecting...") : tr("desconectado", "disconnected")};
+    std::vector<Option> page{card};
+    if (!in) {
+        Option user{Option::Field, "usuário", "user", "", "", nullptr, nullptr, [](App&) { return g_retro_user; }, nullptr, mask::at};
+        user.hint_pt = "seu usuário", user.hint_en = "your user", user.shown = Option::Shown::Whole;
+        user.answer = [](App&, const std::string& typed) { g_retro_user = typed; };
+        Option password{Option::Field, "senha", "password", "", "", nullptr, nullptr, [](App&) { return std::string(); }, nullptr, kKey};
+        password.hint_pt = "sua senha", password.hint_en = "your password", password.shown = Option::Shown::Never;
+        password.answer = [](App& app, const std::string& typed) {
+            if (typed.empty()) return;
+            if (g_retro_user.empty()) return app.mixer.sfx("back"), app.alert(tr("falta o usuário", "the user is missing"));
+            app.achievements.enter(g_retro_user, typed);
+        };
+        auto site = [](const char* pt, const char* en, const char* url) {
+            return half({Option::Action, pt, en, "", "", nullptr, [url](App&, int way) { if (!way) open_in_system(url); }, nullptr, nullptr, kGlobe});
+        };
+        page.insert(page.end(), {user, password, site("criar conta", "make an account", "https://retroachievements.org/createaccount.php"),
+                                 site("esqueci a senha", "forgot the password", "https://retroachievements.org/forgot-password")});
+    }
+    auto toggle = [&](const char* pt, const char* en, const char* about_pt, const char* about_en, auto field) {
+        Option o{Option::Toggle, pt, en, about_pt, about_en, [field](App& app) { return field(app.settings) ? 1.f : 0.f; },
+                 [field](App& app, int) { field(app.settings) = !field(app.settings), save(app); }};
+        o.idle = !in;
+        page.push_back(o);
+    };
+    page.push_back(header("como jogar", "how to play"));
+    toggle("hardcore", "hardcore", "sem carregar save state. libera os placares", "no loading of save states. opens the leaderboards", [](Settings& s) -> bool& { return s.achievements.hardcore; });
+    page.back().soon = !Achievements::has_hardcore();
+    // It starts the open game over.
+    page.back().danger = Achievements::has_hardcore() && !app.settings.achievements.hardcore && app.open_game();
+    toggle("encore", "encore", "ganhar de novo as que você já tem", "earn again the ones you already have", [](Settings& s) -> bool& { return s.achievements.encore; });
+    toggle("não oficiais", "unofficial", "conquistas ainda em teste", "achievements still being tested", [](Settings& s) -> bool& { return s.achievements.unofficial; });
+    page.push_back(header("avisos no jogo", "in the game"));
+    toggle("conquista ganha", "achievement earned", "o cartão no canto da tela", "the card in the corner of the screen", [](Settings& s) -> bool& { return s.achievement_news.won; });
+    toggle("progresso", "progress", "no card do seu perfil", "in the card of your profile", [](Settings& s) -> bool& { return s.achievement_news.progress; });
+    toggle("desafios", "challenges", "no card do seu perfil, quando um começa", "in the card of your profile, when one starts", [](Settings& s) -> bool& { return s.achievement_news.challenges; });
+    toggle("placares", "leaderboards", "no card do seu perfil, só no hardcore", "in the card of your profile, only in hardcore", [](Settings& s) -> bool& { return s.achievement_news.boards; });
+    toggle("som", "sound", "ao ganhar uma conquista", "when an achievement is earned", [](Settings& s) -> bool& { return s.achievement_news.sound; });
+    if (in) {
+        static const char* const cross[7] = {"#.....#", ".#...#.", "..#.#..", "...#...", "..#.#..", ".#...#.", "#.....#"};
+        Option leave{Option::Action, "desconectar", "disconnect", all.name(), all.name(), nullptr,
+                     [](App& app, int way) {
+                         if (!way) g_retro_user.clear(), app.achievements.leave(), app.alert(tr("desconectado", "disconnected"));
+                     },
+                     nullptr, nullptr, kPlug};
+        leave.danger = true, leave.button = {cross, "", ""};
+        page.push_back(header("conta", "account")), page.push_back(leave);
+    }
+    return page;
+}
+
 std::vector<Option> integrations(App& app) {
     const std::string iidb = service_state(app.library.media()), launchbox = service_state(app.library.launchbox());
     // Nothing is sent to Discord while the status is hidden, so show the option as off.
     const bool hidden = app.settings.discord && app.settings.status == Status::Hidden;
+    Option retro{Option::Submenu, "retroachievements", "retroachievements", "conquistas nos jogos clássicos", "achievements in classic games", nullptr, nullptr,
+                 [](App& app) { return app.achievements.in() ? app.achievements.name() : std::string(tr("desconectado", "disconnected")); }, retroachievements_page};
+    retro.art = "retroachievements";
     return {header("mídias dos jogos", "media of the games"),
             half({Option::Submenu, "iidb", "iidb", iidb, iidb, nullptr, nullptr, nullptr, iidb_page, kPicture}),
             half({Option::Submenu, "launchbox", "launchbox", launchbox, launchbox, nullptr, nullptr, nullptr, launchbox_page, kPicture}),
@@ -1224,8 +1290,7 @@ std::vector<Option> integrations(App& app) {
                  if (unseen) app.settings.status = Status::Free, app.alert(tr("seu status agora é disponível", "your status is available now"));
                  save(app);
              }, nullptr, nullptr, kPlug},
-            soon({Option::Submenu, "retroachievements", "retroachievements", "conquistas nos jogos clássicos", "achievements in classic games", nullptr, nullptr,
-                  [](App&) { return std::string(tr("em breve", "soon")); }, nullptr, mask::trophy})};
+            retro};
 }
 
 OwnPage& button_map(const std::string& runner, bool guide = false) {
@@ -1579,6 +1644,14 @@ public:
                     option_ = own_ ? 0 : std::max(0, first(options[size_t(o)].page(app)));
                     return own_ ? own_->start(app) : void();
                 }
+            for (int o = 0; o < int(options.size()); ++o) {  // Inside one of its pages.
+                if (!options[size_t(o)].page) continue;
+                const std::vector<Option> inside = options[size_t(o)].page(app);
+                const auto it = std::find_if(inside.begin(), inside.end(), [&](const Option& one) { return option == one.en && one.page; });
+                if (it == inside.end()) continue;
+                path_ = {o, int(it - inside.begin())}, inside_ = true;
+                return void(option_ = std::max(0, first(it->page(app))));
+            }
             return;
         }
     }
@@ -1679,7 +1752,7 @@ public:
         if (o.asks) return a == Act::Ok ? ask_delete(app) : void();
         if (o.kind == Option::Field) {
             if (a == Act::Ok)
-                editing_ = true, entry_.start(o.text(app), int(kLongestField), false), entry_name_ = tr(o.pt.c_str(), o.en.c_str()), entry_since_ = 0,
+                editing_ = true, entry_.start(o.text(app), int(kLongestField), false), o.shown == Option::Shown::Never ? entry_.hide(false) : void(), entry_name_ = tr(o.pt.c_str(), o.en.c_str()), entry_since_ = 0,
                 app.input.typed.clear(), changed_ = 0, app.mixer.sfx("ok");
             return;
         }
@@ -2575,7 +2648,7 @@ private:
                 const Rect b{right - w, mid - 8, w, 16};
                 draw_panel(app, c, b);
                 if (editing_ && on && !app.settings.screen_keyboard) {
-                    std::string shown = entry_.text;
+                    std::string shown = entry_.secret && !entry_.seen ? std::string(size_t(letters(entry_.text)), '*') : entry_.text;
                     while (!shown.empty() && Canvas::text_width(shown) > b.w - 20) shown.erase(0, 1);
                     c.fill_round(b.grown(1), app.look.accent, 6);
                     draw_panel(app, c, b);
@@ -2584,7 +2657,7 @@ private:
                     break;
                 }
                 const std::string value = o.text(app);  // Keys are never shown in full.
-                std::string shown = value.empty() ? std::string(tr("vazia", "empty")) : hidden(value, 64);
+                std::string shown = value.empty() ? std::string(o.hint_pt ? tr(o.hint_pt, o.hint_en) : tr("vazia", "empty")) : o.shown == Option::Shown::Whole ? value : hidden(value, 64);
                 while (!shown.empty() && Canvas::text_width(shown) > b.w - 18) shown.pop_back();
                 const Rect was = c.clip();
                 c.set_clip(intersect(b.grown(-2), was));

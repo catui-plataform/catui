@@ -40,7 +40,7 @@ public:
     bool busy() const override { return true; }
     bool asks() const override { return choice_.is_open(); }
     Loading(App& app, const Game& game, Handoff from)
-        : game_(game), from_(std::move(from)), card_(app, game, !from_.icon.empty()), back_to_(app.on("library") ? "library" : app.on("files") ? "files" : "home"), job_(std::make_shared<Job>()) {
+        : game_(game), from_(std::move(from)), card_(app, game, !from_.icon.empty()), back_to_(app.on("library") ? "library" : app.on("achievements") ? "achievements" : app.on("files") ? "files" : "home"), job_(std::make_shared<Job>()) {
         app.drop_kept_game(), app.closings.hurry(), app.processors.begin();
         const Emulator* files = game.emulator.empty() ? core_files(game.core_id) : nullptr;
         const Emulator* own = game.emulator.empty() ? files : emulator(game.emulator_id);
@@ -51,6 +51,7 @@ public:
         }
         const auto chosen = app.settings.options(game, game.emulator.empty() ? game.core_id : game.emulator_id);
         Launch launch = game.launch(game.emulator.empty() ? std::map<std::string, std::string>{} : chosen);
+        app.achievements.lend(game, app.achievement_rules());
         launch.refresh = app.refresh;
         if (const FrameGenLook look = app.settings.lossless(game); look.on && look.limit > 0 && !app.lossless_dll.empty()) launch.refresh = look.limit;
         if (game.emulator.empty()) launch.options = chosen;

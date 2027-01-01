@@ -1,4 +1,5 @@
 #include "library/store.hpp"
+#include "library/achievements.hpp"
 
 #include "core/json.hpp"
 #include "library/media.hpp"
@@ -181,7 +182,7 @@ void Store::read_catalog(const fs::path& file) {
             it.file = it.kind == StoreItem::Core ? j["entryFilename"].str_or("") : j["filename"].str_or("");
             it.entry = j["entryFilename"].str_or("");
             it.size = j["sizeBytes"].as_int();
-            it.achievements = j["retroachievements"]["supported"].as_bool();
+            it.achievements = j["retroachievements"]["supported"].as_bool() && Achievements::runs_on(j["coreId"].str_or(""));
             for (const Json& e : j["extensions"].arr()) it.extensions.push_back(e.str_or(""));
             const std::string suffix = core_suffix(), core = it.kind == StoreItem::Core ? j["coreId"].str_or("") : "";
             // Settings identify cores by file name, so it has to match the core id.

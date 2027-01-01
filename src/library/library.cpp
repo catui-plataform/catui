@@ -5,7 +5,7 @@
 #include "core/profiles.hpp"
 #include "core/windows_program.hpp"
 #include "library/art.hpp"
-#include "library/chd.hpp"
+#include "library/disc.hpp"
 #include "library/emulators.hpp"
 #include "library/media.hpp"
 #include "library/program_icon.hpp"
@@ -242,17 +242,6 @@ static const System* system_named(const char* id) {
     return nullptr;
 }
 
-static std::string read_at(std::ifstream& in, uint64_t at, size_t size) {
-    std::string out(size, '\0');
-    in.seekg(std::streamoff(at));
-    in.read(out.data(), std::streamsize(size));
-    out.resize(size_t(in.gcount()));
-    return out;
-}
-static uint32_t le32(const std::string& b, size_t at) {
-    return at + 4 <= b.size() ? uint32_t(uint8_t(b[at])) | uint32_t(uint8_t(b[at + 1])) << 8 | uint32_t(uint8_t(b[at + 2])) << 16 | uint32_t(uint8_t(b[at + 3])) << 24 : 0;
-}
-
 static uint32_t be32(const std::string& b, size_t at) { return SDL_Swap32(le32(b, at)); }
 
 // A text of the PARAM.SFO inside a .pbp.
@@ -265,65 +254,8 @@ static std::string pbp_text(const fs::path& file, const std::string& key) {
     return sfo_text({sfo.begin(), sfo.end()}, key);
 }
 
-// Reads the ISO 9660 sectors of a disc image: plain (.iso), raw (.bin) or compressed (.cso, .chd).
-class DiscReader {
-public:
-    explicit DiscReader(std::ifstream in) : in_(std::move(in)) {
-        in_.clear();
-        const std::string head = read_at(in_, 0, 24);
-        if (Chd::is(head)) chd_ = std::make_unique<Chd>(in_);
-        else if (head.compare(0, 4, "CISO") == 0) block_ = le32(head, 16), align_ = head.size() > 21 ? uint8_t(head[21]) : 0;
-        else if (head.compare(0, 12, std::string("\0\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\0", 12)) == 0) raw_ = head.size() > 15 && head[15] == 2 ? 24 : 16;
-    }
-    bool iso() { return sector(16).compare(0, 6, "\1CD001") == 0; }
-    std::string sector(uint32_t n) {
-        if (chd_) return chd_->sector(n);
-        if (raw_) return read_at(in_, uint64_t(n) * 2352 + uint64_t(raw_), 2048);
-        if (!block_) return read_at(in_, uint64_t(n) * 2048, 2048);
-        if (block_ != 2048) return "";
-        const std::string index = read_at(in_, 24 + uint64_t(n) * 4, 8);
-        const uint32_t from = le32(index, 0), to = le32(index, 4);
-        const uint64_t at = uint64_t(from & 0x7fffffff) << align_, end = uint64_t(to & 0x7fffffff) << align_;
-        if (index.size() < 8 || end <= at || end - at > 1 << 16) return "";
-        std::string packed = read_at(in_, at, size_t(end - at));
-        if (from >> 31) return packed.substr(0, 2048);
-        packed.append(8, '\0');  // The decoder of stb reads a little past the end.
-        std::string out(2048, '\0');
-        const int size = stbi_zlib_decode_noheader_buffer(out.data(), int(out.size()), packed.data(), int(packed.size()));
-        return size == 2048 ? out : "";
-    }
-    std::string sectors(uint32_t from, size_t size) {
-        std::string out;
-        for (uint32_t i = 0; out.size() < size; ++i) {
-            const std::string one = sector(from + i);
-            if (one.empty()) break;
-            out += one;
-        }
-        return out.substr(0, size);
-    }
-    // Contents of a file or folder in the root of the disc, up to `most` bytes.
-    std::string find(std::string_view wanted, size_t most) {
-        const std::string pvd = sector(16);
-        if (pvd.size() < 2048 || pvd.compare(0, 6, "\1CD001") != 0) return "";
-        const std::string root = sectors(le32(pvd, 158), std::min<size_t>(le32(pvd, 166), 64 * 1024));
-        for (size_t at = 0; at < root.size() && uint8_t(root[at]) > 33;) {
-            const size_t length = uint8_t(root[at]), name = uint8_t(root[at + 32]);
-            if (at + 33 + name <= root.size() && root.compare(at + 33, std::min(name, wanted.size()), wanted) == 0)
-                return sectors(le32(root, at + 2), std::min<size_t>(le32(root, at + 10), most));
-            at += length;
-        }
-        return "";
-    }
-
-private:
-    std::ifstream in_;
-    std::unique_ptr<Chd> chd_;
-    uint32_t block_ = 0;
-    int align_ = 0, raw_ = 0;  // raw_: where the data of a raw sector starts.
-};
-
 // Reads the boot path from SYSTEM.CNF on a PlayStation disc, or returns an empty string.
-static std::string disc_boot(const fs::path& file) { return DiscReader(std::ifstream(file, std::ios::binary)).find("SYSTEM.CNF", 4096); }
+static std::string disc_boot(const fs::path& file) { return DiscImage(file).find("SYSTEM.CNF", 4096); }
 
 // Console of a disc image, from its contents. Returns nullptr if it's not known.
 static const System* disc_system(const fs::path& file, const std::string& extension) {
@@ -364,7 +296,7 @@ static const System* disc_system(const fs::path& file, const std::string& extens
     }
     if (const std::string head = read_at(in, 0, 32); be32(head, 0x1c) == 0xc2339f3d) return system_named("gamecube");
     else if (be32(head, 0x18) == 0x5d1c9ea3) return system_named("wii");
-    DiscReader disc(std::move(in));
+    DiscImage disc(std::move(in));
     if (!disc.iso()) return nullptr;
     // Its .cue file is listed instead.
     std::error_code ec;
@@ -433,7 +365,7 @@ std::string console_number(const Game& game) {
         return id.size() == 9 ? id.substr(0, 4) + "-" + id.substr(4) : "";
     }
     if (console == "psp") {  // ULUS-10041|...
-        std::string id = lower(game.path.extension().string()) == ".pbp" ? pbp_text(game.path, "DISC_ID") : DiscReader(std::ifstream(game.path, std::ios::binary)).find("UMD_DATA.BIN", 32);
+        std::string id = lower(game.path.extension().string()) == ".pbp" ? pbp_text(game.path, "DISC_ID") : DiscImage(game.path).find("UMD_DATA.BIN", 32);
         id = id.substr(0, id.find('|')), std::erase(id, '-');
         return id.size() == 9 ? id : "";
     }

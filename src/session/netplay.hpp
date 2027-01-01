@@ -72,9 +72,15 @@ public:
     void begin(Session& session);  // Host only. Starts counting frames.
     bool begun() const { return begun_; }
 
+    // Told about the frames that are final, never about the guesses, in order.
+    struct Watch {
+        // memory: what the frame left (Session::keep_memory), or null if it's still what the session has.
+        std::function<void(const std::vector<uint8_t>* memory)> played;
+        std::function<void()> jumped;  // A state was loaded.
+    };
     // Runs the pending frames. Guests may run more or less than `due` to stay in step with the host.
     // Returns the number of frames played.
-    int play(Session& session, double dt, int due, const PadState& mine, AudioSink& audio);
+    int play(Session& session, double dt, int due, const PadState& mine, AudioSink& audio, const Watch* watch = nullptr);
     // Guest only. How much faster or slower to count the frames that are due, on a screen that doesn't
     // run at the speed of the game. Without it whole frames are added or left out.
     double speed() { return bends_ = true, speed_; }
@@ -160,10 +166,12 @@ private:
     int64_t sure_ = 0;
     struct Guess {
         Players used;
-        std::vector<uint8_t> before;
+        std::vector<uint8_t> before, after;  // after: the memory it left, for watch_.
     };
     std::deque<Guess> guesses_;  // Frames up to frame_ that were played before they were confirmed.
-    std::vector<std::vector<uint8_t>> spare_;
+    std::vector<Guess> spare_;  // To reuse their memory.
+    const Watch* watch_ = nullptr;  // Only during play().
+    void watched(const Session& session, Guess* guess = nullptr);
     std::deque<PadState> own_;  // Our input for the frames up to own_to_, not confirmed yet.
     int64_t own_to_ = 0;
     double clock_ = 0;  // Frames due by our own clock.

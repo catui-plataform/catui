@@ -580,7 +580,7 @@ It has the size, icons and colours of the Godot version: a glass capsule whose s
 
 The triggers (LT and RT; Page Up and Page Down on the keyboard: `Act::PrevArea`, `Act::NextArea`) go to the previous or next place on the dock without opening it. They skip places that do not exist, put the open game first and do not wrap around. They work only on a screen at rest: not in a game, where they belong to the game, nor while the screen has something open (`Screen::busy`). SDL has no button for triggers, so a press is detected when the axis passes the halfway point.
 
-Achievements is on the dock, as in the Godot version, and says that it does not exist yet.
+Achievements is on the dock, as in the Godot version (see [RetroAchievements](#retroachievements)).
 
 The icon in focus grows and the others move aside for it, so the gap between them stays the same. The bar already has room for it and never changes width. Its size is a setting (interface, "dock size"), kept per device and larger on Android, where it is touched.
 
@@ -815,6 +815,44 @@ There are no meshes and no graphics card involved: the objects are small and mad
 
 In the list of saves of a game, each one shows its own picture: the screenshot of a quick save, or the icon of a PS3 or PS4 save. Otherwise it shows the art of the game, or its small object if the game is not in the library. It never shows a plain colour or a badge, since the name already gives the type.
 
+## RetroAchievements
+
+`Achievements` (`library/achievements`, `app.achievements`) has the account of the profile, which games have achievements and the ones earned while a core runs. The rules, the requests and the format of everything belong to [rcheevos](https://github.com/RetroAchievements/rcheevos), which is in `third_party`.
+
+- **Nothing waits on the network.** rcheevos asks for each request through a callback, and it goes to `catui_party achievements` (`core/achievements_net`), a program of its own. The answers arrive in `update`, on the main thread, so rcheevos is never used from two threads. The program closes after 30 seconds without requests, and it still sends what it was asked when CATui quits.
+- **The password is used once.** Only the token is kept, in `retroachievements.json` of the profile, which only the player can read. It is never sent to the account of CATui.
+- **Identifying the library.** A game is a hash of its file (of the main program in it, for a disc), made in a worker and kept with the size and time of the file (`achievements/games.json`). The list of hashes of a console is asked for once a week, and how many were earned each time CATui opens. This only happens without a game open.
+- **Memory.** The core gives its memory to `Session::share_memory` and `Session::peek`. rcheevos knows how each console is laid out, and only `libretro.cpp` knows about cores. Some cores only share it after their first frame, so it is tried again once the game is loaded.
+- **Which cores.** `runs_on` is the list that RetroAchievements accepts. gpSP, Snes9x 2010, PCSX ReARMed, and the Dolphin and Citra cores are refused there. Their achievements would fail or never unlock, so these games show none.
+- **Save states** keep the progress of each achievement in a file beside them (`.achievements`), so the state itself is still the one of the core.
+- **Compressed discs.** rcheevos only reads plain images, so `hash_of` gives it the sectors of a `.chd` or `.cso` through `DiscImage` (`library/disc`), the same reader that finds the console and the saves of a disc. The CHD part is [libchdr](https://github.com/rtissera/libchdr): a reader of our own was enough for the first sectors, but here the whole program has to be read, in any of the compressions chdman has.
+- **PCSX2 earns them by itself**, since it is a program of its own and RetroAchievements accepts it. Before it opens, `Achievements::lend` writes the account of the profile in its settings, and takes it out again if the profile has none. An account the player entered in PCSX2 is left alone (`FromCATui`). What it earned is asked for when it closes.
+- **In a party each one earns theirs**, in casual. The frames of a guest can be guesses that are taken back, and an achievement could not be, so `Netplay` only tells about a frame once it is confirmed (`Netplay::Watch`), with a copy of the memory it left.
+- **What is earned is written down before it is sent** (`achievements-waiting.json`, in the profile), and removed when the server answers. rcheevos tries again by itself while CATui is open. What was left from the last time is sent at the next start, with how long ago it was (`send_waiting`). The file has a seal made with the token, so a line added by hand is not sent. This is not for starting a game offline: its achievements come from the server each time.
+
+### Hardcore
+
+The server turns hardcore into casual for programs it has not approved, and warns the player about an unknown emulator. Approval needs six months of public releases, which is 25 June 2027 at the earliest, and following [these rules](https://docs.retroachievements.org/general/hardcore-compliance-requirements.html). Until then it is shown as coming soon (`Achievements::kApproved`), and F8 > general turns it on for trying it.
+
+What it does, all of it asked from `Achievements::hardcore`, which is true from the moment the game opens and not only once it is identified:
+
+- **States can be saved but never loaded.** CATui has no rewind, slow motion or cheats. Going faster is allowed.
+- **Options of the core that make a game easier** leave it in casual when it opens, and can't be chosen while it runs. The list is the one of rcheevos (`Session::refuses_hardcore`).
+- **Changing an option doesn't preview it.** With some cores the preview runs a frame, and that would be frame advance.
+- **Pausing over and over is not slow motion.** The dock opens, but the game goes on without input until `rc_client_can_pause` allows it.
+- **Turning it on starts the game over**, after a second press. Turning it off does not.
+- **A script never plays in hardcore** (`App::achievement_rules`): not `catui window` with words, `shot` or the MCP.
+
+Leaderboards only count in hardcore. In a game they come out of the player bubble when one starts and with the score, and never while it runs: a number that changes all the time was too much. In the menu they are the last filter.
+
+In a game, only an achievement that was earned is a notification. Its progress, a challenge that starts and the count of the game come out of the player bubble (`News::what`, `News::count`), after the notification is gone. They were drawn on the corners of the game at first, and it was too much.
+
+The screen (`ui/achievements`) has the games on one side and the achievements of the focused one on the other. On a narrow window each is a page. The picture of an achievement is only downloaded in colour (`draw_badge` makes the grey one): gold rim for hardcore, silver for casual.
+
+On the home it is a tile (`ui/achievements_tile`) of the last game played that has any: how many, and the pictures, those earned first. It opens the screen on that game.
+
+`tests/achievements.py` and `tests/achievements_more.py` play all of it with a made-up server (`CATUI_ACHIEVEMENTS_SERVER`).
+
 ## Player bubble
 
 The current player is always shown in one place, the top left (`ui/player_bubble`, `app.player_bubble`): their cat inside the experience ring, their name and level, the button of their page and, beside them, the friends in the party, each in their player colour (`player_color`, in the same order as the controllers).
@@ -853,7 +891,7 @@ New ones appear on a card in the corner chosen by the player, or in the middle o
 - Notifications wait until a profile is open, and all of them are listed on the player page.
 - The notification of a new version of CATui (`kNewVersion`) opens the updates page, both from its card, with the mouse, and from its letter.
 - **Dragging a card to a side** takes it off the screen, with a finger or the mouse. Its letter stays on the player page. The timer waits while it is held, and a short pull brings it back. A card is on top of everything, so `Notices::hold` gets the press before the spots, the buttons on the screen and the game (`Input::take`, `Input::top_areas`), and nothing behind it reacts.
-- They last while the app is running. Their senders (friends, updates, RetroAchievements), and saving them, are added as each one is first needed.
+- They last while the app is running. Saving them is added once it is needed.
 
 An alert (`App::alert`) is different. It is a brief response to what the player has just done, such as "no saved state". Only one is shown at a time, and it disappears quickly.
 
