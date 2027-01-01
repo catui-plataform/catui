@@ -750,7 +750,10 @@ private:
     };
     Facts facts_of(App& app, int i) const {
         const Played p = app.play_log.of(game_at(app, i));
-        return {p.last > 0, p.seconds > 0 ? time_text(p.seconds) : "-", day_text(p.last), app.cloud_saves.of(app, game_at(app, i))};
+        CloudSaves::About save = app.cloud_saves.of(app, game_at(app, i));
+        // A save says it was played, even where CATui didn't count the time.
+        const int64_t last = std::max(p.last, save.time);
+        return {last > 0, p.seconds > 0 ? time_text(p.seconds) : "-", day_text(last), std::move(save)};
     }
     static const char* never() { return tr("nunca jogado", "never played"); }
     static const char* time_label() { return tr("jogado", "played"); }

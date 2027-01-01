@@ -51,6 +51,7 @@ public:
     struct About {
         CloudSave state = CloudSave::Off;
         std::string text;
+        int64_t time = 0;  // When the last one was saved, here or on another device. 0 if there is none.
     };
     About of(const App& app, const Game& game) const;
     About of(const fs::path& save) const;  // A file or folder of Save::paths.
@@ -126,6 +127,7 @@ private:
     std::vector<Number> numbers_;
     std::map<std::string, std::string> known_numbers_;  // By game. Only for worker_.
     std::map<std::string, CloudSave> states_;
+    std::map<std::string, int64_t> times_;
     std::map<std::string, std::vector<std::string>> by_game_;
     std::map<std::string, Two> two_;
     std::set<std::string> told_, waits_;

@@ -46,6 +46,7 @@ bool pack_save(const SaveSet& set, const fs::path& zip);
 std::string file_hash(const fs::path& file);
 // Replaces a set with the one in the zip. What was there is moved to saves_before(), never deleted here.
 // Nothing changes if it fails. Not while a game of that console is open.
+// time: when it was saved (Unix), for the files.
 // only_copy: what was there is nowhere else, so trim_saves_before() leaves it.
 enum class Unpacked {
     Done,
@@ -53,7 +54,7 @@ enum class Unpacked {
     Waits,  // The emulator has to be opened once on this device first.
     Failed,
 };
-Unpacked unpack_save(const std::string& name, const fs::path& zip, bool only_copy = false);
+Unpacked unpack_save(const std::string& name, const fs::path& zip, bool only_copy = false, int64_t time = 0);
 fs::path saves_before();
 // Deletes what was replaced over a month ago and was also in the cloud, except for the last ones.
 void trim_saves_before();

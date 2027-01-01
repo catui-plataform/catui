@@ -57,7 +57,9 @@ void CloudSaves::open(App& app) {
     for (const char* key : {"sets", "games"})
         if (!state_[key].is_object()) state_[key] = Json::object();
     for (const auto& [name, one] : state_["sets"].obj())
-        if (one["version"].as_int() > 0) states_[name] = CloudSave::Saved;
+        if (one["version"].as_int() > 0) states_[name] = CloudSave::Saved, times_[name] = one["time"].as_int();
+    for (const auto& [game, names] : std::as_const(state_)["owners"].obj())
+        for (const Json& name : names.arr()) by_game_[game].push_back(name.str_or(""));
     // As it was last time, until the server answers.
     const Json& room = std::as_const(state_)["room"];
     used_ = uint64_t(room["used"].as_int()), most_ = uint64_t(room["most"].as_int());
@@ -69,7 +71,7 @@ void CloudSaves::open(App& app) {
 void CloudSaves::close() {
     worker_.wait(), link_.stop(), reply_.reset(), work_.reset(), tasks_.clear();
     step_ = Step::Idle, due_ = fresh_ = connected_ = full_ = false, of_.clear(), state_ = {};
-    local_.clear(), marks_.clear(), theirs_.clear(), states_.clear(), by_game_.clear(), two_.clear(), told_.clear(), waits_.clear();
+    local_.clear(), marks_.clear(), theirs_.clear(), states_.clear(), times_.clear(), by_game_.clear(), two_.clear(), told_.clear(), waits_.clear();
     gate_.clear(), gate_done_ = false, playing_.reset(), played_.reset(), used_ = most_ = 0, by_console_.clear(), ++changes_;
 }
 
@@ -149,8 +151,8 @@ void CloudSaves::update(App& app) {
             if (!reply_) return;
             if (const std::string error = (*reply_)["error"].str_or(""); !error.empty()) return fail(app, error);
             work_ = std::make_shared<Work>(), step_ = Step::Put;
-            worker_.add([work = work_, name = task_.name, only = task_.only_copy] {
-                work->unpacked = unpack_save(name, zip_file(), only);
+            worker_.add([work = work_, name = task_.name, only = task_.only_copy, time = theirs_[task_.name].time] {
+                work->unpacked = unpack_save(name, zip_file(), only, time);
                 if (work->unpacked == Unpacked::Done)
                     for (SaveSet& set : save_sets())
                         if (set.name == name) work->marks[name] = save_mark(set), work->sets.push_back(std::move(set));
@@ -264,7 +266,7 @@ void CloudSaves::plan(App& app) {
         theirs_[s["name"].str_or("")] = {int(s["version"].as_int()), s["hash"].str_or(""), s["device"].str_or(""), int64_t(s["time"].as_int()), uint64_t(s["size"].as_int() + s["past"]["size"].as_int()), s["gone"].as_bool()};
     if (error.empty()) used_ = uint64_t((*reply_)["used"].as_int()), most_ = uint64_t((*reply_)["most"].as_int()), count_room();
 
-    states_.clear();
+    states_.clear(), times_.clear();
     std::set<std::string> names;
     for (const auto& [name, _] : local_) names.insert(name);
     for (const auto& [name, _] : theirs_) names.insert(name);
@@ -279,6 +281,7 @@ void CloudSaves::plan(App& app) {
         const auto mine = local_.find(name);
         const auto there = theirs_.find(name);
         const bool here = mine != local_.end();
+        if (here) times_[name] = mine->second.time;
         const bool off = !games.empty() && std::none_of(games.begin(), games.end(), [&](const std::string& g) { return app.settings.cloud_save(g); });
         const std::string mark = here ? marks_[name] : "";
         int version = int(had["version"].as_int());
@@ -293,6 +296,8 @@ void CloudSaves::plan(App& app) {
         const bool in_cloud = there != theirs_.end() && !there->second.gone;
         const int last = there == theirs_.end() ? 0 : there->second.version;
         if (version > last) version = 0;
+        if (in_cloud) times_[name] = std::max(times_[name], there->second.time);
+        if (in_cloud && !here) states_[name] = CloudSave::Saved;
         if (!here) {
             // One that was deleted here isn't brought back until another device changes it.
             if (in_cloud && version != last && wanted(app, name) && !waits_.contains(name)) tasks_.push_back({Task::Down, name});
@@ -307,6 +312,9 @@ void CloudSaves::plan(App& app) {
         else if (states_[name] = CloudSave::Sending; last == version || !in_cloud) ups.push_back({Task::Up, name, last});
         else tasks_.push_back({Task::Same, name});
     }
+    Json owners = Json::object();
+    for (const auto& [game, all] : by_game_) owners[game] = Json(Json::Array(all.begin(), all.end()));
+    if (owners.dump() != std::as_const(state_)["owners"].dump()) state_["owners"] = owners, save_state();
     // The newest first, or the one just played would wait for all of them the first time.
     std::stable_sort(ups.begin(), ups.end(), [&](const Task& a, const Task& b) { return local_[a.name].time > local_[b.name].time; });
     tasks_.insert(tasks_.end(), ups.begin(), ups.end());
@@ -371,7 +379,7 @@ void CloudSaves::fail(App& app, const std::string& error) {
 
 void CloudSaves::kept(const std::string& name, int version, const SaveSet& set, const std::string& mark) {
     Json one = Json::object();
-    one["version"] = version, one["mark"] = mark, one["stamp"] = set.stamp;
+    one["version"] = version, one["mark"] = mark, one["stamp"] = set.stamp, one["time"] = set.time, times_[name] = set.time;
     state_["sets"][name] = one, set_state(name, CloudSave::Saved), save_state();
 }
 
@@ -438,29 +446,33 @@ CloudSaves::About CloudSaves::of(const fs::path& save) const {
     std::string name = save_set_of(inside);
     if (name.empty()) name = save_set_of(inside / "file");  // A folder.
     const auto it = states_.find(name);
-    if (it == states_.end() || it->second == CloudSave::Off) return {CloudSave::Off, tr("só aqui", "only here")};
-    if (two_.contains(name)) return {CloudSave::Sending, tr("dois saves", "two saves")};
-    return it->second == CloudSave::Saved ? About{CloudSave::Saved, tr("na nuvem", "in the cloud")} : About{CloudSave::Sending, tr("enviando", "sending")};
+    if (it == states_.end() || it->second == CloudSave::Off) return {CloudSave::Off, tr("só aqui", "only here"), 0};
+    if (two_.contains(name)) return {CloudSave::Sending, tr("dois saves", "two saves"), 0};
+    return it->second == CloudSave::Saved ? About{CloudSave::Saved, tr("na nuvem", "in the cloud"), 0} : About{CloudSave::Sending, tr("enviando", "sending"), 0};
 }
 
 CloudSaves::About CloudSaves::of(const App& app, const Game& game) const {
-    const About only{CloudSave::Off, tr("só aqui", "only here")};
+    const About only{CloudSave::Off, tr("só aqui", "only here"), 0};
     if (of_.empty() || !game.system || !app.settings.cloud_save(game.path.string())) return only;
-    About out{CloudSave::Saved, tr("na nuvem", "in the cloud")};
+    About out{CloudSave::Saved, tr("na nuvem", "in the cloud"), 0};
     int found = 0;
+    int64_t last = 0;
     auto add = [&](const std::string& name) {
         const auto it = states_.find(name);
         if (it == states_.end()) return;
         ++found;
-        if (two_.contains(name) && out.state != CloudSave::Off) out = {CloudSave::Sending, tr("dois saves", "two saves")};
+        // A card is of all the games, so its time says nothing about this one.
+        if (const auto at = times_.find(name); at != times_.end() && !save_set_shared(name)) last = std::max(last, at->second);
+        if (two_.contains(name) && out.state != CloudSave::Off) out = {CloudSave::Sending, tr("dois saves", "two saves"), 0};
         else if (it->second == CloudSave::Off) out = only;
-        else if (it->second == CloudSave::Sending && out.state == CloudSave::Saved) out = {CloudSave::Sending, tr("enviando", "sending")};
+        else if (it->second == CloudSave::Sending && out.state == CloudSave::Saved) out = {CloudSave::Sending, tr("enviando", "sending"), 0};
     };
     if (const auto it = by_game_.find(game.path.string()); it != by_game_.end()) for (const std::string& name : it->second) add(name);
     else if (by_game_.empty()) add(std::string(game.system->id) + "/" + game.stem());  // Before the first look.
     for (const auto& [name, _] : states_)
         if (save_set_shared(name) && save_set_console(name) == game.system->id) add(name);
-    return found ? out : About{CloudSave::Off, tr("sem save", "no save")};
+    out.time = last;
+    return found ? out : About{CloudSave::Off, tr("sem save", "no save"), 0};
 }
 
 }  // namespace catui

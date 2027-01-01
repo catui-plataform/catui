@@ -210,7 +210,7 @@ void trim_saves_before() {
         if (made[i] < std::time(nullptr) - kMonth) fs::remove_all(saves_before() / std::to_string(made[i]), ec);
 }
 
-Unpacked unpack_save(const std::string& name, const fs::path& zip, bool only_copy) {
+Unpacked unpack_save(const std::string& name, const fs::path& zip, bool only_copy, int64_t time) {
     const auto entries = read_zip(zip);
     if (!entries || entries->empty()) return Unpacked::Bad;
     uint64_t bytes = 0;
@@ -245,6 +245,8 @@ Unpacked unpack_save(const std::string& name, const fs::path& zip, bool only_cop
             fs::create_directories((coming / inside).parent_path(), ec);
             std::ofstream out(coming / inside, std::ios::binary);
             if (!unzip_entry(in, e, out, [](uint64_t) { return true; }) || !out.flush()) return Unpacked::Bad;
+            out.close();
+            if (time > 0) fs::last_write_time(coming / inside, std::chrono::file_clock::from_sys(std::chrono::sys_seconds(std::chrono::seconds(time))), ec);
             files.push_back(inside);
         }
     }
