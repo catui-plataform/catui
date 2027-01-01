@@ -24,6 +24,8 @@ bool is_picture(const fs::path& file);
 // never replaces what the player was seeing. Imported images go last.
 std::vector<fs::path> art_of(const Game& game);
 void note_arrivals(const Game& game);
+// The wide scene among the images of a game, or empty.
+fs::path banner_of(const std::vector<fs::path>& art);
 std::vector<fs::path> logos_of(const Game& game);
 // Images with a public URL (Game::web_address), the only ones Discord can show.
 std::vector<fs::path> web_art_of(const Game& game);
@@ -56,8 +58,8 @@ inline const fs::path kSilence = "silence";
 // Places where a game has one chosen image. Discord only accepts the ones from web_art_of.
 enum class ArtPlace { Library, Dock, Discord };
 
-// Maximum size of images loaded for a tile and for the full window.
-inline constexpr int kTilePicture = 384, kScreenPicture = 1920;
+// Maximum size of images loaded for a tile, a card of the library and the full window.
+inline constexpr int kTilePicture = 384, kBannerPicture = 1024, kScreenPicture = 1920;
 
 class ArtBook {
 public:

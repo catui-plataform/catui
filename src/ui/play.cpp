@@ -77,7 +77,7 @@ class Play final : public Screen {
 public:
     const char* name() const override { return "play"; }
     Play(App& app, const Game& game, std::unique_ptr<Session> session, LoadCard card, const std::string& back_to, double loaded)
-        : game_(game), closings_(app.closings), session_(std::move(session)), back_to_(back_to), card_(std::move(card)), loaded_(loaded) {
+        : game_(game), closings_(app.closings), log_(app.play_log), session_(std::move(session)), back_to_(back_to), card_(std::move(card)), loaded_(loaded) {
         processes_ = session_->processes();
         // Otherwise the program plays its own audio.
         if (session_->sample_rate() > 0) app.mixer.game_start(session_->sample_rate());
@@ -86,7 +86,7 @@ public:
         if ((along_ = app.net != nullptr)) app.net->opened(*session_);
         tell_core(app);
     }
-    ~Play() override { closings_.add(std::move(session_)); }
+    ~Play() override { count(), closings_.add(std::move(session_)); }
     bool pointer() const override { return waiting_ || (!(hide_mouse_ && !paused_) && session_->pointer()); }
     bool busy() const override { return waiting_; }
 
@@ -152,7 +152,7 @@ public:
         }});
     }
 
-    void rest(App&) override { session_->flush(), session_->pause(true); }  // step() resumes it
+    void rest(App&) override { count(), session_->flush(), session_->pause(true); }  // step() resumes it
     Json place() const override { return Json(Json::Object{{"screen", back_to_}, {"game", game_.path.string()}}); }
     const GameOptions* game_options() const override { return session_->options(); }
     GameShape shape() const override { return session_->shape(); }
@@ -292,7 +292,12 @@ public:
         if (going && loaded_ >= going_ + kFill) waiting_ = false, session_->pause(false);
     }
 
+    void count() {
+        if (played_ > 0) log_.add(game_.path, std::exchange(played_, 0));
+    }
+
     void step(App& app, double dt, AudioSink& audio, Players pads) {
+        if (!waiting_ && (played_ += dt) >= kCount) count();
         if (wait_release_) {  // Don't pass the button that selected "resume" to the game.
             wait_release_ = std::any_of(pads.begin(), pads.end(), [](const PadState& p) { return p.buttons != 0; });
             pads = {};
@@ -496,12 +501,15 @@ private:
 
     static constexpr double kOut = 0.36, kIn = 0.6;
     static constexpr int kHurry = 3;  // Times the normal speed.
+    static constexpr double kCount = 60;
     static constexpr double kShown = 2.4;
     static constexpr double kFill = 0.32;
     // Some programs take this long to compile their shaders.
     static constexpr double kWaitMost = 60;
     Game game_;
     Closings& closings_;
+    PlayLog& log_;
+    double played_ = 0;  // Seconds not in the log yet.
     std::unique_ptr<Session> session_;
     std::string back_to_;
     LoadCard card_;

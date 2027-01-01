@@ -56,6 +56,8 @@ const char* const no_eye[7] = {"#.#####..", ".##....#.", "#.####..#", "#..##...#
 const char* const people[7] = {"..##.....", ".####.##.", ".####.##.", "..##.....", ".####.##.", "########.", "########."};
 const char* const bell[7] = {"....#....", "..#####..", "..#####..", "..#####..", ".#######.", ".........", "...###..."};
 const char* const play[7] = {"##.....", "####...", "######.", "#######", "######.", "####...", "##....."};
+const char* const clock[7] = {"..###..", ".#...#.", "#..#..#", "#..##.#", "#.....#", ".#...#.", "..###.."};
+const char* const calendar[7] = {"#.#.#.#", "#######", "#.....#", "#.#.#.#", "#.....#", "#.#.#.#", "#######"};
 const char* const arrow_down[5] = {"..#..", "..#..", "#.#.#", ".###.", "..#.."};
 const char* const wifi[3][11] = {
     {"...............", "...............", "...............", "...............", "...............", "...............", "...............", "...............", "......###......", "......###......", ".......#......."},
@@ -278,6 +280,31 @@ std::string when_text(int64_t at) {
     if (a.tm_year == y.tm_year && a.tm_yday == y.tm_yday) return std::string(tr("ontem ", "yesterday ")) + hour;
     std::snprintf(text, sizeof text, portuguese() ? "%02d/%02d/%d" : "%02d-%02d-%d", portuguese() ? a.tm_mday : a.tm_mon + 1, portuguese() ? a.tm_mon + 1 : a.tm_mday, a.tm_year + 1900);
     return text;
+}
+
+std::string day_text(int64_t at) {
+    const std::time_t then = std::time_t(at), now = std::time(nullptr);
+    std::tm a = *std::localtime(&then), b = *std::localtime(&now);
+    const int year = a.tm_year, month = a.tm_mon, day = a.tm_mday;
+    for (std::tm* t : {&a, &b}) t->tm_hour = 12, t->tm_min = t->tm_sec = 0, t->tm_isdst = -1;
+    const int days = int(std::lround(std::difftime(std::mktime(&b), std::mktime(&a)) / 86400));
+    if (days <= 0) return tr("hoje", "today");
+    if (days == 1) return tr("ontem", "yesterday");
+    auto ago = [](int n, const char* pt, const char* en) { return portuguese() ? "há " + std::to_string(n) + pt : std::to_string(n) + en; };
+    if (days < 14) return ago(days, " dias", " days ago");
+    if (days < 35) return ago(days / 7, " semanas", " weeks ago");
+    static const char* const pt[] = {"jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"};
+    static const char* const en[] = {"jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"};
+    const std::string name = tr(pt[month], en[month]);
+    if (year != b.tm_year) return name + tr(" de ", " ") + std::to_string(year + 1900);
+    return portuguese() ? std::to_string(day) + " de " + name : name + " " + std::to_string(day);
+}
+
+std::string time_text(int64_t seconds) {
+    const int64_t minutes = std::max<int64_t>(1, seconds / 60);
+    if (minutes < 60) return std::to_string(minutes) + " min";
+    const std::string hours = std::to_string(minutes / 60) + " h";
+    return minutes >= 6000 || minutes % 60 == 0 ? hours : hours + " " + std::to_string(minutes % 60) + " min";
 }
 
 std::string size_text(uint64_t bytes) {
@@ -811,6 +838,19 @@ void draw_hint_row(App& app, Canvas& c, const std::vector<Hint>& hints, int x, i
     }
 }
 
+static const std::vector<Hint>& menu_hint() {
+    static const std::vector<Hint> only{{Act::Menu, "menu"}};
+    return only;
+}
+int menu_width(App& app) { return hints_width(app, menu_hint()); }
+
+void draw_foot(App& app, Canvas& c, std::vector<Hint> hints, const Rect& r, bool menu) {
+    const int room = r.w - (menu ? menu_width(app) : 0);
+    if (menu) draw_hint_row(app, c, menu_hint(), r.x, r.y, r.h);
+    fit_hints(app, hints, room);
+    if (const int w = hints_width(app, hints); !hints.empty() && w <= room) draw_hint_row(app, c, hints, r.right() - w, r.y, r.h);
+}
+
 void Menu::act(App& app, Act a) {
     if (items.empty()) return;
     auto& item = items[size_t(index_)];
@@ -838,19 +878,6 @@ void Menu::act(App& app, Act a) {
             app.mixer.sfx("ok");
             if (item.run) {
                 auto run = item.run;  // Copy it, since it may replace the menu.
-static const std::vector<Hint>& menu_hint() {
-    static const std::vector<Hint> only{{Act::Menu, "menu"}};
-    return only;
-}
-int menu_width(App& app) { return hints_width(app, menu_hint()); }
-
-void draw_foot(App& app, Canvas& c, std::vector<Hint> hints, const Rect& r, bool menu) {
-    const int room = r.w - (menu ? menu_width(app) : 0);
-    if (menu) draw_hint_row(app, c, menu_hint(), r.x, r.y, r.h);
-    fit_hints(app, hints, room);
-    if (const int w = hints_width(app, hints); !hints.empty() && w <= room) draw_hint_row(app, c, hints, r.right() - w, r.y, r.h);
-}
-
                 run();
             } else if (item.change) {
                 auto change = item.change;
@@ -1131,6 +1158,36 @@ int draw_tag(Canvas& c, int x, int y, std::string_view text, Color color) {
     c.text(r.x + 5, r.y + 3, text, mix(color, brand::ink, 0.55f));
     c.text(r.x + 5, r.y + 2, text, brand::cream);
     return r.w;
+}
+
+constexpr int kStatText = 12;
+int stat_width(std::string_view label, std::string_view value) { return kStatText + std::max(Canvas::text_width(label), Canvas::text_width(value)); }
+void draw_stat(App& app, Canvas& c, int x, int y, const char* const* icon, std::string_view label, std::string_view value, Color ink) {
+    draw_mask(c, icon, x + 3, y + 7, 1, ink);
+    c.text(x + kStatText, y, label, app.theme().dim);
+    c.text(x + kStatText, y + 9, value, app.theme().text);
+}
+
+void draw_cloud(Canvas& c, int x, int y, CloudSave state) {
+    static const char* const puff[kCloudH] = {".....####....", "....######...", ".##.######...", "###########..", "############.", "#############", "#############", ".###########."};
+    static const char* const check[] = {"....#", "...#.", "#.#..", ".#..."};
+    static const char* const arrow[] = {".#.", "###", ".#.", ".#."};
+    const Color body = state == CloudSave::Saved ? rgb(0x61de68) : state == CloudSave::Sending ? rgb(0x96a6a4) : rgb(0xe24848);
+    for (int j = 0; j < kCloudH; ++j)
+        for (int i = 0; i < kCloudW; ++i) {
+            if (puff[j][i] != '#') continue;
+            const bool top = j == 0 || puff[j - 1][i] != '#';
+            c.fill({x + i, y + j, 1, 1}, top ? mix(body, brand::cream, 0.4f) : j == kCloudH - 1 ? mix(body, brand::ink, 0.28f) : body);
+        }
+    if (state == CloudSave::Saved) return c.mask(check, 4, x + 4, y + 2, brand::ink);
+    if (state == CloudSave::Sending) return c.mask(arrow, 4, x + 5, y + 2, brand::ink);
+    // crossed out, with a dark edge so the line is visible over the cloud
+    for (int j = -1; j <= kCloudH; ++j)
+        for (const int side : {-1, 1, 0}) {
+            const int i = j + 2 + side;
+            if (side && (j < 0 || j >= kCloudH || i < 0 || puff[j][i] != '#')) continue;
+            c.fill({x + i, y + j, 1, 1}, side ? brand::ink : rgb(0xffd6ce));
+        }
 }
 
 std::string search_key(const std::string& s) {

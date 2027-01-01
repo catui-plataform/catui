@@ -548,11 +548,13 @@ static void know(Game& g) {
     g.launchbox = looked_for(launchbox, kLaunchBoxVersion, kLaunchBoxFound) && launchbox["asked"].str_or(g.named) == g.name;
 }
 
-// First image from a service. Imported ones are only used if chosen.
-static fs::path first_art(const Game& g, bool steam) {
+// Uses the first image from a service. Imported ones are only used if chosen. Returns true if it changed.
+static bool wear_art(Game& g, bool steam) {
     std::vector<fs::path> art = art_of(g);
     if (!steam) std::erase_if(art, [](const fs::path& p) { return p.filename().string().starts_with("steam_"); });
-    return art.empty() || art.front().parent_path() != g.media_dir() ? fs::path() : art.front();
+    const fs::path first = art.empty() || art.front().parent_path() != g.media_dir() ? fs::path() : art.front(), banner = banner_of(art);
+    const bool changed = first != g.art || banner != g.banner;
+    return g.art = first, g.banner = banner, changed;
 }
 
 // Implements `catui core-options <core> <pt|en>`. Prints the options as JSON.
@@ -808,7 +810,7 @@ Game Library::made(const fs::path& file, const System& system) const {
 
 void Library::learn(Game& g) const {
     g.cover = load_image(g.cover_path().string());
-    know(g), note_arrivals(g), g.art = first_art(g, steam_art_);
+    know(g), note_arrivals(g), wear_art(g, steam_art_);
 }
 
 int Library::index_of(const fs::path& file) const {
@@ -1002,7 +1004,7 @@ void Library::fetch_media() {
         if (choosing(g) && !asking_launchbox_) {
             choice_ = {}, media_next_ = 0, ++art_changes_, ++changes_;
             if (code != int(Fetched::Done)) return log("iidb: %s is not another game now (code %d)", g.name.c_str(), code);
-            return know(g), note_arrivals(g), void(g.art = first_art(g, steam_art_));
+            return know(g), note_arrivals(g), void(wear_art(g, steam_art_));
         }
         if (code == int(Fetched::Refused)) return media_stop_ = MediaState::Refused, log("iidb: the key was refused");
         if (code == int(Fetched::Offline)) {
@@ -1014,7 +1016,7 @@ void Library::fetch_media() {
         if (asking_launchbox_) g.launchbox = true;
         else know(g), g.media = true;
         note_arrivals(g);
-        if (fs::path art = first_art(g, steam_art_); art != g.art) g.art = std::move(art), ++art_changes_;
+        if (wear_art(g, steam_art_)) ++art_changes_;
         ++changes_;
         return;
     }

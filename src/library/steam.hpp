@@ -33,6 +33,7 @@ struct SteamGame {  // An installed one.
     bool cloud = false;  // Steam copies its saves to the cloud, when it opens and closes the game.
     // Name of its folders in CATui, since programs of different games have the same name (game.exe).
     std::string folder;
+    int64_t minutes = 0, last = 0;  // Time played and when it was last played (Unix time), as Steam counts them.
     fs::path cover;  // Picture of its box, or a wide one if Steam has no other. May be empty.
     bool operator==(const SteamGame&) const = default;
 };

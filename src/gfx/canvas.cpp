@@ -445,8 +445,10 @@ void Canvas::blend(const Image& src, int x, int y, float alpha) {
 }
 
 void Canvas::toward(const Image& src, int x, int y, float amount) {
-    const float k = std::clamp(amount, 0.f, 1.f);
-    if (k <= 0) return;
+    if (amount > 0) toward(src, x, y, std::vector<float>(size_t(src.w), std::min(1.f, amount)));
+}
+
+void Canvas::toward(const Image& src, int x, int y, const std::vector<float>& amounts) {
     const Rect a = intersect({x, y, src.w, src.h}, clip_);
     for (int dy = a.y; dy < a.bottom(); ++dy) {
         const Color* from = &src.px[size_t(dy - y) * size_t(src.w) + size_t(a.x - x)];
@@ -455,7 +457,12 @@ void Canvas::toward(const Image& src, int x, int y, float amount) {
         // Premultiplied alpha, so transparent pixels don't add color.
         for (int i = 0; i < a.w; ++i) {
             const Color f = from[i];
-            if (f == to[i]) continue;
+            const float k = amounts[size_t(a.x - x + i)];
+            if (f == to[i] || k <= 0) continue;
+            if ((f & to[i]) >> 24 == 255) {
+                to[i] = between(to[i], f, uint32_t(k * 256)) | 0xff000000u;
+                continue;
+            }
             // The fine image fades by itself (Fine::melt), but not its low resolution copy.
             if (!fines_.empty() && holes_[row + size_t(i)]) {
                 const float left = (1 - k) / std::max(1e-4f, 1 - k * float(f >> 24) / 255);
@@ -1053,8 +1060,8 @@ void EdgeMelt::keep(const Canvas& c, const Rect& r) {
     for (int y = 0; y < behind_.h; ++y) std::copy_n(&c.image().px[size_t(band_.y + y) * size_t(c.w()) + size_t(band_.x)], behind_.w, &behind_.px[size_t(y) * size_t(behind_.w)]);
 }
 
-void EdgeMelt::draw(Canvas& c, int above, int below, bool sides) const {
-    const int deep = std::min(36, (sides ? band_.w : band_.h) / 4);
+void EdgeMelt::draw(Canvas& c, int above, int below, bool sides, int most) const {
+    const int deep = std::min(most, (sides ? band_.w : band_.h) / 4);
     if (deep <= 0 || behind_.empty()) return;
     // Reaches full strength after 6 pixels, otherwise a slightly cut row looks broken.
     auto whole_at = [](int left) {
@@ -1063,18 +1070,13 @@ void EdgeMelt::draw(Canvas& c, int above, int below, bool sides) const {
     };
     c.melt(glasses_, fines_, {float(band_.x), float(band_.y), float(band_.w), float(band_.h), float(deep), whole_at(above), whole_at(below), sides}, float(behind_.at(band_.w / 2, band_.h / 2) >> 24) / 255);
     if (sides) {
-        Image column(1, band_.h);
-        auto melt = [&](bool left_end, int left) {
-            const float strength = whole_at(left);
-            if (strength <= 0) return;
-            for (int i = 0; i < deep; ++i) {
-                const int x = left_end ? i : band_.w - 1 - i;
-                const float d = 1 - float(i) / float(deep), depth = d * d * (3 - 2 * d);
-                for (int y = 0; y < band_.h; ++y) column.px[size_t(y)] = behind_.px[size_t(y) * size_t(band_.w) + size_t(x)];
-                c.toward(column, band_.x + x, band_.y, depth * strength);
-            }
-        };
-        return melt(true, above), melt(false, below);
+        // By rows, which is much faster than by columns.
+        std::vector<float> amounts(size_t(band_.w), 0);
+        for (int i = 0; i < deep; ++i) {
+            const float d = 1 - float(i) / float(deep), depth = d * d * (3 - 2 * d);
+            amounts[size_t(i)] = depth * whole_at(above), amounts[size_t(band_.w - 1 - i)] = depth * whole_at(below);
+        }
+        return c.toward(behind_, band_.x, band_.y, amounts);
     }
     Image line(band_.w, 1);
     auto melt = [&](bool top, int left) {

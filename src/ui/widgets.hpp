@@ -82,6 +82,8 @@ extern const char* const undo[7];
 extern const char* const copy[7];
 extern const char* const send[7];
 extern const char* const stop[7];  // 7 x 7
+extern const char* const clock[7];  // 7 x 7
+extern const char* const calendar[7];  // 7 x 7
 extern const char* const arrow_down[5];  // 5 x 5
 extern const char* const wifi[3][11];  // 15 x 11, from the dot to the outer arc
 extern const char* const bluetooth[12];  // 8 x 12
@@ -133,6 +135,8 @@ void draw_note(App& app, Canvas& c, const Rect& box, std::string_view text);
 
 
 std::string when_text(int64_t at);  // "hoje 14:30", "21/11/2026"
+std::string day_text(int64_t at);  // "ontem", "há 5 dias", "12 de nov"
+std::string time_text(int64_t seconds);  // "38 h 20 min"
 std::string size_text(uint64_t bytes);  // "812 KB", "1.4 GB"
 // Confirmation popup for permanent actions, where Ok has to be held.
 class HoldAsk {
@@ -218,6 +222,13 @@ void draw_page_tabs(App& app, Canvas& c, const Rect& r, const std::vector<PageTa
 // Pill with a short text, 9 pixels tall. Returns its width.
 int tag_width(std::string_view text);
 int draw_tag(Canvas& c, int x, int y, std::string_view text, Color color);
+// Value under its label, 14 pixels tall, with a 7 x 7 icon at the left.
+int stat_width(std::string_view label, std::string_view value);
+void draw_stat(App& app, Canvas& c, int x, int y, const char* const* icon, std::string_view label, std::string_view value, Color ink);
+// Whether the saves of a game are in the cloud. 13 x 8.
+enum class CloudSave { Off, Sending, Saved };
+constexpr int kCloudW = 13, kCloudH = 8;
+void draw_cloud(Canvas& c, int x, int y, CloudSave state);
 // Buttons to change a value: the d-pad on a gamepad, or two arrow keys.
 int sides_width(App& app, bool upright = false);
 void draw_sides(App& app, Canvas& c, int x, int cy, bool upright = false);

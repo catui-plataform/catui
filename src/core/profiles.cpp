@@ -164,7 +164,7 @@ void Profiles::remove(const std::string& id) {
     finish_writes();
     std::error_code ec;
     if (gone.root) {
-        for (const char* file : {"home.json", "page.json", "art.json"}) remove_kept(config_dir() / file);
+        for (const char* file : {"home.json", "page.json", "art.json", "played.json"}) remove_kept(config_dir() / file);
         for (const char* file : {"avatar.png", "banner.png"}) fs::remove(config_dir() / file, ec);
         for (const char* folder : {"saves", "states", "mods"}) fs::remove_all(data_dir() / folder, ec);
     // Make sure we only delete a folder inside profiles/.

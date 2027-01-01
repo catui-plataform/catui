@@ -159,11 +159,11 @@ private:
         card_.update(dt, 0.04f + 0.96f * (1 - float(std::exp(-time_ / 0.7))), 10.f);
         if (gone_ || time_ < kOpening) return;
         if (opened_at_ >= 0) {
-            if (time_ - opened_at_ > kNothingCame) back(app);
+            if (time_ - opened_at_ > kNothingCame) app.play_log.back(false), back(app);
             return;
         }
         opened_at_ = time_;
-        if (open_()) return;
+        if (open_()) return opens_in_.empty() ? void() : app.play_log.left(game_.path);
         const std::string& name = opens_in_.empty() ? app_name_ : opens_in_;
         log("%s: %s did not open", game_.path.string().c_str(), name.c_str());
         app.mixer.sfx("back"), app.alert(name + tr(" não abriu", " did not open"));

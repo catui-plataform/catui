@@ -44,6 +44,9 @@ struct GameSaves {
 // wrong profile.
 void settle_saves(const Emulator& e);
 std::string hold_of(const Emulator& e);
+// Settles the emulators that are not in use, and copies what find_saves needs from the library, without
+// images.
+std::vector<Game> ready_saves(const Library& library);
 // All saves of the active profile, sorted by game. Reads many files, so run it in a thread with a
 // copy of the library.
 std::vector<GameSaves> find_saves(const std::vector<Game>& games);

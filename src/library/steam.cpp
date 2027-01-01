@@ -455,6 +455,16 @@ SteamStart Steam::start_of(const fs::path& program, bool allowed) const {
     return {};
 }
 
+// One file per account of this computer.
+std::vector<fs::path> account_files(const fs::path& steam) {
+    std::vector<fs::path> out;
+    std::error_code ec;
+    for (auto it = fs::directory_iterator(steam / "userdata", ec); !ec && it != fs::directory_iterator(); it.increment(ec))
+        if (const fs::path file = it->path() / "config/localconfig.vdf"; fs::is_regular_file(file)) out.push_back(file);
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
 struct Steam::Known {
     std::string stamp, apps_stamp;  // Dates and sizes of the files, see `read`.
     std::map<int64_t, App> apps;
@@ -482,6 +492,8 @@ Steam::Read Steam::read(const fs::path& chosen, bool art, Known& known) {
         stamp += library.string() + ";";
         for (const fs::path& file : here) stamp += stamp_of(file), manifests.push_back(file);
     }
+    const std::vector<fs::path> accounts = account_files(out.root);
+    for (const fs::path& file : accounts) stamp += stamp_of(file);
     if (stamp == known.stamp) return out.same = true, out;
 
     if (apps_stamp != known.apps_stamp) {
@@ -501,6 +513,8 @@ Steam::Read Steam::read(const fs::path& chosen, bool art, Known& known) {
         const auto it = known.apps.find(id);
         return it == known.apps.end() ? nullptr : &it->second;
     };
+    std::vector<Vdf> played;
+    for (const fs::path& file : accounts) played.push_back(text_file(file)["UserLocalConfigStore"]["Software"]["Valve"]["Steam"]["apps"]);
     for (const fs::path& file : manifests) {
         constexpr int64_t kInstalled = 4;  // In StateFlags. The game stays playable while it's updated.
         Manifest m;
@@ -513,6 +527,10 @@ Steam::Read Steam::read(const fs::path& chosen, bool art, Known& known) {
         g.root = m.root, g.folder = m.root.filename().string() + " [" + std::to_string(m.id) + "]";
         find_program(g, app, m.root), g.cloud = app && app->cloud;
         if (g.ways.empty()) continue;
+        for (const Vdf& apps : played) {
+            const Vdf& mine = apps[std::to_string(g.id)];
+            g.minutes = std::max(g.minutes, number(mine["Playtime"].text)), g.last = std::max(g.last, number(mine["LastPlayed"].text));
+        }
         if (art) copy_pictures(out.root, g);
         g.cover = steam_picture(out.root, g.id, SteamPicture::Cover);
         if (g.cover.empty()) g.cover = steam_picture(out.root, g.id, SteamPicture::Header);

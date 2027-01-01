@@ -30,6 +30,7 @@
 #include "library/library.hpp"
 #include "library/drivers.hpp"
 #include "library/mods.hpp"
+#include "library/play_log.hpp"
 #include "library/proton.hpp"
 #include "library/steam.hpp"
 #include "library/emulators.hpp"
@@ -169,6 +170,10 @@ struct Wallpaper {
 
 enum class InGame { News, Always, Never, Count };
 
+// How the library shows the games. Classic has two views, orbs and a list (Act::View).
+enum class LibraryMode { Classic, Accordion, Horizontal, Count };
+const char* library_mode_name(LibraryMode mode);
+
 struct Settings {
     int refuses = 0;
     bool inside = false;  // False until a profile is selected. The default look is used until then.
@@ -187,6 +192,7 @@ struct Settings {
     // text_color: 0 theme, 1 white, 2 black.
     int text_color = 0, colorblind = 0;  // 0 off, 1 protanopia, 2 deuteranopia, 3 tritanopia
     bool reduce_motion = false, strong_focus = false;
+    LibraryMode library = LibraryMode::Classic;
     bool home_peek = false;  // The pages beside the one of the home are seen.
     // bubble_stay: 0 default, then 1, 2, 3 or 5 seconds, 5 always. bubble_wait: 0 short, 1 normal,
     // 2 long.
@@ -407,6 +413,7 @@ public:
     const System* library_system = nullptr;  // Shown by the library, to return to it after a game. nullptr for all.
     Steam steam;
     ArtBook art;
+    PlayLog play_log;
     AppArt app_art;
     Animations animations;
     std::vector<ProtonPackage> protons;

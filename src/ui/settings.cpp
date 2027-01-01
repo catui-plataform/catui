@@ -12,6 +12,7 @@
 #include "core/launcher.hpp"
 #include "library/art.hpp"
 #include "library/media.hpp"
+#include "ui/library_page.hpp"
 #include "ui/entrance.hpp"
 #include "ui/files.hpp"
 #include "ui/look_picker.hpp"
@@ -138,6 +139,10 @@ Option own(Option o, OwnPage& page) { return o.own = &page, o; }
 // Static, so these pages keep their state while the app is running.
 [[maybe_unused]] OwnPage& proton_shelf() {
     static ProtonShelf page;
+    return page;
+}
+OwnPage& library_page() {
+    static LibraryPage page;
     return page;
 }
 OwnPage& wallpaper_page() {
@@ -430,6 +435,9 @@ std::vector<Option> customs(App&) {
                          return std::string(app.settings.dark ? tr("escuro", "dark") : tr("claro", "light")) + " / " + tr(t.pt, t.en);
                      },
                      nullptr, kPalette}),
+            own({Option::Submenu, "library", "library", "como os jogos aparecem na biblioteca", "how the library shows the games", nullptr, nullptr,
+                 [](App& app) { return std::string(library_mode_name(app.settings.library)); }, nullptr, mask::icons},
+                library_page()),
             own(seen({Option::Submenu, "papel de parede", "wallpaper", "uma imagem, um gif ou um vídeo atrás das telas", "a picture, a gif or a video behind the screens", nullptr, nullptr,
                       nullptr, nullptr, kPicture},
                      [](App& app, Canvas& c, const Rect& r) {
@@ -2020,15 +2028,6 @@ private:
         side_melt_.draw(c, side_moved, most - side_moved);
     }
 
-    void draw_body(App& app, Canvas& c, const Rect& body) {
-        const Part& part = parts()[size_t(part_)];
-        draw_panel(app, c, body);
-        // It doesn't move until the player enters it (enter_by_click).
-        if (!inside()) app.spots.roll(c, body, nullptr);
-        else if (visuals_ || own_) app.spots.wheel(c, body, Act::Up, Act::Down);
-        else app.spots.roll(c, body, [this](float by) { list_rolled_ = true, list_to_ = std::clamp(list_to_ - by * kRoll, 0.f, float(list_most_)); }, kRoll);
-        const bool titled = tall_head(app);
-        const int head = titled ? 45 : 25;
     // The first click on the options only enters them, whatever is under it, so nothing is pressed by accident.
     // Covers everything that was drawn there.
     void enter_by_click(App& app, const Canvas& c, const Rect& body) {
@@ -2041,8 +2040,17 @@ private:
         });
     }
 
-        titled ? draw_title_of(app, c, body, head) : draw_trail(app, c, body);
+    void draw_body(App& app, Canvas& c, const Rect& body) {
         entries_.clear();
+        const Part& part = parts()[size_t(part_)];
+        draw_panel(app, c, body);
+        // It doesn't move until the player enters it (enter_by_click).
+        if (!inside()) app.spots.roll(c, body, nullptr);
+        else if (visuals_ || own_) app.spots.wheel(c, body, Act::Up, Act::Down);
+        else app.spots.roll(c, body, [this](float by) { list_rolled_ = true, list_to_ = std::clamp(list_to_ - by * kRoll, 0.f, float(list_most_)); }, kRoll);
+        const bool titled = tall_head(app);
+        const int head = titled ? 45 : 25;
+        titled ? draw_title_of(app, c, body, head) : draw_trail(app, c, body);
         const Rect list{body.x + 16, body.y + head + 8, body.w - 32, body.h - head - 16};
         const auto beside = body.w >= 400 ? beside_of(app) : nullptr;
         const int taken = beside ? kBeside + 18 : 0;
@@ -2074,6 +2082,7 @@ private:
             c.stretch(page_, area, 1, 1, 0, alpha);
             c.reset_clip();
         }
+        if (!inside()) enter_by_click(app, c, body);
         if (own_) left = {own_->above(), own_->below()};
         if (visuals_) return;
         body_melt_.draw(c, left.above, left.below);
@@ -2081,7 +2090,6 @@ private:
             draw_more_beside(app, c, list.right() - taken, beside ? list.right() - kBeside : body.right(), list, left.above, left.below);
     }
 
-        if (!inside()) enter_by_click(app, c, body);
     bool inside() const { return inside_; }
     static int first(const std::vector<Option>& options) {
         for (int i = 0; i < int(options.size()); ++i)
@@ -2642,6 +2650,7 @@ private:
     }
 
     int part_ = 0, option_ = 0, list_most_ = 0;
+    std::vector<std::pair<Rect, int>> entries_;  // Options that can be entered by a click, and where they are.
     float side_to_ = 0, list_to_ = 0;
     bool side_rolled_ = false, list_rolled_ = false;
     bool side_stays_ = false;
@@ -2649,7 +2658,6 @@ private:
     static constexpr float kTurn = 0.3f, kLeaving = 0.4f;
     float leaving_ = -1;  // Time since the player left the profile, or -1.
     bool left_ = false;
-    std::vector<std::pair<Rect, int>> entries_;  // Options that can be entered by a click, and where they are.
     static inline const std::string kBetween = "  >  ";
     Entrance entrance_;
     Canvas page_;

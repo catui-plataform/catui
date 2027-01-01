@@ -135,6 +135,12 @@ bool is_picture(const fs::path& file) {
 }
 
 std::vector<fs::path> art_of(const Game& game) { return pictures(game, false, "own"); }
+fs::path banner_of(const std::vector<fs::path>& art) {
+    for (const char* slot : {"hero", "launchbox_hero", "steam_hero", "banner", "launchbox_banner"})
+        for (const fs::path& p : art)
+            if (is_picture(p) && p.filename().string().starts_with(slot)) return p;
+    return {};
+}
 std::vector<fs::path> logos_of(const Game& game) { return pictures(game, true, "logo"); }
 std::vector<fs::path> web_art_of(const Game& game) {
     std::vector<fs::path> out = art_of(game);
@@ -422,6 +428,20 @@ void ArtBook::want(const fs::path& file, bool first) {
 }
 
 std::shared_ptr<const Image> ArtBook::keep(const std::string& file, std::shared_ptr<const Image> image, bool wanted) {
+    // The large ones are only for what is in focus.
+    constexpr int kMostLarge = 5;
+    for (;;) {
+        int large = 0;
+        auto oldest = images_.end();
+        for (auto it = images_.begin(); it != images_.end(); ++it) {
+            int longest = 0;
+            if (file_of(it->first, longest); longest == kTilePicture) continue;
+            ++large;
+            if (it->second.image.use_count() <= 1 && it->second.frame + 1 < frame_ && (oldest == images_.end() || it->second.used < oldest->second.used)) oldest = it;
+        }
+        if (large < kMostLarge || oldest == images_.end()) break;
+        images_.erase(oldest);
+    }
     while (images_.size() >= 64) {
         auto oldest = images_.end();
         for (auto it = images_.begin(); it != images_.end(); ++it)

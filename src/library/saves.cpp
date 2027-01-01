@@ -298,6 +298,20 @@ void settle_saves(const Emulator& e) {
     }
 }
 
+std::vector<Game> ready_saves(const Library& library) {
+    std::error_code ec;
+    for (const Emulator& e : emulators())
+        if (Hold hold; fs::is_directory(emulator_home(e), ec) && hold.take(hold_of(e))) settle_saves(e);
+    std::vector<Game> out;
+    for (const std::vector<Game>* list : {&library.games(), &library.waiting()})
+        for (const Game& g : *list) {
+            Game copy;
+            copy.name = g.name, copy.path = g.path, copy.system = g.system, copy.core = g.core, copy.emulator = g.emulator, copy.emulator_id = g.emulator_id;
+            out.push_back(std::move(copy));
+        }
+    return out;
+}
+
 std::vector<GameSaves> find_saves(const std::vector<Game>& games) {
     std::vector<GameSaves> all;
     const auto system = [](const std::string& id) -> const System* {

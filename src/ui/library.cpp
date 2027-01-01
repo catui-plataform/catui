@@ -4,10 +4,13 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <future>
 #include <map>
 #include <numbers>
 #include <thread>
 
+#include "library/saves.hpp"
+#include "ui/cover_row.hpp"
 #include "ui/game_edit.hpp"
 #include "ui/tiles.hpp"
 
@@ -44,9 +47,14 @@ float tween(float from, float to, float time, float length, float (*curve)(float
 
 constexpr float kOrb = 100, kRowRatio = 0.866f, kCompressStart = 115, kCompression = 0.24f;
 constexpr float kEdgeScale = 0.68f, kFocusScale = 1.14f, kEdgeRatio = 0.7f, kEdgeMinAlpha = 0.64f, kFadeStart = 0.65f, kFadeEnd = 1.2f;
-constexpr float kCardH = 46, kCardGap = 7, kCardArt = 34, kCardInset = 6, kCardRadius = 5, kCardRing = 2.5f;
-constexpr float kListMargin = 48, kListMin = 170, kListMax = 540, kListFocusScale = 1.018f, kListVisible = 0.68f, kListOffAlpha = 0.18f;
-constexpr float kFalloffSteps = 4, kFalloffAlpha = 0.5f, kFalloffScale = 0.9f, kAbove = 1, kBelow = 0.4f;
+// The focused card of the list opens to kOpenH. The others are kCardSide narrower.
+constexpr float kCardH = 42, kOpenH = 92, kCardGap = 6, kCardSide = 24, kCardRadius = 5;
+constexpr float kListMargin = 52, kListMin = 170, kListMax = 640;
+// Width of the facts at the right of a card: all of them, or without the last time. The name keeps at least kNameRoom.
+constexpr float kAllFacts = 226, kTimeFacts = 125, kNameRoom = 120;
+constexpr int kTimeColumn = 97, kDayColumn = 108;
+constexpr Crop kBannerCrop = CoverRow::kBannerCrop;
+constexpr CloudSave kCloud = CloudSave::Off;  // there is no cloud for saves yet
 constexpr float kModeTime = 0.64f, kResponse = 13.5f, kPulse = 0.045f;
 constexpr float kSpring = 280, kDamping = 26, kPunch = 9, kMaxSpeed = 900, kMaxStep = 0.05f, kBob = 1.8f, kBreathe = 0.014f;
 constexpr float kScatter = 95, kArtFade = 0.48f;
@@ -60,19 +68,23 @@ public:
     const char* name() const override { return "library"; }
     const char* music() const override { return "home"; }
     bool backdrop() const override { return true; }
-    bool views() const override { return true; }
+    bool views() const override { return classic(); }
     bool busy() const override { return launching_.running() || game_edit_.is_open(); }
     bool typing() const override { return game_edit_.is_open() ? game_edit_.typing() : search_.focused; }
     bool goes_back() const override { return busy() || search_.focused; }
     Json place() const override { return Json(Json::Object{{"screen", "library"}, {"game", focus_path_.string()}}); }
-    LibraryScreen(App& app, const fs::path& focus) {
+    LibraryScreen(App& app, const fs::path& focus) : mode_(app.settings.library) {
         const std::vector<Game>& all = app.library.games();
         const auto game = std::find_if(all.begin(), all.end(), [&](const Game& g) { return !focus.empty() && g.path == focus; });
         if (game == all.end() || game->system != app.library_system) app.library_system = nullptr;
         focus_path_ = focus;
         reload(app);
-        mix_ = list_view_ ? 1.f : 0.f;
+        mix_ = listed() ? 1.f : 0.f;
         snap_ = true;
+        if (!app.play_log.wants_saves() || app.library.scanning()) return;
+        std::vector<Game> games = ready_saves(app.library);
+        if (app.visible) older_ = std::async(std::launch::async, [games = std::move(games)] { return find_saves(games); });
+        else app.play_log.take_saves(find_saves(games));
     }
 
     void make_keys(App& app) {  // Search keys: name, console and file name.
@@ -95,8 +107,9 @@ public:
         choose_system(app, shown == systems_.end() ? 0 : int(shown - systems_.begin()));
         for (size_t i = 0; !was.empty() && i < list_.size(); ++i)
             if (game_at(app, int(i)).path == was) at_ = int(i), set_art();
+        row_.show(list_, at_);
     }
-    void forget() { art_.clear(), pictures_.clear(), spheres_.clear(), fines_.clear(), back_.drop(); }
+    void forget() { art_.clear(), pictures_.clear(), spheres_.clear(), fines_.clear(), lows_.clear(), blurs_.clear(), logos_.clear(), row_.forget(), back_.drop(); }
 
     void act(App& app, Act a) override {
         if (launching_.running()) return;
@@ -105,7 +118,7 @@ public:
             if (search_.act(app, a)) refilter(app);
             return;
         }
-        if (a == Act::Notices && list_view_ && morph_ < 0) return search_.focus(app);
+        if (a == Act::Notices && listed() && morph_ < 0) return search_.focus(app);
         const int count = int(list_.size());
         if (a == Act::Menu) return app.dock.open(app);
         if (a == Act::Edit && count) {
@@ -118,10 +131,14 @@ public:
             choose_system(app, (system_ + (a == Act::NextPage ? 1 : n - 1)) % n);
             return app.mixer.sfx("page");
         }
-        if (a == Act::View) return change_view(app);
+        if (a == Act::View && classic()) return change_view(app);
         if (!count) return;
         if (a == Act::Ok) return activate(app);
         if (a < Act::Up || a > Act::Right) return;
+        if (!classic()) {
+            if ((a == Act::Left || a == Act::Right) && row_.step(a == Act::Left ? -1 : 1)) app.mixer.sfx("nav"), focus(row_.at());
+            return;
+        }
         const Vec way = a == Act::Up ? Vec{0, -1} : a == Act::Down ? Vec{0, 1} : a == Act::Left ? Vec{-1, 0} : Vec{1, 0};
         const int to = next(way);
         if (to == at_) return;
@@ -138,7 +155,10 @@ public:
         for (Orb& o : orbs_) {
             if (o.pop >= 0) o.pop += float(dt);
             if (o.ripple >= 0) o.ripple += float(dt);
+            if (o.lit >= 0 && o.came) o.lit = still() ? 1 : std::min(1.f, o.lit + float(dt) / kArtComes);
         }
+        if (older_.valid() && older_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) app.play_log.take_saves(older_.get());
+        if (played_ != app.play_log.changes()) played_ = app.play_log.changes(), art_.clear();
         if (morph_ >= 0 && still()) morph_ = kModeTime;
         if (morph_ >= 0) {
             morph_ += float(dt);
@@ -159,15 +179,19 @@ public:
             if (impulse_.length() < 0.1f) impulse_ = {};
         }
         if (art_dirty_) set_art(), art_dirty_ = false;
-        if (!snap_) place(still() ? 1 : 1 - std::exp(-kResponse * step));
+        if (!classic()) row_.update(dt);
+        else if (!snap_) place(still() ? 1 : 1 - std::exp(-kResponse * step));
+        if (mode_ == LibraryMode::Accordion && !list_.empty() && focused_ >= 0.1f)
+            if (const auto [logo, made] = logos_.try_emplace(list_[size_t(at_)]); made) logo->second.file = app.art.logo(game_at(app, at_));
         if (app.visible && !launching_.running() && app.library.make_covers()) forget(), rooms_.clear();
         focus_path_ = list_.empty() ? fs::path() : game_at(app, at_).path;
         for (auto it = fades_.begin(); it != fades_.end();) it = (it->second += float(dt)) >= kArtComes ? fades_.erase(it) : std::next(it);
         if (arrived_ != app.art.arrived()) {
             arrived_ = app.art.arrived();
+            bool came = false;  // Banners are not kept, so they don't need this.
             for (const auto& [game, worn] : fines_)
-                if (worn.waits && !app.art.awaits(worn.art)) fades_[worn.art.string()] = 0;
-            forget();
+                if (worn.waits && !app.art.awaits(worn.art)) fades_[worn.art.string()] = 0, came = true;
+            if (came) forget();
         }
         if (art_changes_ != app.library.art_changes())
             art_changes_ = app.library.art_changes(), forget(), rooms_.clear(), make_keys(app);
@@ -182,7 +206,10 @@ public:
     void draw(App& app, Canvas& c) override {
         if (dark_ != app.settings.dark || look_ != app.look.version) art_.clear(), dark_ = app.settings.dark, look_ = app.look.version;
         arrange(app, c);
-        if (snap_) camera_ = target(), place(1), snap_ = false;
+        if (snap_ && classic()) camera_ = target(), place(1);
+        snap_ = false;
+        const bool scene = horizontal() && !list_.empty();
+        if (scene) c.backdrop = row_.scene(app, c.w(), c.h());
         auto piece = [&](const Rect& r, float wait, float length, float rise, float alpha_length, float size, auto draw) {
             const float time = open_ - wait;
             if (time >= length && time >= alpha_length) return draw(c);
@@ -193,16 +220,23 @@ public:
         };
 
         Still::Key key;
-        if (open_ >= 0.45f && art_t_ >= kArtFade && title_t_ >= 0.22f && !game_edit_.is_seen())
+        if (open_ >= 0.45f && art_t_ >= kArtFade && title_t_ >= 0.22f && !game_edit_.is_seen() && (!scene || row_.scene_rests()))
             key = {c.w(), c.h(), app.settings.dark, app.look.version, art_of_, int(app.library.games().size()), system_, app.input.using_gamepad(), app.input.touching(), portuguese(),
                    // The title moves when the player bubble is shown.
-                   list_view_, search_.focused, app.player_bubble.above()};
-        std::vector<Hint> hints{{Act::Ok, tr("jogar", "play")}, {Act::Edit, tr("editar", "edit")}, {Act::View, tr("mudar visão", "change view")}, {Act::Menu, "menu"}};
-        if (list_view_) hints.insert(hints.begin() + 2, {Act::Notices, tr("pesquisar", "search")});
+                   listed(), search_.focused, app.player_bubble.above(), int(app.play_log.changes()), int(list_.size())};
+        std::vector<Hint> hints{{Act::Ok, tr("jogar", "play")}, {Act::Edit, tr("editar", "edit")}, {Act::View, tr("mudar visão", "change view")}};
+        if (!classic()) hints.pop_back();
+        if (listed()) hints.insert(hints.begin() + 2, {Act::Notices, tr("pesquisar", "search")});
         if (search_.focused) hints = search_.hints(app);
+        // At rest the row is part of what is kept, except for what always moves.
+        const bool whole = !key.empty() && row_rests(app);
+        if (!key.empty() && !classic()) key.insert(key.end(), {whole, at_, int(app.art.arrived())});
         app.spots.still(back_, back_spots_, c, key, [&] {
         draw_pattern(app, c);
-        piece(shell_.grown(kPad), 0.03f, 0.36f, 10, 0.24f, 0.985f, [&](Canvas& on) {
+        if (horizontal()) {
+            if (scene) veil_scene(app, c);
+            if (app.library.games().empty()) draw_no_games(app, c, shell_);
+        } else piece(shell_.grown(kPad), 0.03f, 0.36f, 10, 0.24f, 0.985f, [&](Canvas& on) {
             const Game* now = list_.empty() ? nullptr : &game_at(app, at_);
             on.fill_round(shell_, 0xff000000u | app.theme().back, app.look.panel());
             draw_panel(app, on, shell_);
@@ -216,9 +250,28 @@ public:
         });
         piece({0, 0, c.w(), shell_.y}, 0, 0.3f, -8, 0.2f, 1, [&](Canvas& on) { draw_header(app, on); });
         piece({0, shell_.bottom(), c.w(), c.h() - shell_.bottom()}, 0.1f, 0.32f, 9, 0.2f, 1,
-              [&](Canvas& on) { if (!game_edit_.is_open()) draw_hints(app, on, hints, shell_.right(), c.h() - 12, shell_.w); });
+              [&](Canvas& on) {
+            if (game_edit_.is_open()) return;
+            const Rect foot{shell_.x, c.h() - 12 - hints_height(app), shell_.w, hints_height(app)};
+            draw_panel(app, on, foot), draw_foot(app, on, hints, foot, !search_.focused);
+        });
+        if (whole) draw_row(app, c);
         });
 
+        if (classic()) draw_games(app, c);
+        else if (!list_.empty()) {
+            if (!whole) draw_row(app, c);
+            if (!launching_.running() && !search_.on_screen(app)) row_.draw_focused(app, c, row_gone());
+        }
+        draw_search(app, c);
+
+        launching_.draw(app, c);
+        game_edit_.draw(app, c);
+        draw_opening(app, c, open_);
+    }
+
+private:
+    void draw_games(App& app, Canvas& c) {
         std::vector<int> order(list_.size());
         for (size_t i = 0; i < order.size(); ++i) order[i] = int(i);
         std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
@@ -234,20 +287,21 @@ public:
         if (morph_ < 0 && !launching_.running() && !search_.on_screen(app)) app.spots.pan(c, games, [this](App& app, float dx, float dy) { pan(app, {dx, dy}); });
         for (int i : order_) draw_game(app, c, i, shell_alpha, int(std::lround(shell_rise)));
         c.reset_clip();
-        draw_search(app, c);
-
-
-        launching_.draw(app, c);
-        game_edit_.draw(app, c);
-        draw_opening(app, c, open_);
     }
 
-private:
+    bool classic() const { return mode_ == LibraryMode::Classic; }
+    bool horizontal() const { return mode_ == LibraryMode::Horizontal; }
+    bool listed() const { return !classic() || list_view_; }  // Everything but the orbs has a search.
+
     struct Orb {
         Vec at;
         float scale = 1, alpha = 1;
         float pop = -1, ripple = -1;  // Seconds since they started, or -1.
         Vec away;
+        float open = 0;  // Card of the list, from 0 to 1.
+        float lit = -1;  // Opacity of its banner, -1 until it's drawn.
+        bool came = false;
+        std::shared_ptr<const Image> banner;  // The large one, while it's open.
     };
 
     const Game& game_at(App& app, int i) const { return app.library.games()[size_t(list_[size_t(i)])]; }
@@ -260,8 +314,9 @@ private:
             if ((!systems_[size_t(system_)] || app.library.games()[i].system == systems_[size_t(system_)]) && found(i)) list_.push_back(int(i));
         orbs_.assign(list_.size(), Orb{}), order_.clear();
         lay_out();
-        snap_ = true, focused_ = 0, morph_ = -1, mix_ = list_view_ ? 1.f : 0.f, camera_ = speed_ = impulse_ = {};
+        snap_ = true, focused_ = 0, morph_ = -1, mix_ = listed() ? 1.f : 0.f, camera_ = speed_ = impulse_ = {};
         entry_ = open_;
+        row_.show(list_, at_);
         set_art();
     }
 
@@ -287,6 +342,7 @@ private:
         lay_out();
         snap_ = true, camera_ = speed_ = impulse_ = {};
         if (list_.empty() || list_[size_t(at_)] != was) focused_ = 0, title_t_ = 0;
+        row_.show(list_, at_);
         set_art();
     }
 
@@ -295,9 +351,10 @@ private:
         const int w = int(std::max(kListMin, list_w_));
         return {shell_.x + (shell_.w - w) / 2, shell_.y + 7, w, 18};
     }
+    bool searches() const { return search_.focused || !search_.query.empty(); }
     void draw_search(App& app, Canvas& c) {
         const float seen = smooth(0.35f, 1, mix_);
-        if (seen <= 0) return;
+        if (seen <= 0 || (horizontal() && !searches())) return;
         if (search_.on_screen(app)) {
             draw_panel(app, c, shell_, true);
             return search_.draw_typing(app, c, shell_.grown(-12));
@@ -352,9 +409,8 @@ private:
         const float edge = std::max(kOrb, std::min(float(shell_.w), float(shell_.h)) * kEdgeRatio);
         for (int i = 0; i < int(list_.size()); ++i) {
             Orb& o = orbs_[size_t(i)];
-            const float steps = float(std::abs(i - at_)), strength = i < at_ ? kAbove : kBelow;
-            const float falloff = smooth(0, 1, std::clamp(steps / kFalloffSteps * strength, 0.f, 1.f));
-            const Vec offset = camera_ + model(i), visual = lerp(squeeze(offset), offset, mix_);
+            const float aside = float((i > at_) - (i < at_)) * (kOpenH - kCardH) / 2;  // Makes room for the open card.
+            const Vec offset = camera_ + model(i) + Vec{0, aside * mix_}, visual = lerp(squeeze(offset), offset, mix_);
             const float still = (1 - mix_) * (catui::still() ? 0.f : 1.f), phase = float(i) * 1.618f + honey_[size_t(i)].x * 0.014f + honey_[size_t(i)].y * 0.018f;
             const Vec drift = Vec{std::sin(idle_ * 0.75f) * 1.6f, std::cos(idle_ * 0.55f) * 1.2f} * still;
             const Vec bob = Vec{std::cos(idle_ * 0.95f + phase * 0.75f) * 1.1f, std::sin(idle_ * 1.25f + phase) * 1.7f + std::sin(idle_ * 0.55f + phase * 1.3f) * 0.75f} *
@@ -364,13 +420,16 @@ private:
             const float far = visual.length() / edge;
             float honey = lerp(1, kEdgeScale, smooth(0.08f, 1, std::min(far, 1.f)));
             if (i == at_) honey *= kFocusScale;
-            float scale = lerp(honey, i == at_ ? kListFocusScale : lerp(1, kFalloffScale, falloff), mix_);
-            if (i == at_ && !catui::still()) scale *= (1 + pulse_) * (1 + std::sin(idle_ * 2.6f) * kBreathe * (1 - mix_ * 0.5f));
+            float scale = lerp(honey, 1, mix_);
+            if (i == at_ && !catui::still()) scale *= (1 + pulse_) * (1 + std::sin(idle_ * 2.6f) * kBreathe * (1 - mix_));
             const float edge_alpha = lerp(1, kEdgeMinAlpha, smooth(kFadeStart, kFadeEnd, far));
-            const float row_alpha = std::min(std::fabs(to.y - middle.y) < float(shell_.h) * kListVisible ? 1.f : kListOffAlpha, lerp(1, kFalloffAlpha, falloff));
             o.at = lerp(o.at, to, response);
             o.scale = lerp(o.scale, scale, response);
-            o.alpha = lerp(o.alpha, lerp(edge_alpha, row_alpha, mix_), response);
+            o.alpha = lerp(o.alpha, lerp(edge_alpha, 1, mix_), response);
+            const float open = i == at_ ? 1.f : 0.f;
+            o.open = lerp(o.open, open, response);
+            if (std::fabs(o.open - open) < 0.004f) o.open = open;
+            if (o.open <= 0) o.banner = nullptr;
         }
     }
 
@@ -418,7 +477,8 @@ private:
     }
 
     void focus(int to) {
-        at_ = to, focused_ = 0, title_t_ = 0;
+        at_ = to, focused_ = 0, title_t_ = 0, art_dirty_ = true;
+        if (!classic()) return row_.focus(to);
         Orb& chosen = orbs_[size_t(to)];
         chosen.pop = 0;
         if (mix_ < 0.5f) {
@@ -436,12 +496,20 @@ private:
     void change_view(App& app) {
         list_view_ = !list_view_;
         if (!list_view_ && !search_.query.empty()) search_.clear(), refilter(app);
+        title_t_ = 0;
+        art_.clear();  // The other view has other sizes.
         mix_from_ = mix_, morph_ = 0, speed_ = impulse_ = {};
         app.mixer.sfx("page");
     }
 
     void activate(App& app) {
         heard_.clear();
+        if (const Game& g = game_at(app, at_); !classic()) {
+            if (!horizontal() && g.banner.empty()) return Launching::go(app, &g);
+            launching_.start(app, &g, row_.place(), CoverRow::kRound, horizontal() ? app.art.worn(ArtPlace::Library, g.path) : g.banner, horizontal() ? app.art.crop(ArtPlace::Library, g.path) : kBannerCrop);
+            if (launching_.running()) scatter_ = 0;
+            return;
+        }
         // The list has no large image to animate, so go straight to the loading screen.
         if (list_view_ || morph_ >= 0) return Launching::go(app, &game_at(app, at_));
         const Rect from = rect_of(int(at_));
@@ -459,7 +527,7 @@ private:
         move.y += tween(down, 0, entry, 0.3f, chosen ? back_out : cubic_out);
         scale *= chosen ? (entry < 0.28f ? tween(0.78f, 1.035f, entry, 0.28f, back_out) : tween(1.035f, 1, entry - 0.28f, 0.12f, cubic_out))
                         : tween(0.9f, 1, entry, 0.28f, cubic_out);
-        if (o.pop >= 0) scale *= tween(1.1f, 1, o.pop, 0.26f, back_out);
+        if (o.pop >= 0) scale *= tween(lerp(1.1f, 1.015f, mix_), 1, o.pop, 0.26f, back_out);
         if (o.ripple >= 0) {
             const float k = tween(0, 1, o.ripple, 0.28f, cubic_out);
             move = move + o.away * (2.5f * (1 - k));
@@ -484,15 +552,32 @@ private:
         }
     }
 
-    Vec size_now() const { return lerp({kOrb, kOrb}, {std::max(kListMin, list_w_), kCardH}, mix_); }
+    float open_of(int i) const { return orbs_[size_t(i)].open; }
+    Vec card_of(int i) const { return {std::max(kListMin, list_w_) - kCardSide * (1 - open_of(i)), lerp(kCardH, kOpenH, open_of(i))}; }
+    // Fully open or closed and at its final size, so its picture can be kept.
+    bool settled(int i, const Rect& r) const {
+        const Vec card = card_of(i);
+        return (open_of(i) <= 0 || open_of(i) >= 1) && r.w == int(std::lround(card.x)) && r.h == int(std::lround(card.y));
+    }
+    float scale_of(int i, const Rect& r) const { return float(r.h) / lerp(kOrb, card_of(i).y, mix_); }
+    // The picture inside the card of a game, before the scale.
+    float disc_side(int i) const { return lerp(kCardH - 10, std::min(kOpenH - 22, card_of(i).x / 4), open_of(i)); }
+    float disc_left(int i) const { return lerp(5, 11, open_of(i)); }
+    Rect disc_of(int i, const Rect& r, Vec squash = {1, 1}) const {
+        const float k = scale_of(i, r), side = lerp(float(r.h), disc_side(i) * k, mix_);
+        const float x = lerp(float(r.x) + float(r.w) / 2, float(r.x) + (disc_left(i) + disc_side(i) / 2) * k, mix_), y = float(r.y) + float(r.h) / 2;
+        const int w = std::max(2, int(std::lround(side * squash.x))), h = std::max(2, int(std::lround(side * squash.y)));
+        return {int(std::lround(x - float(w) / 2)), int(std::lround(y - float(h) / 2)), w, h};
+    }
     Rect landing(int& radius) const override {
+        if (!classic()) return radius = CoverRow::kRound, row_.place();
         // In the list there is no image to animate to when a game is closed.
         const Rect r = list_.empty() || size_t(at_) >= orbs_.size() || list_view_ ? Rect{} : rect_of(int(at_));
         radius = std::min(r.w, r.h) / 2;
         return r;
     }
     Rect rect_of(int i, Vec move = {}, float scale = 1) const {
-        const Vec s = size_now() * (orbs_[size_t(i)].scale * scale), at = orbs_[size_t(i)].at + move;
+        const Vec s = lerp({kOrb, kOrb}, card_of(i), mix_) * (orbs_[size_t(i)].scale * scale), at = orbs_[size_t(i)].at + move;
         const int w = std::max(2, int(std::lround(s.x))), h = std::max(2, int(std::lround(s.y)));
         return {int(std::lround(at.x - float(w) / 2)), int(std::lround(at.y - float(h) / 2)), w, h};
     }
@@ -511,21 +596,20 @@ private:
             if (app.spots.pick_pressed(c, r, i, search_.focused ? -1 : at_, to) && i != at_) r = r.moved(0, -2);
             app.spots.right([to](App& app) { to(app), Spots::press(app, Act::Edit); });
         }
-        const float k = r.h / (kOrb + (kCardH - kOrb) * mix_);
+        const float k = scale_of(i, r);
         const bool chosen = i == at_, still = (mix_ <= 0 || mix_ >= 1) && (!chosen || focused_ >= 0.44f);
+        if (mix_ > 0) draw_card(app, c, i, r, k, alpha, still && mix_ >= 1 && settled(i, r));
         // Fine images can't be cached, the canvas has no copy of them.
         if (still && !fine_of(app, i)) {
-            const Image& p = kept(i, r, [&](Canvas& on, const Rect& at) { paint(app, on, i, at, k, {1, 1}, 1, true); });
-            c.blend(p, r.x - kPad, r.y - kPad, alpha);
-            draw_fetching(app, c, i, r);
-            if (chosen) draw_light(app, c, r, k, alpha);
-            return;
+            const Rect disc = disc_of(i, r);
+            c.blend(kept(i, disc, Part::Disc, [&](Canvas& on, const Rect& at) { draw_orb(app, on, i, at, 1, true); }), disc.x - kPad, disc.y - kPad, alpha);
+        } else {
+            const float t = focused_;
+            Vec squash = t < 0.16f ? lerp(Vec{0.94f, 1.04f}, Vec{1.045f, 0.97f}, back_out(t / 0.16f))
+                                   : lerp(Vec{1.045f, 0.97f}, Vec{1, 1}, sine_in_out(std::min(1.f, (t - 0.16f) / 0.28f)));
+            if (!chosen) squash = {1, 1};
+            draw_orb(app, c, i, disc_of(i, r, squash), alpha, still);
         }
-        const float t = focused_;
-        Vec squash = t < 0.16f ? lerp(Vec{0.94f, 1.04f}, Vec{1.045f, 0.97f}, back_out(t / 0.16f))
-                               : lerp(Vec{1.045f, 0.97f}, Vec{1, 1}, sine_in_out(std::min(1.f, (t - 0.16f) / 0.28f)));
-        if (!chosen) squash = {1, 1};
-        paint(app, c, i, r, k, squash, alpha, still);
         draw_fetching(app, c, i, r);
         if (chosen) draw_light(app, c, r, k, alpha);
     }
@@ -534,45 +618,326 @@ private:
         const Game* g = app.library.fetching();
         const bool waits = g && g->path == path && !fine_of(app, i);
         if (!waits && !arrival_.fading(path)) return;
-        const float k = float(r.h) / (kOrb + (kCardH - kOrb) * mix_), side = lerp(float(r.h), kCardArt * k, mix_);
-        const float mx = lerp(float(r.x) + float(r.w) / 2, float(r.x) + (kCardInset + kCardArt / 2) * k, mix_), my = float(r.y) + float(r.h) / 2;
-        const int w = std::max(2, int(std::lround(side)));
-        const Rect art{int(std::lround(mx - float(w) / 2)), int(std::lround(my - float(w) / 2)), w, w};
+        const Rect art = disc_of(i, r);
+        const int w = art.w;
         if (!waits) return arrival_.draw(c, art);
         arrival_.keep(c, path, art, w / 2);
         draw_loading(app, c, art.x + w / 2, art.y + w / 2, std::max(5, int(std::lround(float(w) * lerp(0.2f, 0.33f, mix_)))));
     }
 
     void draw_light(App& app, Canvas& c, const Rect& r, float k, float alpha) {
-        const float t = focused_, out = std::round(lerp(0, 4, smooth(0.28f, 1, mix_)) * k), grow = tween(0.95f, 1, t, 0.22f, back_out);
-        const float card = smooth(0.12f, 0.62f, mix_), side = lerp(float(r.h), kCardArt * k, mix_);
-        const float ax = lerp(float(r.x) + float(r.w) / 2, float(r.x) + (kCardInset + kCardArt / 2) * k, mix_) - side / 2, ay = float(r.y) + (float(r.h) - side) / 2;
+        const float t = focused_, out = std::round(lerp(0, 2, smooth(0.28f, 1, mix_)) * k), grow = tween(0.95f, 1, t, 0.22f, back_out);
+        const float card = smooth(0.12f, 0.62f, mix_);
+        const Rect disc = disc_of(at_, r);
         auto to = [&](float a, float b) { return int(std::lround(lerp(a, b, card))); };
-        const Rect shape{to(ax, float(r.x)), to(ay, float(r.y)), to(side, float(r.w)), to(side, float(r.h))};
+        const Rect shape{to(float(disc.x), float(r.x)), to(float(disc.y), float(r.y)), to(float(disc.w), float(r.w)), to(float(disc.h), float(r.h))};
         Rect light = shape.grown(int(out));
         int w = int(float(light.w) * grow), h = int(float(light.h) * grow);
         // Limits the number of glow sizes during the view transition, since each one is generated
         // and cached.
-        if (mix_ > 0 && mix_ < 1) w = (w + 2) / 4 * 4, h = (h + 2) / 4 * 4;
+        if (mix_ > 0 && mix_ < 1) w = (w + 4) / 8 * 8, h = (h + 2) / 4 * 4;
         light = {light.cx() - w / 2, light.cy() - h / 2, w, h};
-        draw_focus(app, c, light, radius(light, k), tween(0, 1, t, 0.16f, cubic_out) * alpha);
+        const float seen = tween(0, 1, t, 0.16f, cubic_out) * alpha;
+        if (mix_ < 1) return draw_focus(app, c, light, radius(light, k), seen);
+        const int whole_w = int(std::max(kListMin, list_w_)) + 4, whole_h = int(kOpenH) + 4;
+        draw_focus_gliding(app, c, layer_, light, {light.cx() - whole_w / 2, light.cy() - whole_h / 2, whole_w, whole_h}, int(kCardRadius), seen);
     }
 
     int radius(const Rect& r, float k) const { return int(std::lround(lerp(float(std::min(r.w, r.h)) / 2, kCardRadius * k, mix_))); }
 
+    Color body(App& app) const { return mix(app.theme().back, app.theme().panel, 0.55f); }
+    float facts_room(int i) const {
+        const float room = card_of(i).x - disc_left(i) - disc_side(i) - 10 - kNameRoom;
+        return room >= kAllFacts ? kAllFacts : room >= kTimeFacts ? kTimeFacts : 0;
+    }
+    // Part of the card with the banner, which fades into the rest (draw_face).
+    Rect scene_of(int i, const Rect& r) const {
+        const float open = open_of(i), facts = facts_room(i) / card_of(i).x;
+        const float from = lerp(0.27f, 0.2f, open), to = lerp(facts > 0 ? 1.05f - facts : 1, 1, open);
+        const int x = r.x + int(std::lround(float(r.w) * from));
+        return {x, r.y, r.x + int(std::lround(float(r.w) * to)) - x, r.h};
+    }
+
+    void draw_card(App& app, Canvas& c, int i, const Rect& r, float k, float alpha, bool rests) {
+        const float card = smooth(0.12f, 0.62f, mix_) * alpha;
+        if (card <= 0) return;
+        const int round = radius(r, k);
+        const Rect scene = scene_of(i, r);
+        const std::shared_ptr<const Image> banner = banner_of(app, i);
+        const float lit = orbs_[size_t(i)].lit;
+        if (rests && !banner && lit != 0) {
+            const Image& whole = kept(i, r, Part::Card, [&](Canvas& on, const Rect& at) {
+                on.fill_round(at, body(app), round), draw_blur(app, on, i, scene.moved(at.x - r.x, at.y - r.y), round, 1), draw_face(app, on, i, at, k, 1);
+            });
+            return c.blend(whole, r.x - kPad, r.y - kPad, card);
+        }
+        // The face is opaque outside the banner, so there is nothing to see below it.
+        if (!rests || lit < 1 || card < 1) c.fill_round(r, see_through(body(app), card), round);
+        if (banner) {
+            auto [low, made] = lows_.try_emplace(list_[size_t(i)]);
+            if (made) low->second = cover_fit(*banner, 128, 32, kBannerCrop);
+            c.fine(banner, low->second, scene, round, 1, 0, 0, card * lit, kBannerCrop);
+        } else if (lit != 0) draw_blur(app, c, i, scene, round, card);
+        if (rests) return c.blend(kept(i, r, Part::Face, [&](Canvas& on, const Rect& at) { draw_face(app, on, i, at, k, 1); }), r.x - kPad, r.y - kPad, card);
+        face_.resize(r.w, r.h), face_.clear(0);
+        draw_face(app, face_, i, {0, 0, r.w, r.h}, k, smooth(0.6f, 1, mix_) / std::max(0.01f, smooth(0.12f, 0.62f, mix_)));
+        c.blend(face_.image(), r.x, r.y, card);
+    }
+
+    // Null if there is none. Orb::lit is 0 while it's being read.
+    std::shared_ptr<const Image> banner_of(App& app, int i) {
+        const fs::path& file = game_at(app, i).banner;
+        Orb& o = orbs_[size_t(i)];
+        if (file.empty()) return nullptr;
+        // Only once the focus rests, so moving quickly through the list doesn't load them all.
+        if (!o.banner && i == at_ && (focused_ >= 0.2f || !app.visible)) o.banner = app.art.image(file, kBannerPicture);
+        const std::shared_ptr<const Image> image = o.banner ? o.banner : app.art.image(file);
+        o.came = image != nullptr;
+        if (o.lit < 0) o.lit = image || !app.art.awaits(file) ? 1.f : 0.f;
+        else if (!image && !app.art.awaits(file)) o.lit = 1;
+        return image;
+    }
+    // The cover out of focus, for games without a banner.
+    void draw_blur(App& app, Canvas& c, int i, const Rect& r, int round, float alpha) {
+        auto [blur, made] = blurs_.try_emplace(list_[size_t(i)]);
+        const Image& cover = game_at(app, i).cover;
+        if (const auto fine = made ? worn(app, i).fine : nullptr; fine || (made && !cover.empty())) blur->second = cover_fit(fine ? *fine : cover, 20, 6);
+        if (!blur->second.empty()) c.picture(blur->second, r, round, 1.1f, 0, 0, alpha);
+    }
+
+    // Everything over the banner. words: opacity of the text.
+    void draw_face(App& app, Canvas& on, int i, const Rect& r, float k, float words) {
+        const Theme& t = app.theme();
+        const float open = open_of(i);
+        const Color back = body(app);
+        const int round = radius(r, k);
+        const Rect scene = scene_of(i, r);
+        const bool facts = facts_room(i) > 0;
+        // Fades before the facts too, less as the card opens and the banner reaches its end.
+        const float tail = std::min(0.34f, 2 * float(r.right() - scene.right()) / float(r.w));
+        std::vector<uint32_t> seen(size_t(r.w), 0);  // Of the banner, by column.
+        for (int x = std::max(0, scene.x - r.x); x < std::min(r.w, scene.right() - r.x); ++x) {
+            const float at = (float(x + r.x - scene.x) + 0.5f) / float(scene.w);
+            const float closed = smooth(0, 0.5f, at) * (facts ? 0.72f : 0.5f), whole = smooth(0, 0.55f, at) * 0.97f;
+            seen[size_t(x)] = uint32_t(lerp(closed, whole, open) * (tail > 0 ? 1 - smooth(1 - tail, 1, at) : 1) * 255);
+        }
+        veil_ = Image(r.w, r.h);
+        const Color rim = mix(mix(t.back, t.edge, 0.45f), t.edge, open);
+        for (int y = 0; y < r.h; ++y) {
+            // Darker at the top, behind the name of the open card.
+            const uint32_t left = uint32_t((1 - 0.84f * open * std::pow(std::max(0.f, 1 - float(y) / (float(r.h) * 0.52f)), 0.8f)) * 256);
+            const bool corner = y < round || y >= r.h - round;
+            for (int x = 0; x < r.w; ++x) {
+                if (corner && (x < round || x >= r.w - round) && !in_round(x, y, r.w, r.h, round)) continue;
+                const bool edge = x == 0 || y == 0 || x == r.w - 1 || y == r.h - 1 || (corner && (x < round || x >= r.w - round) && on_rim(x, y, r.w, r.h, round));
+                veil_.at(x, y) = edge ? rim : (back & 0xffffffu) | (255 - (seen[size_t(x)] * left >> 8)) << 24;
+            }
+        }
+        on.blend(veil_, r.x, r.y);
+        auto put = [&](float alpha, auto draw) {
+            if (alpha <= 0) return;
+            if (alpha >= 1) return draw(on);
+            words_.resize(on.w(), on.h()), words_.clear(0);
+            draw(words_);
+            on.blend(words_.image(), 0, 0, alpha);
+        };
+        put(words * (1 - smooth(0, 0.45f, open)), [&](Canvas& c) { write_closed(app, c, i, r, k); });
+        put(words * smooth(0.45f, 1, open), [&](Canvas& c) { write_open(app, c, i, r, k); });
+    }
+
+    struct Facts {
+        bool ever;
+        std::string time, day;
+    };
+    Facts facts_of(App& app, int i) const {
+        const Played p = app.play_log.of(game_at(app, i));
+        return {p.last > 0, p.seconds > 0 ? time_text(p.seconds) : "-", day_text(p.last)};
+    }
+    static const char* never() { return tr("nunca jogado", "never played"); }
+    static const char* time_label() { return tr("jogado", "played"); }
+    static const char* day_label() { return tr("última vez", "last time"); }
+    static Color time_ink() { return rgb(0x61de68); }
+    static void draw_line(Canvas& c, int x, int y, Color color) { c.fill({x, y, 1, 14}, color); }
+
+    void write_closed(App& app, Canvas& c, int i, const Rect& r, float k) {
+        const Theme& t = app.theme();
+        const Game& g = game_at(app, i);
+        const Facts facts = facts_of(app, i);
+        const int room = int(facts_room(i)), x = r.x + int(std::lround((disc_left(i) + disc_side(i) + 10) * k)), y = r.y + r.h / 2;
+        const int right = r.right() - (room ? room + 8 : 10);
+        c.text(x, y - 10, ellipsis(g.name, right - x), t.text);
+        const int after = x + draw_tag(c, x, y + 1, g.system->tag, rgb(g.system->color)) + 6;
+        if (!room) {
+            const std::string text = facts.ever ? facts.time : never();
+            if (after + Canvas::text_width(text) <= right) c.text(after, y + 3, text, t.dim);
+            return;
+        }
+        const int from = r.right() - room - 8, top = y - 7;
+        if (!facts.ever) return c.text_center(from + room / 2, y - 2, never(), t.dim);
+        int at = from + 9;
+        draw_stat(app, c, at, top, mask::clock, time_label(), facts.time, t.dim), at += kTimeColumn;
+        if (room >= int(kAllFacts)) draw_line(c, at - 9, top, t.edge), draw_stat(app, c, at, top, mask::calendar, day_label(), facts.day, t.dim), at += kDayColumn;
+        draw_line(c, at - 9, top, t.edge), draw_cloud(c, at - 2, top + 3, kCloud);
+    }
+
+    void write_open(App& app, Canvas& c, int i, const Rect& r, float k) {
+        const Theme& t = app.theme();
+        const Game& g = game_at(app, i);
+        const Facts facts = facts_of(app, i);
+        const int x = r.x + int(std::lround((disc_left(i) + disc_side(i) + 10) * k)), room = r.right() - 10 - x;
+        int y = r.y + 14;
+        auto name = [&](const std::string& line, Font font) {
+            for (const auto& [dx, dy] : {std::pair{1, 1}, {0, 1}, {1, 0}}) c.text(x + dx, y + dy, line, body(app), font);
+            c.text(x, y, line, t.text, font);
+        };
+        if (Canvas::text_width(g.name, Font::Big) <= room) name(g.name, Font::Big), y += 16;
+        else {
+            const std::vector<std::string> lines = wrap(g.name, room);
+            for (size_t n = 0; n < std::min<size_t>(2, lines.size()); ++n, y += 9) name(n == 1 && lines.size() > 2 ? ellipsis(lines[1] + " " + lines[2], room) : lines[n], Font::Small);
+            y += 1;
+        }
+        const int after = x + draw_tag(c, x, y, g.system->tag, rgb(g.system->color)) + 6;
+        if (!draw_facts(app, c, x, r.bottom() - 8, room, facts)) draw_cloud(c, after, y, kCloud);
+    }
+
+    // The facts of a game over its art. Returns false if there is no room for the cloud.
+    bool draw_facts(App& app, Canvas& c, int x, int bottom, int room, const Facts& facts) const {
+        const Theme& t = app.theme();
+        const Color glass = see_through(body(app), 0.8f);
+        const int top = bottom - 19;
+        if (!facts.ever) {
+            c.fill_round({x, top, Canvas::text_width(never()) + 16, 17}, glass, 4);
+            return c.text(x + 8, top + 6, never(), t.text), true;
+        }
+        const std::string save = tr("só aqui", "only here");
+        const int cloud = kCloudW + 5 + Canvas::text_width(save), all = 8 + kTimeColumn + kDayColumn + cloud + 8;
+        if (room >= all) {
+            c.fill_round({x, top - 5, all, 24}, glass, 4);
+            int at = x + 8;
+            draw_stat(app, c, at, top, mask::clock, time_label(), facts.time, time_ink()), at += kTimeColumn;
+            draw_line(c, at - 9, top, t.edge), draw_stat(app, c, at, top, mask::calendar, day_label(), facts.day, t.dim), at += kDayColumn;
+            draw_line(c, at - 9, top, t.edge), draw_cloud(c, at, top + 3, kCloud);
+            c.text(at + kCloudW + 5, top, "save", t.dim), c.text(at + kCloudW + 5, top + 9, save, t.text);
+            return true;
+        }
+        // A narrow window: one line each.
+        c.fill_round({x, top - 5, 12 + std::max(Canvas::text_width(facts.time), Canvas::text_width(facts.day)) + 14, 26}, glass, 4);
+        draw_mask(c, mask::clock, x + 9, top + 2, 1, time_ink()), c.text(x + 18, top, facts.time, t.text);
+        draw_mask(c, mask::calendar, x + 9, top + 13, 1, t.dim), c.text(x + 18, top + 11, facts.day, t.text);
+        return false;
+    }
+
+    // Darkens the art behind the covers and the text, more at the top and the bottom.
+    void veil_scene(App& app, Canvas& c) {
+        for (int y = 0; y < c.h(); ++y) {
+            const float at = float(y) / float(c.h());
+            c.fill({0, y, c.w(), 1}, see_through(app.theme().back, std::min(0.9f, 0.40f + 0.38f * smooth(0.5f, 0.95f, at) + 0.25f * (1 - smooth(0, 0.3f, at)))));
+        }
+    }
+    bool row_rests(App& app) const {
+        return !classic() && !list_.empty() && row_.still_row() && row_gone() <= 0 && !launching_.running() && !searches() && !app.library.fetching();
+    }
+    float row_gone() const { return scatter_ >= 0 ? std::min(1.f, scatter_ / 0.25f) : 1 - tween(0, 1, open_ - entry_, 0.24f, cubic_out); }
+    void draw_row(App& app, Canvas& c) {
+        const int low = horizontal() ? searches() ? search_row(app).bottom() + 4 : shell_.y - 8 : search_row(app).bottom() + 6;
+        const int high = horizontal() ? c.h() - 12 - hints_height(app) : shell_.bottom() - 15;
+        constexpr int kText = 42;  // Below the covers.
+        const int side = horizontal() ? std::max(40, std::min({(high - low) / 2, c.w() * 2 / 5, high - low - kText - 12})) : high - low - 4;
+        const int top = horizontal() ? low + (high - low - side - kText) / 2 : low + 2;
+        const Rect band = horizontal() ? Rect{0, top, c.w(), side} : Rect{shell_.x + 2, top, shell_.w - 4, side}, seen{band.x, top - 4, band.w, side + 8};
+        if (!launching_.running() && !search_.on_screen(app))
+            app.spots.pan(c, seen, [this](App& app, float dx, float) { if (row_.drag(dx)) app.mixer.sfx("nav"), focus(row_.at()); }, Act::Left, Act::Right);
+        const float leaves = row_gone();
+        std::function<void(App&, int)> pick;
+        if (!launching_.running() && !search_.on_screen(app))
+            pick = [this](App& app, int i) {
+                search_.focused = false;
+                if (i != at_) app.mixer.sfx("nav"), focus(i);
+            };
+        row_.draw_row(app, c, seen, band, leaves, pick);
+        if (leaves >= 1 || launching_.running() || search_.on_screen(app)) return;
+        if (horizontal()) return write_under(app, c, band.bottom() + 13, 1 - leaves);
+        open_face(app, c, 1 - leaves);
+        const int wide = std::min(200, shell_.w / 2), n = int(list_.size()), thumb = std::max(10, wide / std::max(1, n));
+        const Rect track{shell_.cx() - wide / 2, shell_.bottom() - 9, wide, 2};
+        c.fill_round(track, mix(app.theme().panel, app.theme().text, 0.16f), 1);
+        c.fill_round({track.x + (n > 1 ? (wide - thumb) * at_ / (n - 1) : 0), track.y, thumb, 2}, app.look.accent, 1);
+    }
+
+    // Name and facts of the focused game, without a box.
+    void write_under(App& app, Canvas& c, int y, float alpha) {
+        const Theme& t = app.theme();
+        const Game& g = game_at(app, at_);
+        const Facts facts = facts_of(app, at_);
+        alpha *= tween(0.3f, 1, title_t_, 0.2f, cubic_out);
+        const int room = c.w() - 32, rise = int(std::lround(tween(4, 0, title_t_, 0.22f, cubic_out)));
+        const Font font = Canvas::text_width(g.name, Font::Big) <= room ? Font::Big : Font::Small;
+        const std::string name = ellipsis(g.name, room, font);
+        const int x = c.w() / 2 - Canvas::text_width(name, font) / 2, at = y + (font == Font::Big ? 0 : 3) + rise;
+        for (const auto& [dx, dy] : {std::pair{1, 1}, {0, 1}, {1, 0}}) c.text(x + dx, at + dy, name, see_through(t.back, alpha * 0.8f), font);
+        c.text(x, at, name, see_through(t.text, alpha), font);
+
+        constexpr int kBetween = 14;
+        const Color ink = see_through(mix(t.text, t.dim, 0.35f), alpha);
+        const int tag = tag_width(g.system->tag), time = 12 + Canvas::text_width(facts.time), day = 12 + Canvas::text_width(facts.day);
+        int wide = tag + kBetween + (facts.ever ? time + kBetween + kCloudW : Canvas::text_width(never()));
+        const bool days = facts.ever && wide + kBetween + day <= room;
+        if (days) wide += kBetween + day;
+        int left = c.w() / 2 - wide / 2;
+        const int line = y + 19;
+        draw_tag(c, left, line, g.system->tag, rgb(g.system->color)), left += tag + kBetween;
+        if (!facts.ever) return c.text(left, line + 2, never(), ink);
+        draw_mask(c, mask::clock, left + 3, line + 4, 1, ink), c.text(left + 12, line + 2, facts.time, ink), left += time + kBetween;
+        if (days) draw_mask(c, mask::calendar, left + 3, line + 4, 1, ink), c.text(left + 12, line + 2, facts.day, ink), left += day + kBetween;
+        draw_cloud(c, left, line + 1, kCloud);
+    }
+
+    // Logo, name and facts over the open game of the accordion.
+    void open_face(App& app, Canvas& c, float alpha) {
+        alpha *= std::clamp((row_.open() - 0.8f) / 0.2f, 0.f, 1.f);
+        if (alpha <= 0) return;
+        const Theme& t = app.theme();
+        const Game& g = game_at(app, at_);
+        const Rect r = row_.opened();
+        Logo* logo = nullptr;
+        if (const auto it = logos_.find(list_[size_t(at_)]); it != logos_.end() && !it->second.file.empty()) logo = &it->second;
+        const bool waits = !logos_.count(list_[size_t(at_)]), wears = logo != nullptr;
+        const int room = r.w - 24;
+        const Image& face = kept(at_, r, wears || waits ? Part::Face : Part::Card, [&](Canvas& on, const Rect& at) {
+            const Color back = body(app);
+            veil_ = Image(at.w, at.h);
+            for (int y = 0; y < at.h; ++y) {
+                const float low = 0.72f * smooth(0.5f, 1, float(y) / float(at.h));
+                for (int x = 0; x < at.w; ++x)
+                    if (in_round(x, y, at.w, at.h, CoverRow::kRound)) veil_.at(x, y) = see_through(back, std::max(low, 0.72f * (1 - smooth(0, 0.62f, float(x) / float(at.w)))));
+            }
+            on.blend(veil_, at.x, at.y);
+            auto write = [&](int x, int y, const std::string& line, Font font) {
+                for (const auto& [dx, dy] : {std::pair{1, 1}, {0, 1}, {1, 0}}) on.text(x + dx, y + dy, line, back, font);
+                on.text(x, y, line, t.text, font);
+            };
+            const int x = at.x + 12, bottom = at.bottom() - 8;
+            const int tag = bottom - 24 - 14;
+            if (!wears && !waits) {  // Its name in the place of the logo.
+                const Font font = Canvas::text_width(g.name, Font::Big) <= room ? Font::Big : Font::Small;
+                write(x, at.y + 12, ellipsis(g.name, room, font), font);
+            } else write(x, tag - 10, ellipsis(g.name, room), Font::Small);
+            const int after = x + draw_tag(on, x, tag, g.system->tag, rgb(g.system->color)) + 6;
+            if (!draw_facts(app, on, x, bottom, room, facts_of(app, at_))) draw_cloud(on, after, tag, kCloud);
+        });
+        c.blend(face, r.x - kPad, r.y - kPad, alpha);
+        if (!logo) return;
+        const auto fine = app.art.image(logo->file);
+        if (!fine) return;
+        if (logo->small.empty() || logo->high != r.h) logo->small = fit_inside(*fine, std::max(24, r.w * 4 / 9), std::max(16, (r.h - 76) * 9 / 10)), logo->high = r.h;
+        c.fine_clear(fine, logo->small, {r.x + 14, r.y + 12, logo->small.w, logo->small.h}, alpha);
+    }
+
     // exact: use an orb image generated for this size, for cached drawings. Otherwise a single
     // image is scaled, which is faster for animations.
-    void paint(App& app, Canvas& on, int i, const Rect& r, float k, Vec squash, float alpha, bool exact) {
+    void draw_orb(App& app, Canvas& on, int i, const Rect& art, float alpha, bool exact) {
         const Theme& t = app.theme();
-        if (const float card = smooth(0.12f, 0.62f, mix_) * alpha; card > 0) {
-            const int round = radius(r, k), ring = std::max(1, int(std::lround(kCardRing * k * mix_)));
-            if (exact) on.fill_round(r, see_through(mix(t.back, t.edge, 0.45f), card), round);
-            on.fill_round(exact ? r.grown(-ring) : r, see_through(mix(t.back, t.panel, 0.55f), card), exact ? std::max(0, round - ring) : round);
-        }
-        const float side = lerp(float(r.h), kCardArt * k, mix_);
-        const Vec middle = lerp({float(r.x) + float(r.w) / 2, float(r.y) + float(r.h) / 2}, {float(r.x) + (kCardInset + kCardArt / 2) * k, float(r.y) + float(r.h) / 2}, mix_);
-        const int w = std::max(2, int(std::lround(side * squash.x))), h = std::max(2, int(std::lround(side * squash.y)));
-        const Rect art{int(std::lround(middle.x - float(w) / 2)), int(std::lround(middle.y - float(h) / 2)), w, h};
+        const int w = art.w, h = art.h;
         if (const auto fine = fine_of(app, i)) {
             float seen = alpha;
             if (const auto it = fades_.find(worn(app, i).art.string()); it != fades_.end()) {  // It just came.
@@ -593,11 +958,6 @@ private:
             on.picture(plain ? game_picture(app, list_[size_t(i)], g.name, w, h) : picture(app, i), art, std::min(w, h) / 2, 1, 0, 0, alpha);
             on.blend(ball(w, h), art.x - kPad, art.y - kPad, alpha);
         } else on.picture(sphere(app, i), art, std::min(w, h) / 2, 1, 0, 0, alpha);
-        if (const float seen = smooth(0.34f, 0.82f, mix_) * alpha; seen > 0) {
-            const int x = art.right() + int(std::lround(9 * k + 10 * (1 - mix_))), right = r.right() - 12;
-            on.text(x, r.y + r.h / 2 - 7, ellipsis(game_at(app, i).name, right - x), see_through(t.text, seen));
-            on.text(x, r.y + r.h / 2 + 2, ellipsis(game_at(app, i).system->name, right - x), see_through(t.dim, seen * 0.8f));
-        }
     }
 
     // Shading that makes a circle look like a sphere, cached by size: light from the top left,
@@ -708,10 +1068,11 @@ private:
         return it->second;
     }
 
+    enum class Part { Disc, Face, Card };  // Card: with its background.
     template <class Paint>
-    const Image& kept(int i, const Rect& r, Paint paint) {
+    const Image& kept(int i, const Rect& r, Part part, Paint paint) {
         if (art_.size() > 300) art_.clear();
-        const std::tuple key{list_[size_t(i)], r.w, r.h, mix_ >= 1};
+        const std::tuple key{list_[size_t(i)], r.w, r.h, part};
         if (auto it = art_.find(key); it != art_.end()) return it->second;
         Canvas one;
         one.resize(r.w + 2 * kPad, r.h + 2 * kPad), one.clear(0);
@@ -775,23 +1136,74 @@ private:
         const int e = bar.right() - 7 - key_width(app, Act::NextPage);
         draw_key(app, c, Act::NextPage, e, bar.y + 7);
         c.text(e - 8 - Canvas::text_width(which), bar.y + 11, which, t.dim);
-        const int left = shell_.x + 2, room = bar.x - 12 - shell_.x, up = app.player_bubble.above();
-        if (list_.empty()) return c.text(left, 15 - up, tr("biblioteca", "library"), t.text, Font::Big);
-        const Game& g = game_at(app, at_);
+        draw_title(app, c, {shell_.x, bar.y - app.player_bubble.above(), bar.x - 8 - shell_.x, bar.h});
+    }
+
+    // The focused game with its facts, or the library itself in the list, where the cards have them.
+    void draw_title(App& app, Canvas& c, const Rect& most) {
+        const Theme& t = app.theme();
+        const bool game = !list_.empty() && !listed();
+        const std::string title = game ? game_at(app, at_).name : tr("biblioteca", "library");
+        const size_t n = list_.size();
+        const std::string under = game ? game_at(app, at_).system->name : std::to_string(n) + (n == 1 ? tr(" jogo", " game") : tr(" jogos", " games"));
+        const Facts facts = game ? facts_of(app, at_) : Facts{};
+        // The facts that leave enough room for the title.
+        constexpr int kLeast = 110, kEdge = 9;
+        if (most.w < kLeast / 2) return;
+        const int time = game && facts.ever ? 2 * kEdge + std::max(stat_width(time_label(), facts.time), stat_width("", "00 h 00 min")) : 0;
+        const int day = time ? 2 * kEdge + stat_width(day_label(), facts.day) : 0, cloud = time ? 2 * kEdge + kCloudW : 0;
+        const int room = most.w - 2 * kEdge - kLeast;
+        const bool clouds = time && room >= time + cloud, days = clouds && room >= time + day + cloud, times = time && room >= time;
+        const int none = game && !facts.ever && room >= Canvas::text_width(never()) + 2 * kEdge ? Canvas::text_width(never()) + 2 * kEdge : 0;
+        const int taken = none + (times ? time : 0) + (days ? day : 0) + (clouds ? cloud : 0), wide = most.w - 2 * kEdge - taken;
+        const Rect bar{most.x, most.y, taken ? most.w : std::min(most.w, 2 * kEdge + std::max(Canvas::text_width(title), Canvas::text_width(under))), most.h};
+        draw_panel(app, c, bar);
+
         const int fall = int(std::lround(tween(-5, 0, title_t_, 0.22f, back_out) / 2)), fall_small = int(std::lround(tween(-3, 0, title_t_, 0.22f, back_out) / 2));
-        const Font font = Canvas::text_width(g.name, Font::Big) <= room ? Font::Big : Font::Small;
-        c.text(left, (font == Font::Big ? 14 : 18) + fall - up, ellipsis(g.name, room, font), see_through(t.text, tween(0.5f, 1, title_t_, 0.16f, cubic_out)), font);
-        c.text(left, 30 + fall_small - up, ellipsis(g.system->name, room), see_through(t.dim, tween(0.4f, 1, title_t_, 0.18f, cubic_out)));
+        const Color ink = see_through(t.text, tween(0.5f, 1, title_t_, 0.16f, cubic_out)), quiet = see_through(t.dim, tween(0.4f, 1, title_t_, 0.18f, cubic_out));
+        const int x = bar.x + kEdge;
+        const std::vector<std::string> lines = Canvas::text_width(title) <= wide || !game ? std::vector<std::string>{} : wrap(title, wide);
+        if (lines.size() < 2) {
+            // The same lines as the category, which leave room for accents.
+            c.text(x, bar.y + 6 + fall, ellipsis(title, wide), ink);
+            c.text(x, bar.y + 15 + fall_small, ellipsis(under, wide), quiet);
+        } else {
+            const System& system = *game_at(app, at_).system;
+            const std::string rest = ellipsis(lines.size() > 2 ? lines[1] + " " + lines[2] : lines[1], wide - tag_width(system.tag) - 6);
+            c.text(x, bar.y + 6 + fall, lines[0], ink), c.text(x, bar.y + 15 + fall_small, rest, ink);
+            draw_tag(c, x + Canvas::text_width(rest) + 6, bar.y + 13 + fall_small, system.tag, rgb(system.color));
+        }
+
+        int at = bar.right() - taken;
+        const int top = bar.y + 6;
+        auto part = [&](int w) { return draw_line(c, at, top, t.edge), std::exchange(at, at + w) + kEdge; };
+        if (none) c.text(part(none), top + 5, never(), t.dim);
+        if (times) draw_stat(app, c, part(time), top, mask::clock, time_label(), facts.time, time_ink());
+        if (days) draw_stat(app, c, part(day), top, mask::calendar, day_label(), facts.day, t.dim);
+        if (clouds) draw_cloud(c, part(cloud), top + 3, kCloud);
     }
 
     std::vector<const System*> systems_;  // nullptr stands for all systems.
     std::vector<int> list_;
     std::vector<Orb> orbs_;
     std::vector<Vec> honey_, rows_;
+    const LibraryMode mode_;
+    CoverRow row_{mode_};
+    struct Logo {
+        fs::path file;
+        Image small;
+        int high = 0;  // Of the card it was made for.
+    };
+    std::map<int, Logo> logos_;
     std::map<int, Image> pictures_, spheres_;
     std::vector<int> order_;
     bool batched_ = false;
     std::map<int, Worn> fines_;
+    std::map<int, Image> lows_, blurs_;  // Small copies of the banners, and covers out of focus.
+    Image veil_;
+    Canvas face_, words_;
+    std::future<std::vector<GameSaves>> older_;  // Saves from before the play log.
+    unsigned played_ = 0;  // PlayLog::changes
     std::map<std::string, float> fades_;  // Pictures that just came, since when.
     fs::path focus_path_;
     unsigned art_changes_ = 0, arrived_ = 0;
@@ -799,7 +1211,8 @@ private:
     std::map<std::pair<int, int>, Image> balls_;
     Still back_;
     Spots::Kept back_spots_;
-    std::map<std::tuple<int, int, int, bool>, Image> art_, rooms_;
+    std::map<std::tuple<int, int, int, Part>, Image> art_;
+    std::map<std::tuple<int, int, int, bool>, Image> rooms_;
     Canvas layer_;
     Launching launching_;
     GameEdit game_edit_;

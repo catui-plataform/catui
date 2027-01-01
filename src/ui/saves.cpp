@@ -29,16 +29,7 @@ public:
     bool busy() const override { return ask_.is_open(); }
 
     explicit SavesScreen(App& app) {
-        std::error_code ec;
-        for (const Emulator& e : emulators())
-            if (Hold hold; fs::is_directory(emulator_home(e), ec) && hold.take(hold_of(e))) settle_saves(e);
-        std::vector<Game> games;  // Copy only what the thread needs, without images.
-        for (const std::vector<Game>* list : std::initializer_list<const std::vector<Game>*>{&app.library.games(), &app.library.waiting()})
-            for (const Game& g : *list) {
-                Game copy;
-                copy.name = g.name, copy.path = g.path, copy.system = g.system, copy.core = g.core, copy.emulator = g.emulator, copy.emulator_id = g.emulator_id;
-                games.push_back(std::move(copy));
-            }
+        std::vector<Game> games = ready_saves(app.library);
         if (app.visible) coming_ = std::async(std::launch::async, [games = std::move(games)] { return find_saves(games); });
         else take(app, find_saves(games));  // Load immediately, so scripts always give the same image.
     }

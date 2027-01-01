@@ -283,7 +283,7 @@ If a folder called `catui` already exists beside the old one, its contents are j
 
 Files are written under a temporary name and then renamed, so a crash never leaves a partial file.
 
-What the player set up (`profiles.json`, `config.json`, `home.json`, `page.json`, `art.json`) goes through `core/kept`, because losing it is much worse than losing anything else:
+What the player set up (`profiles.json`, `config.json`, `home.json`, `page.json`, `art.json`), and the time they played (`played.json`), goes through `core/kept`, because losing it is much worse than losing anything else:
 
 - It is flushed to the disk before the rename. Otherwise a power cut, common on projectors and TV boxes, can leave an empty file.
 - The version from the previous session is kept as `.bak`, and is used if the file is damaged. A damaged file without a backup is renamed to `.damaged`, never overwritten.
@@ -651,12 +651,22 @@ One screen for every size (`ui/files`), used in two ways: from the settings (sys
 
 ## Library
 
-The library (`ui/library`) follows the Godot version (`library_surface.gd`), with its measurements halved for the canvas. Games are shown in one of two views:
+The library (`ui/library`) has three modes (`LibraryMode`, per profile), chosen in settings > interface > catui customs > library (`ui/library_page`), over a preview that moves by itself. It has drawings instead of games (`placeholder`), to show the shape of each mode:
+
+- **Classic**, the default: the two views below, which follow the Godot version (`library_surface.gd`), with its measurements halved for the canvas.
+- **Accordion**: the focused game is open, with its banner, logo and facts, and the others are strips of their covers.
+- **Horizontal**: a row of square covers over the art of the focused game, which takes the place of the wallpaper (`CoverRow::scene`, a `Backdrop`), so it's sharp and the glass of the panels shows it. A game without a banner has its cover there, out of focus. Its name and facts are below it, without a box.
+
+The last two share `CoverRow` (`ui/cover_row`), which only draws the pictures. Left and right move and the row goes round, except when there are too few games to fill it. They have a search but no second view. At rest the row is kept with the background (`Still`), because drawing it again every frame cost three times the limit; only the focused cover of the horizontal mode floats. Classic shows the games in one of two views:
 
 - **Honeycomb**: orbs around the focused game. Those further away are closer together, smaller and fainter at the edges.
-- **List**: cards.
+- **List**: cards with the art of each game (`Game::banner`, the widest scene of its media, or its cover out of focus) fading into them. The focused card opens to show the whole banner and the others make room for it. Only the open one loads its banner at a larger size (`kBannerPicture`), once the focus rests on it.
 
 The view button (`Act::View`: Space, or the View, Share or Minus button) switches between them. It does nothing on screens with a single view, so that only Ok opens a game. Every game moves and changes shape to its place in the other view in 0.64 s.
+
+Both show the time played, the last time and whether the save is in the cloud: beside the title in the honeycomb, on each card in the list. Narrow windows leave out what doesn't fit. There is no cloud for saves yet, so `kCloud` is always off.
+
+**Time played.** `PlayLog` (`library/play_log`, `played.json` per profile) counts the time a game is running, not the time it is paused behind the dock. It is saved every minute, so a crash loses little. A game that opens in another app (Android) is counted from when the player leaves until they return, up to 6 hours, because CATui can't see when that app was closed. Games from Steam show its own count if it is higher. The log starts with the dates of the existing saves, read once per profile.
 
 The title and the categories (Q and E, wrapping around) are at the top, and the buttons at the bottom. The panel is opaque, as in the Godot version, with the blurred art of the focused game inside it, which changes in 0.48 s.
 
@@ -754,7 +764,7 @@ When the ring completes, the badge shakes slightly and flashes, eight sparks fly
 
 A profile is deleted from its own settings (system, current profile: `App::remove_profile`). A popup says how many saves will be deleted and requires Ok to be held until its button fills.
 
-Only the profile's own files are deleted: its folders in `profiles`, in both the settings and the data. A root profile has no folder of its own, so its `home.json`, `art.json`, pictures, `saves` and `states` are deleted. Covers, media and imported files are shared by all profiles and are kept, so that nobody has to download a picture twice. A profile only records which ones it chose (`art.json`).
+Only the profile's own files are deleted: its folders in `profiles`, in both the settings and the data. A root profile has no folder of its own, so its `home.json`, `art.json`, `played.json`, pictures, `saves` and `states` are deleted. Covers, media and imported files are shared by all profiles and are kept, so that nobody has to download a picture twice. A profile only records which ones it chose (`art.json`).
 
 ## Saves
 

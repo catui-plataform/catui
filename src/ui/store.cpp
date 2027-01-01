@@ -474,6 +474,8 @@ private:
         const std::vector<Tab> tabs = tabs_of(app);
         const int chosen = tab_at(tabs), inset = narrow ? 4 : 8;
         pitch_ = pitch_in(tabs, r.h, narrow);
+        const int high = pitch_ - 3;
+        draw_panel(app, c, r);
         // The button of the downloads always has its place. In a short window the categories scroll above it.
         const Rect foot{r.x + inset, r.bottom() - inset - kFoot, r.w - 2 * inset, kFoot}, pages = narrow ? Rect{r.x + 1, foot.y + 3, r.w - 2, kFoot} : foot;
         const Rect list{r.x + 1, r.y + 1, r.w - 2, pages.y - 4 - r.y};
@@ -484,8 +486,6 @@ private:
         const int moved = std::min(most, int(std::lround(tabs_scroll_)));
         const Rect was = c.clip();
         if (most) tabs_roll_.area(app, c, list, 1, float(most), tabs_scroll_), tabs_melt_.keep(c, list), c.set_clip(intersect(list, was));
-        const int high = pitch_ - 3;
-        draw_panel(app, c, r);
         for (int i = 0; i < int(tabs.size()); ++i) {
             const Tab& tab = tabs[size_t(i)];
             const Rect b{r.x + inset, r.y + inset + tab_y(tabs, i, narrow, pitch_) - moved, r.w - 2 * inset, high};

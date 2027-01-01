@@ -62,6 +62,7 @@ struct Game {
     Image icon;  // Of the program of a PC game, shown if there is no picture of it.
     // Default image, the first one from iiDB or LaunchBox (art_of). Empty to use the cover.
     fs::path art;
+    fs::path banner;  // Wide scene for its card in the library (banner_of). Empty if there is none.
     bool media = false;  // iiDB has already been searched, whether or not it found something.
     int64_t iidb = 0;  // iiDB id, 0 if unknown.
     std::string iidb_name;

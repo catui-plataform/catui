@@ -210,6 +210,7 @@ public:
     void blend(const Image& src, const Rect& to, float alpha = 1);
     // Fades towards the pixels of src, including their alpha.
     void toward(const Image& src, int x, int y, float amount);
+    void toward(const Image& src, int x, int y, const std::vector<float>& amounts);  // One for each column.
     void picture(const Image& src, const Rect& r, int radius, float zoom, float dx, float dy, float alpha = 1);
     // Draws the area r of src in the same place, scaled around its center.
     void stretch(const Image& src, const Rect& r, float size, float tall, float down, float alpha);
@@ -308,7 +309,8 @@ void drop_first_letter(std::string& s);  // Removes the first UTF-8 character.
 class EdgeMelt {
 public:
     void keep(const Canvas& c, const Rect& r);
-    void draw(Canvas& c, int above, int below, bool sides = false) const;
+    // most: depth of the fade.
+    void draw(Canvas& c, int above, int below, bool sides = false, int most = 36) const;
 
 private:
     Rect band_;

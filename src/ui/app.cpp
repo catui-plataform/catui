@@ -224,6 +224,11 @@ const Theme& theme_of(const Profile& p) {
     return theme_colors(dark_in(me), me["tint"].str_or(""));
 }
 
+static constexpr const char* kLibraryModes[] = {"classic", "accordion", "horizontal"};
+const char* library_mode_name(LibraryMode mode) {
+    return mode == LibraryMode::Accordion ? tr("sanfona", "accordion") : mode == LibraryMode::Horizontal ? "horizontal" : tr("clássico", "classic");
+}
+
 void Settings::wear(bool in) {
     const int version = look.version;
     inside = in, look = defaults;
@@ -235,6 +240,9 @@ void Settings::wear(bool in) {
     adaptive_text = me["adaptive_text"].as_bool(false);
     text_color = std::clamp(int(me["text_color"].as_number(0)), 0, 2), colorblind = std::clamp(int(me["colorblind"].as_number(0)), 0, 3);
     home_peek = me["home_peek"].as_bool(false);
+    library = LibraryMode::Classic;
+    for (int i = 0; i < int(LibraryMode::Count); ++i)
+        if (me["library"].str_or("") == kLibraryModes[i]) library = LibraryMode(i);
     reduce_motion = me["reduce_motion"].as_bool(false), strong_focus = me["strong_focus"].as_bool(false);
     bubble_on = me["bubble_on"].as_bool(true), bubble_opacity = std::clamp(float(me["bubble_opacity"].as_number(1)), 0.1f, 1.f);
     bubble_stay = std::clamp(int(me["bubble_stay"].as_number(0)), 0, 5), bubble_wait = std::clamp(int(me["bubble_wait"].as_number(1)), 0, 2);
@@ -547,7 +555,7 @@ void Settings::controls(Input& input) const { input.order = pad_order, input.nin
 
 // Files of the profile and of the computer. A root profile uses the same one.
 static fs::path config_of(bool profile) { return (profile ? profile_config_dir() : config_dir()) / "config.json"; }
-static constexpr const char* kSharedByProfile[] = {"theme", "tint", "adaptive_text", "text_color", "colorblind", "reduce_motion", "strong_focus", "bubble_on", "bubble_opacity", "bubble_stay", "bubble_wait",
+static constexpr const char* kSharedByProfile[] = {"theme", "tint", "library", "adaptive_text", "text_color", "colorblind", "reduce_motion", "strong_focus", "bubble_on", "bubble_opacity", "bubble_stay", "bubble_wait",
                                                    "bubble_in_game", "language", "inputs", "sounds", "notices", "discord", "face_buttons", "mappings", "game_panel", "stats", "party_overlay", "home_peek"};
 static constexpr const char* kSharedByComputer[] = {"launchbox", "updates"};
 static constexpr const char* kDeviceByProfile[] = {"low_end", "screen_keyboard", "core_options", "status"};
@@ -599,7 +607,7 @@ void Settings::save() const {
     me["theme"] = dark ? "dark" : "light";
     me["tint"] = tint;
     me["screen_keyboard"] = screen_keyboard, me["adaptive_text"] = adaptive_text, me["low_end"] = low_end;
-    me["home_peek"] = home_peek;
+    me["home_peek"] = home_peek, me["library"] = kLibraryModes[int(library)];
     me["text_color"] = text_color, me["colorblind"] = colorblind, me["reduce_motion"] = reduce_motion, me["strong_focus"] = strong_focus;
     me["bubble_on"] = bubble_on, me["bubble_opacity"] = bubble_opacity, me["bubble_stay"] = bubble_stay, me["bubble_wait"] = bubble_wait;
     me["language"] = portuguese ? "pt" : "en";
@@ -759,6 +767,7 @@ void App::use_profile(const std::string& id) {
     if (visible) playing_.take(Profiles::hold_of(id));
     profiles.use(id);
     profiles.save();
+    play_log.back();
     picture_changed();
     settings.inside = true;
     settings.load();
@@ -797,7 +806,7 @@ void App::remove_profile() {
     drop_kept_game(), closings.finish();
     sign_out();
     profiles.remove(std::string(me->id));
-    forget_profile_pictures(), art.forget();
+    forget_profile_pictures(), art.forget(), play_log.forget();
     settings.inside = false, settings.load();
     wear_mods();
 }
@@ -818,14 +827,14 @@ void App::follow_steam() {
 }
 
 void App::list_steam() {
-    library.set_steam(steam.games(), settings.steam_art), library.relist();
+    library.set_steam(steam.games(), settings.steam_art), play_log.set_steam(steam.games()), library.relist();
     if (screen_) screen_->reload(*this);
 }
 
 void App::rescan() {
     protons = proton_packages();
     lossless_dll = find_lossless(settings.lossless_file, settings.game_folders);
-    library.set_steam(steam.games(), settings.steam_art);
+    library.set_steam(steam.games(), settings.steam_art), play_log.set_steam(steam.games());
     library.scan(settings.game_folders, settings.cores, settings.pc_games, proton_package(protons, settings.proton), settings.game_cores);
     if (screen_) screen_->reload(*this);
 }
@@ -1367,7 +1376,7 @@ void App::tick(double dt) {
     if (launcher::take_home_press()) go_home();
     // Emulators are installed and removed while CATui is in the background.
     if (returns_ != launcher::returns() && !open_game() && !on("loading")) {
-        returns_ = launcher::returns();
+        returns_ = launcher::returns(), play_log.back();
         if (library.programs_changed()) library.relist(), screen_->reload(*this);
     }
     together();
