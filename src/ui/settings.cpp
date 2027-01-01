@@ -2024,11 +2024,26 @@ private:
     void draw_body(App& app, Canvas& c, const Rect& body) {
         const Part& part = parts()[size_t(part_)];
         draw_panel(app, c, body);
-        if (inside() && (visuals_ || own_)) app.spots.wheel(c, body, Act::Up, Act::Down);
+        // It doesn't move until the player enters it (enter_by_click).
+        if (!inside()) app.spots.roll(c, body, nullptr);
+        else if (visuals_ || own_) app.spots.wheel(c, body, Act::Up, Act::Down);
         else app.spots.roll(c, body, [this](float by) { list_rolled_ = true, list_to_ = std::clamp(list_to_ - by * kRoll, 0.f, float(list_most_)); }, kRoll);
         const bool titled = tall_head(app);
         const int head = titled ? 45 : 25;
+    // The first click on the options only enters them, whatever is under it, so nothing is pressed by accident.
+    // Covers everything that was drawn there.
+    void enter_by_click(App& app, const Canvas& c, const Rect& body) {
+        app.spots.add(c, body, nullptr, [this](App& app) {
+            const Mouse m = app.mouse();
+            const int x = int(m.x), y = int(m.y);
+            for (const auto& [r, i] : entries_)
+                if (x >= r.x && y >= r.y && x < r.right() && y < r.bottom()) return inside_ = true, option_ = i, chosen_ = 0, armed_ = false, app.mixer.sfx("ok");
+            Spots::press(app, Act::Ok);
+        });
+    }
+
         titled ? draw_title_of(app, c, body, head) : draw_trail(app, c, body);
+        entries_.clear();
         const Rect list{body.x + 16, body.y + head + 8, body.w - 32, body.h - head - 16};
         const auto beside = body.w >= 400 ? beside_of(app) : nullptr;
         const int taken = beside ? kBeside + 18 : 0;
@@ -2067,6 +2082,7 @@ private:
             draw_more_beside(app, c, list.right() - taken, beside ? list.right() - kBeside : body.right(), list, left.above, left.below);
     }
 
+        if (!inside()) enter_by_click(app, c, body);
     bool inside() const { return inside_; }
     static int first(const std::vector<Option>& options) {
         for (int i = 0; i < int(options.size()); ++i)
@@ -2247,11 +2263,14 @@ private:
             if (r.bottom() < list.y - 6 || r.y > list.bottom() + 6) continue;
             const bool on = inside() && i == option_;
             if (o.chosen()) {
-                app.spots.add(c, r, [this, i](App& app) {
-                    if (inside_ && i == option_) return;
-                    inside_ = true, option_ = i, chosen_ = 0, armed_ = false, app.mixer.sfx("nav");
-                });
-                if (o.kind == Option::Session) app.spots.quiet();
+                if (!inside()) entries_.push_back({r, i});
+                else {
+                    app.spots.add(c, r, [this, i](App& app) {
+                        if (i == option_) return;
+                        option_ = i, chosen_ = 0, armed_ = false, app.mixer.sfx("nav");
+                    });
+                    if (o.kind == Option::Session) app.spots.quiet();
+                }
             }
             if (!in_group(o)) draw_panel(app, c, r);
             else if (i && in_group(options[size_t(i) - 1])) c.fill({r.x + 12, r.y, r.w - 24, 1}, see_through(t.text, 0.08f));
@@ -2631,6 +2650,7 @@ private:
     static constexpr float kTurn = 0.3f, kLeaving = 0.4f;
     float leaving_ = -1;  // Time since the player left the profile, or -1.
     bool left_ = false;
+    std::vector<std::pair<Rect, int>> entries_;  // Options that can be entered by a click, and where they are.
     static inline const std::string kBetween = "  >  ";
     Entrance entrance_;
     Canvas page_;
