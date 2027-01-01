@@ -306,12 +306,12 @@ All text is typed in one component, `TextEntry` (`ui/widgets`): names (profiles,
 
 It works with both types of input:
 
-- **Controller, mouse or touch.** An on-screen keyboard (`TextEntry::keys`): QWERTY with the digits on top, a page of signs and one of accents, which goes back to the letters after one. Shift is for one letter, and pressed again it locks. Names start with a capital. The keys fill the width and the height they are given. The middle key is space, show for a password, or clear where there are no spaces. On a controller, shift, signs, the middle key, erase and done have buttons: LT, RT, Y, X, and Start, which moves to done the first time and confirms the second. The directions wrap around, and the shoulder buttons go to the ends of a row. The hints at the bottom only need to show choose and back.
+- **Controller, mouse or touch.** An on-screen keyboard (`TextEntry::keys`): QWERTY with the digits on top, a page of signs and one of accents, which goes back to the letters after one. Shift is for one letter, and pressed again it locks. Names start with a capital. The keys fill the width and the height they are given. The middle key is space, show for a password, or clear where there are no spaces. The one beside it pastes: a phone and a controller have no Ctrl+V. On a controller, shift, signs, the middle key, erase and done have buttons: LT, RT, Y, X, and Start, which moves to done the first time and confirms the second. The directions wrap around, and the shoulder buttons go to the ends of a row. The hints at the bottom only need to show choose and back.
 - **Keyboard.** Letters come from the system (`Screen::typing`, `Input::typed`), and Ctrl+V pastes.
 
 Erasing goes on while its button is held, and gets faster (`TextEntry::hold_erase`). It looks at the button itself (`Input::holding`), because the repeats of the system are ignored: a held key must not repeat an action.
 
-The field opens with its current text, shown as it was typed (`Font::Cased`, or `Font::CasedBig` when the longest text fits). The other fonts have only capitals, so elsewhere a name is shown in capitals, but its case is kept.
+The field opens with its current text, shown as it was typed (`Font::Cased`, or `Font::CasedBig` when the longest text fits). Fields that draw their own text (the account, `Option::Field`) use it too. The other fonts have only capitals, so elsewhere a name is shown in capitals, but its case is kept.
 
 New fields must use `TextEntry`. The first-time setup, the search and the settings once had separate fields, and each handled keys and pasting differently.
 

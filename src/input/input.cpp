@@ -229,7 +229,7 @@ void Input::event(const SDL_Event& e) {
             if (e.key.repeat || (e.key.mod & (SDL_KMOD_ALT | SDL_KMOD_GUI))) break;
             if (e.key.down) press = Press{true, int(e.key.scancode)}, mouse_act_ = Act::None;
             if (typing && e.key.down && e.key.scancode == SDL_SCANCODE_V && (e.key.mod & SDL_KMOD_CTRL)) {
-                if (char* text = SDL_GetClipboardText()) typed += text, SDL_free(text);
+                paste();
                 break;
             }
             if (typing && ((e.key.scancode >= SDL_SCANCODE_A && e.key.scancode <= SDL_SCANCODE_0) || e.key.scancode == SDL_SCANCODE_SPACE ||
@@ -283,6 +283,14 @@ void Input::event(const SDL_Event& e) {
         }
         default: break;
     }
+}
+
+bool Input::paste() {
+    char* text = SDL_GetClipboardText();
+    const bool any = text && *text;
+    if (any) typed += text;
+    SDL_free(text);
+    return any;
 }
 
 bool Input::remote() const { return press && press->key && press->code == SDL_SCANCODE_AC_BACK; }

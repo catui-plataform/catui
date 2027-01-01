@@ -43,6 +43,7 @@ const char* const guitar[7] = {".......##", "......#..", ".##..#...", "#####....
 const char* const fast[7] = {"#...#....", "##..##...", "###.###..", "########.", "###.###..", "##..##...", "#...#...."};
 const char* const undo[7] = {"..#......", ".##......", "#######..", ".##....#.", "..#....#.", ".......#.", "..#####.."};
 const char* const copy[7] = {"..######.", "..#....#.", "####...#.", "#..#...#.", "#..#####.", "#..#.....", "####....."};
+const char* const paste[7] = {"..###..", "#######", "#.....#", "#.###.#", "#.....#", "#.###.#", "#######"};
 const char* const send[7] = {"......###", "...####.#", "####...##", ".##...##.", "...#.##..", "...###...", "....#...."};
 const char* const stop[7] = {".......", ".#####.", ".#####.", ".#####.", ".#####.", ".#####.", "......."};
 const char* const store[7] = {"#########", "#.#.#.#.#", "#########", ".#.....#.", ".#.###.#.", ".#.#.#.#.", ".#######."};
@@ -1340,7 +1341,7 @@ TextEntry::Keys TextEntry::keys() const {
         if (last) add(Does::Erase, kKeyUnits - x);
     }
     all.emplace_back(), x = 0;
-    add(Does::Signs, 1.5f), add(Does::Accents, 1.5f), add(Does::Middle, 4), add(Does::Type, 1, "."), add(Does::Ready, 2);
+    add(Does::Signs, 1.5f), add(Does::Accents, 1.5f), add(Does::Paste, 1), add(Does::Middle, 3), add(Does::Type, 1, "."), add(Does::Ready, 2);
     return all;
 }
 
@@ -1412,6 +1413,9 @@ void TextEntry::press_key(App& app) {
         case Does::Erase: return hold_erase(app, Act::Ok);
         case Does::Signs: return turn_page(app, Signs);
         case Does::Accents: return turn_page(app, Accents);
+        case Does::Paste:
+            if (!app.input.paste()) app.mixer.sfx("back"), app.alert(tr("nada copiado pra colar", "nothing copied to paste"));
+            return;
         case Does::Middle: return press_middle(app);
         case Does::Ready: return;
     }
@@ -1562,6 +1566,7 @@ void TextEntry::draw(App& app, Canvas& c, const Rect& r, const char* title, cons
                     if (Canvas::text_width(label, face) > at.w - 2) label = label.substr(0, 1);
                     break;
                 case Does::Accents: label = page_ == Accents ? "abc" : "áé", face = Font::Cased; break;
+                case Does::Paste: icon = mask::paste; break;
                 case Does::Middle: label = secret ? (seen ? tr("ocultar", "hide") : tr("ver", "show")) : spaces_ ? tr("espaço", "space") : tr("limpar", "clear"), face = Font::Small, button = Act::Edit; break;
                 case Does::Ready:
                     label = tr("pronto", "done"), face = Font::Small, button = Act::Start;

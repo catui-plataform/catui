@@ -1912,7 +1912,7 @@ public:
         entrance_.piece(c, foot.grown(14), turn::actions, [&](Canvas& on) { draw_panel(app, on, foot), draw_foot(app, on, hints, foot, !editing_ && !pad_.testing() && !(own_ && own_->captures())); });
         if (editing_ && app.settings.screen_keyboard) {
             draw_panel(app, c, box, true);
-            entry_.draw(app, c, box.grown(-12), entry_name_.c_str(), tr("cole com ctrl+v ou digite", "paste with ctrl+v or type"), entry_since_);
+            entry_.draw(app, c, box.grown(-12), entry_name_.c_str(), app.input.without_keys() ? tr("digite ou cole", "type or paste") : tr("cole com ctrl+v ou digite", "paste with ctrl+v or type"), entry_since_);
         }
         if (languages_open_ || languages_out_ > 0) draw_languages(app, c);
         draw_asking(app, c);
@@ -2647,20 +2647,23 @@ private:
                 const Rect b{right - w, mid - 8, w, 16};
                 draw_panel(app, c, b);
                 if (editing_ && on && !app.settings.screen_keyboard) {
-                    std::string shown = entry_.secret && !entry_.seen ? std::string(size_t(letters(entry_.text)), '*') : entry_.text;
-                    while (!shown.empty() && Canvas::text_width(shown) > b.w - 20) shown.erase(0, 1);
+                    std::string shown = entry_.text;
+                    while (!shown.empty() && Canvas::text_width(shown, Font::Cased) > b.w - 20) drop_first_letter(shown);
                     c.fill_round(b.grown(1), app.look.accent, 6);
                     draw_panel(app, c, b);
-                    const int x = draw_typed(app, c, b.x + 7, b.y + (b.h - 5) / 2, shown, entry_.typed(), entry_.gone(), entry_.erased(), ink, t.panel);
+                    const int y = b.y + (b.h - 7) / 2;
+                    const int x = entry_.secret ? draw_password(app, c, b.x + 7, y, b.w - 20, entry_.text, entry_.seen, &entry_, ink, t.panel)
+                                                : draw_typed(app, c, b.x + 7, y, shown, entry_.typed(), entry_.gone(), entry_.erased(), ink, t.panel, Font::Cased);
                     if (int(app.time * 2.2) % 2 == 0) c.fill({x + 1, b.y + 4, 1, b.h - 8}, app.look.accent);
                     break;
                 }
                 const std::string value = o.text(app);  // Keys are never shown in full.
                 std::string shown = value.empty() ? std::string(o.hint_pt ? tr(o.hint_pt, o.hint_en) : tr("vazia", "empty")) : o.shown == Option::Shown::Whole ? value : hidden(value, 64);
-                while (!shown.empty() && Canvas::text_width(shown) > b.w - 18) shown.pop_back();
+                const Font font = value.empty() ? Font::Small : Font::Cased;
+                while (!shown.empty() && Canvas::text_width(shown, font) > b.w - 18) drop_last_letter(shown);
                 const Rect was = c.clip();
                 c.set_clip(intersect(b.grown(-2), was));
-                c.text(b.x + 7, b.y + (b.h - 5) / 2, shown, value.empty() ? t.dim : ink);
+                c.text(b.x + 7, b.y + (b.h - (font == Font::Cased ? 7 : 5)) / 2, shown, value.empty() ? t.dim : ink, font);
                 c.set_clip(was);
                 break;
             }

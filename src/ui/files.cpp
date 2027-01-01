@@ -31,7 +31,6 @@ constexpr const char* kDisk[7] = {"#########", "#.......#", "#.......#", "######
 constexpr const char* kStick[7] = {"...###...", "...#.#...", ".#######.", ".#.....#.", ".#.....#.", ".#.....#.", ".#######."};
 constexpr const char* kCard[7] = {".#####...", ".#.#.##..", ".#.#.#.#.", ".#.....#.", ".#.....#.", ".#.....#.", ".#######."};
 constexpr const char* kCut[7] = {"#.....#..", ".#...#...", "..#.#....", "...#.....", ".##.##...", "#..#..#..", ".##.##..."};
-constexpr const char* kPaste[7] = {"..###....", "#######..", "#.....#..", "#.###.#..", "#.....#..", "#.###.#..", "#######.."};
 constexpr const char* kNewFolder[7] = {"####.....", "#..#####.", "#.......#", "#...#...#", "#..###..#", "#...#...#", "#########"};
 constexpr const char* kZip[7] = {"####.....", "#..#####.", "#...#...#", "#....#..#", "#...#...#", "#....#..#", "#########"};
 constexpr const char* kText[7] = {".#####...", ".#...##..", ".#....#..", ".#.##.#..", ".#....#..", ".#.##.#..", ".######.."};
@@ -522,7 +521,7 @@ private:
                 add(mask::copy, tr("copiar", "copy"), [this, &app] { hold(app, false); });
                 add(kCut, tr("recortar", "cut"), [this, &app] { hold(app, true); });
             }
-            if (!app.file_hand.files.empty()) add(kPaste, tr("colar aqui", "paste here"), [this, &app] { paste(app); });
+            if (!app.file_hand.files.empty()) add(mask::paste, tr("colar aqui", "paste here"), [this, &app] { paste(app); });
             if (listed >= 0 && !wanted_) add(mask::sliders, tr("editar jogo", "edit game"), [=, this, &app] { edit_.open(app, listed, files[0], app.library.games()[size_t(listed)].name, 1, 1), app.mixer.sfx("open"); });
             if (game && listed < 0 && !wanted_) add(mask::store, tr("pôr na biblioteca", "add to the library"), [=, this, &app] { add_to_library(app, files); });
             if (n == 1 && r->e.folder && !wanted_ && !game_folder(app, r->e.path)) add(mask::pad, tr("usar pra jogos", "use for games"), [=, this, &app] { use_for_games(app, files[0]); });
@@ -1120,7 +1119,7 @@ private:
             app.spots.button(c, b, act), left = b.right() + 5;
         };
         if (wanted_ && wanted_->folder && !aimed_folder().empty()) button(Act::NextArea, kCheck, tr("usar ", "use ") + ellipsis(aimed_folder().has_filename() ? aimed_folder().filename().string() : aimed_folder().string(), 90));
-        else if (!app.file_hand.files.empty() && !in_trash()) button(Act::NextArea, kPaste, tr("colar ", "paste ") + std::to_string(app.file_hand.files.size()) + tr(" aqui", " here"));
+        else if (!app.file_hand.files.empty() && !in_trash()) button(Act::NextArea, mask::paste, tr("colar ", "paste ") + std::to_string(app.file_hand.files.size()) + tr(" aqui", " here"));
         if (!undo_.empty() && !busy()) button(Act::PrevArea, mask::undo, tr("desfazer", "undo"));
         std::vector<Hint> hints;
         if (focus()) hints.push_back({Act::Ok, in_trash() ? tr("restaurar", "restore") : wanted_ && !wanted_->folder && !focus()->e.folder ? tr("escolher", "choose") : tr("abrir", "open")});

@@ -323,12 +323,12 @@ void AccountPage::draw_field(App& app, Canvas& c, const Rect& r, Field field, bo
         c.mask(seen ? mask::eye : mask::no_eye, 7, eye.cx() - 4, eye.cy() - 3, lit || seen ? app.look.accent : t.dim);
     }
     if (text.empty()) c.text(x + (typed ? 4 : 0), y, ellipsis(names[field], room), mix(t.dim, inside, 0.15f));
-    std::string shown = upper(text);
-    while (!secret && !shown.empty() && Canvas::text_width(shown) > room) drop_first_letter(shown);
+    std::string shown = text;
+    while (!secret && !shown.empty() && Canvas::text_width(shown, Font::Cased) > room) drop_first_letter(shown);
     int end = x;
     if (secret) end = draw_password(app, c, x, at.cy() - 3, room, text, seen, typed ? &entry_ : nullptr, t.text, inside);
-    else if (typed) end = draw_typed(app, c, x, y, shown, entry_.typed(), upper(entry_.gone()), entry_.erased(), t.text, inside);
-    else c.text(x, y, shown, t.text);
+    else if (typed) end = draw_typed(app, c, x, at.cy() - 3, shown, entry_.typed(), entry_.gone(), entry_.erased(), t.text, inside, Font::Cased);
+    else c.text(x, at.cy() - 3, shown, t.text, Font::Cased);
     if (typed && int(app.time * 2.2) % 2 == 0) c.fill({end + 1, at.cy() - 4, 1, 9}, app.look.accent);
     if (on) draw_focus(app, c, at, app.look.key() + 1);
 }

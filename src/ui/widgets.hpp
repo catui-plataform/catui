@@ -80,6 +80,7 @@ extern const char* const guitar[7];
 extern const char* const fast[7];
 extern const char* const undo[7];
 extern const char* const copy[7];
+extern const char* const paste[7];
 extern const char* const send[7];
 extern const char* const stop[7];  // 7 x 7
 extern const char* const clock[7];  // 7 x 7
@@ -293,7 +294,7 @@ public:
 
 private:
     // Middle: space, show the password or clear, depending on the field.
-    enum class Does { Type, Shift, Erase, Signs, Accents, Middle, Ready };
+    enum class Does { Type, Shift, Erase, Signs, Accents, Paste, Middle, Ready };
     // The keyboard is 10 units wide.
     struct Key {
         Does does;

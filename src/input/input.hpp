@@ -137,6 +137,7 @@ public:
     // True while typing and until the keys are released, so the game doesn't see them.
     bool muted() const { return typing || muted_; }
     std::string typed;  // Text typed or pasted since it was last consumed.
+    bool paste();       // Adds the text of the clipboard to it. False if there is none.
     std::string dropped;
     uint16_t held_outside = 0;
     // Holds these buttons of the game, named by name_of and separated by spaces, commas or +. Returns the
