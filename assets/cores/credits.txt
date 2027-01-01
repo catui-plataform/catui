@@ -8,6 +8,8 @@ eden.png  Eden  https://git.eden-emu.dev/eden-emu/eden
 eglantine.png  Eglantine  https://github.com/Djihads80/Eglantine
 flycast.png  Flycast  https://github.com/flyinghead/flycast
 genesis_plus_gx.png  Genesis Plus GX  https://github.com/ekeeke/Genesis-Plus-GX
+iidb.png  iiDB  https://iidb.iisu.network
+launchbox.png  LaunchBox Games Database  https://gamesdb.launchbox-app.com
 lichii.png  Lichii  https://github.com/zortos293/Lichii
 lossless_scaling.png  Lossless Scaling  https://store.steampowered.com/app/993090
 melonds.png  melonDS  https://github.com/libretro/melonDS

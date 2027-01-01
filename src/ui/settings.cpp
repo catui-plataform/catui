@@ -1269,8 +1269,8 @@ std::vector<Option> integrations(App& app) {
     // Nothing is sent to Discord while the status is hidden, so show the option as off.
     const bool hidden = app.settings.discord && app.settings.status == Status::Hidden;
     return {header("mídias dos jogos", "media of the games"),
-            half({Option::Submenu, "iidb", "iidb", iidb, iidb, nullptr, nullptr, nullptr, iidb_page, kPicture}),
-            half({Option::Submenu, "launchbox", "launchbox", launchbox, launchbox, nullptr, nullptr, nullptr, launchbox_page, kPicture}),
+            half(branded({Option::Submenu, "iidb", "iidb", iidb, iidb, nullptr, nullptr, nullptr, iidb_page}, "iidb")),
+            half(branded({Option::Submenu, "launchbox", "launchbox", launchbox, launchbox, nullptr, nullptr, nullptr, launchbox_page}, "launchbox")),
 #ifndef __ANDROID__
             header("lojas de jogos", "game stores"),
             branded({Option::Submenu, "steam", "steam", "os instalados aparecem na biblioteca", "the installed ones show in the library", nullptr, nullptr,
