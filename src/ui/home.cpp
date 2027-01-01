@@ -1,6 +1,7 @@
 // Home screen: pages of tiles arranged by the player (HomeLayout). ProfilePage is a variant with a
 // single page below the profile header, which is view-only until it's edited.
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 #include "library/home_layout.hpp"
@@ -117,8 +118,20 @@ public:
             if (is_casino(i)) casinos_[size_t(i)].update(app, dt, i == tile && !away_ && !open_menu() && !launching_.running() ? i : -1, won(app));
     }
 
+    // The pages beside this one, so turning to them doesn't wait for their images.
+    void prepare(App& app) {
+        const std::array now{page_, unit_, int(app.art.loaded()), int(app.art.chosen())};
+        if (!entrance_.done() || slide_ != float(page_) || now == prepared_) return;
+        prepared_ = now;
+        for (int p = std::max(0, page_ - 1); p <= std::min(layout_.pages() - 1, page_ + 1); ++p)
+            for (const Spot& s : spots(p))
+                if (s.tile >= 0)
+                    if (const Tile& t = layout_.tiles()[size_t(s.tile)]; !t.is_media()) tiles_.prepare(app, t.game, rect(s.at), t.art, t.crop);
+    }
+
     void draw(App& app, Canvas& c) override {
         draw_home(app, c);
+        prepare(app);
         add_home_.draw(app, c);
         game_edit_.draw(app, c);
         media_edit_.draw(app, c);
@@ -139,7 +152,7 @@ public:
                     app.art.ahead(t.game >= 0 ? app.library.games()[size_t(t.game)].wears(t.art) : t.picture());
                 }
         still();
-        tiles_.clear(), scene_.drop();
+        tiles_.clear(), scene_.drop(), prepared_ = {};
         page_ = std::min(page_, layout_.pages() - 1);
     }
 
@@ -822,6 +835,7 @@ protected:
     Canvas lit_layer_;
     Cells at_;
     int unit_ = 0, page_ = 0;
+    std::array<int, 4> prepared_{};  // What `prepare` was last called for.
     float slide_ = 0, light_x_ = 0;
     static constexpr float kPull = 36;
     bool peeks_ = false, pulling_ = false;

@@ -379,21 +379,42 @@ struct ArtBook::Reader {
     std::condition_variable wake;
     std::deque<std::string> first, later;
     std::vector<std::pair<std::string, std::shared_ptr<const Image>>> came;
+    struct Fit {
+        std::shared_ptr<const Image> of;
+        int w, h;
+        Crop crop;
+        Image made;
+    };
+    std::deque<Fit> fits;
+    std::vector<Fit> fitted;
     bool stop = false;
     std::thread thread{[this] {
         for (;;) {
             std::string file;
+            Fit fit;
             {
                 std::unique_lock hold(lock);
-                wake.wait(hold, [&] { return stop || !first.empty() || !later.empty(); });
+                wake.wait(hold, [&] { return stop || !first.empty() || !fits.empty() || !later.empty(); });
                 if (stop) return;
-                auto& from = first.empty() ? later : first;
-                file = std::move(from.front()), from.pop_front();
+                if (first.empty() && !fits.empty()) fit = std::move(fits.front()), fits.pop_front();
+                else {
+                    auto& from = first.empty() ? later : first;
+                    file = std::move(from.front()), from.pop_front();
+                }
+            }
+            if (fit.of) {
+                fit.made = cover_fit(*fit.of, fit.w, fit.h, fit.crop);
+                std::lock_guard hold(lock);
+                fitted.push_back(std::move(fit));
+                continue;
             }
             int longest = kTilePicture;
             Image read = read_small(file_of(file, longest), longest);
+            const auto image = read.empty() ? nullptr : std::make_shared<const Image>(std::move(read));
+            if (image && longest == kTilePicture) image->see_through(), fit = {image, kOrbPicture, kOrbPicture, {}, cover_fit(*image, kOrbPicture, kOrbPicture)};
             std::lock_guard hold(lock);
-            came.emplace_back(std::move(file), read.empty() ? nullptr : std::make_shared<const Image>(std::move(read)));
+            came.emplace_back(std::move(file), image);
+            if (fit.of) fitted.push_back(std::move(fit));
         }
     }};
     ~Reader() {
@@ -457,15 +478,46 @@ void ArtBook::update() {
     ++frame_;
     if (!reader_) return;
     std::lock_guard hold(reader_->lock);
-    for (auto& [name, picture] : reader_->came) {
-        const auto it = asked_.find(name);
+    // Each one is scaled and sent to the graphics card in the frame it arrives, so only take a few.
+    constexpr size_t kAtOnce = 3;
+    const auto end = reader_->came.begin() + ptrdiff_t(std::min(kAtOnce, reader_->came.size()));
+    for (auto it = reader_->came.begin(); it != end; ++it) {
+        auto& [name, picture] = *it;
+        const auto asked = asked_.find(name);
         // Nobody is waiting for preloaded images, so don't trigger a redraw.
-        const bool wanted = it != asked_.end() && it->second;
+        const bool wanted = asked != asked_.end() && asked->second;
         if (wanted) ++arrived_;
+        if (picture && !picture->see_through() && std::max(picture->w, picture->h) <= kTilePicture) fresh_.push_back(picture);
+        ++loaded_;
         keep(name, std::move(picture), wanted);
-        if (it != asked_.end()) asked_.erase(it);
+        if (asked != asked_.end()) asked_.erase(asked);
     }
-    reader_->came.clear();
+    reader_->came.erase(reader_->came.begin(), end);
+    for (Reader::Fit& f : reader_->fitted) {
+        fitting_.erase({f.of.get(), f.w, f.h, f.crop.zoom, f.crop.x, f.crop.y});
+        keep_fitted(f.of, f.crop, std::move(f.made));
+    }
+    reader_->fitted.clear();
+}
+
+void ArtBook::fit_ahead(const fs::path& file, int w, int h, const Crop& crop) {
+    if (!reader_ || file.empty()) return;
+    const auto it = images_.find(key_of(file, kTilePicture));
+    if (it == images_.end() || !it->second.image) return;
+    const auto& image = it->second.image;
+    if (fitted_before(image, w, h, crop) || !fitting_.insert({image.get(), w, h, crop.zoom, crop.x, crop.y}).second) return;
+    std::lock_guard hold(reader_->lock);
+    reader_->fits.push_back({image, w, h, crop, {}});
+    reader_->wake.notify_one();
+}
+
+std::shared_ptr<const Image> ArtBook::take_fresh() {
+    while (!fresh_.empty()) {
+        const auto image = fresh_.front().lock();
+        fresh_.pop_front();
+        if (image) return image;
+    }
+    return nullptr;
 }
 
 std::shared_ptr<const Image> ArtBook::image(const fs::path& file, int longest) {
@@ -474,6 +526,31 @@ std::shared_ptr<const Image> ArtBook::image(const fs::path& file, int longest) {
     if (const auto it = images_.find(key); it != images_.end()) return it->second.used = ++asks_, it->second.frame = frame_, it->second.image;
     want(key, true);
     return nullptr;
+}
+
+const Image* ArtBook::fitted_before(const std::shared_ptr<const Image>& image, int w, int h, const Crop& crop) {
+    const auto it = fitted_.find({image.get(), w, h, crop.zoom, crop.x, crop.y});
+    if (it == fitted_.end() || it->second.of.lock() != image) return nullptr;
+    return it->second.used = ++asks_, &it->second.made;
+}
+
+void ArtBook::keep_fitted(const std::shared_ptr<const Image>& image, const Crop& crop, Image made) {
+    constexpr size_t kMost = 2 << 20;  // Pixels, 8 MB.
+    const size_t size = made.px.size();
+    if (size > kMost / 4) return;
+    Fitted& f = fitted_[{image.get(), made.w, made.h, crop.zoom, crop.x, crop.y}];
+    fitted_pixels_ += size - f.made.px.size(), f = {image, std::move(made), ++asks_};
+    while (fitted_pixels_ > kMost) {
+        const auto oldest = std::min_element(fitted_.begin(), fitted_.end(), [](const auto& a, const auto& b) { return a.second.used < b.second.used; });
+        fitted_pixels_ -= oldest->second.made.px.size(), fitted_.erase(oldest);
+    }
+}
+
+Image ArtBook::fitted(const std::shared_ptr<const Image>& image, int w, int h, const Crop& crop) {
+    if (const Image* before = fitted_before(image, w, h, crop)) return *before;
+    Image made = cover_fit(*image, w, h, crop);
+    keep_fitted(image, crop, made);
+    return made;
 }
 
 bool ArtBook::awaits(const fs::path& file) const { return reader_ && !file.empty() && asked_.count(key_of(file, kTilePicture)); }

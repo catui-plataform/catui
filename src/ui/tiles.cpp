@@ -44,7 +44,7 @@ void Room::draw(App& app, Canvas& c, const Rect& panel, int x, Entrance& entranc
 }
 
 // Special values for the game index in cache keys.
-constexpr int kRim = Tiles::kRim, kEmpty = -2, kFinish = -3, kLarge = -1, kSmall = -4, kMark = -5, kBare = -6, kMediaBare = -7, kReceived = -8;
+constexpr int kRim = Tiles::kRim, kEmpty = -2, kLarge = -1, kSmall = -4, kMark = -5, kBare = -6, kMediaBare = -7, kReceived = -8;
 
 // Shadow, faded edges and highlight drawn over the image.
 static Image finish(const Theme& t, const Look& look, bool dark, int width, int height, int radius) {
@@ -65,6 +65,17 @@ static Image finish(const Theme& t, const Look& look, bool dark, int width, int 
         }
     return out;
 }
+// Only depends on the size and the look, so all screens share them.
+static const Image& finished(App& app, const Rect& r, int radius) {
+    static std::map<std::tuple<int, int, int>, Image> all;
+    static int look = -1;
+    static bool dark = true;
+    static std::string tint;
+    if (all.size() > 80 || look != app.look.version || dark != app.settings.dark || tint != app.settings.tint) all.clear(), look = app.look.version, dark = app.settings.dark, tint = app.settings.tint;
+    auto [it, made] = all.try_emplace({r.w, r.h, radius});
+    if (made) it->second = finish(app.theme(), app.look, app.settings.dark, r.w, r.h, radius);
+    return it->second;
+}
 bool moves(const fs::path& file) { return !file.empty() && !is_picture(file); }
 
 std::shared_ptr<const Image> moving_frame(App& app, std::map<std::string, Showing>& kept, const fs::path& art) {
@@ -82,7 +93,7 @@ Color quiet_color(const Theme& t) { return mix(t.panel, t.panel_light, 0.5f); }
 Image game_picture(App& app, int game, const std::string& name, int w, int h, const fs::path& chosen, const Crop& crop) {
     const Game* g = game < 0 ? nullptr : &app.library.games()[size_t(game)];
     if (const fs::path& art = g ? g->wears(chosen) : chosen; !art.empty()) {
-        if (const auto worn = app.art.image(art)) return cover_fit(*worn, w, h, crop);
+        if (const auto worn = app.art.image(art)) return app.art.fitted(worn, w, h, crop);
         if (app.art.awaits(art)) return Image(w, h, 0xff000000u | quiet_color(app.theme()));
     }
     if (g && !g->cover.empty()) return cover_fit(g->cover, w, h, crop);
@@ -147,7 +158,7 @@ void Tiles::draw_media(App& app, Canvas& c, MediaShown& s, const Media& m, const
     auto mark = [&] {
         for (int i = 0; i < 9; ++i) c.fill({r.cx() - 2, r.cy() - 4 + i, 1 + std::min(i, 8 - i), 1}, t.dim);
     };
-    auto finished = [&] { c.blend(kept(app, kFinish, r, radius, [&] { return finish(t, app.look, app.settings.dark, r.w, r.h, radius); }), r.x - kRim, r.y - kRim); };
+    auto frame = [&] { c.blend(finished(app, r, radius), r.x - kRim, r.y - kRim); };
     if (m.files.empty()) return;
     const Color back = mix(t.panel, t.back, 0.5f);
     const int n = int(m.files.size());
@@ -180,9 +191,11 @@ void Tiles::draw_media(App& app, Canvas& c, MediaShown& s, const Media& m, const
         else if (state != Animations::Reading) mark();
     }
     if (state == Animations::Ready) c.fine(now.fine, now.small, r, radius, zoom, dx, dy, ease_out(in));
-    finished();
+    frame();
     detailed();
 }
+
+static constexpr int kHigh = 19, kMargin = 3, kMarkSide = kHigh - 2 * kMargin;  // Of the label of a tile.
 
 void Tiles::draw_detail(App& app, Canvas& c, const Rect& r, int radius, Detail d, int game, const std::string& name, int n, int k, float gone,
                         const fs::path& art, const std::shared_ptr<const Image>& picture) {
@@ -191,8 +204,7 @@ void Tiles::draw_detail(App& app, Canvas& c, const Rect& r, int radius, Detail d
     const Theme& t = app.theme();
     // The icon has the same margin on all sides and a smaller radius, so both corners are
     // concentric.
-    constexpr int kHigh = 19, kMargin = 3;
-    const int round = std::min(radius, 5), side = kHigh - 2 * kMargin, inner = std::max(1, round - kMargin);
+    const int round = std::min(radius, 5), side = kMarkSide, inner = std::max(1, round - kMargin);
     // Fit the width to the text, with the same margin on the right as above and below.
     const int after = (kHigh - 5) / 2, words = kMargin + side + 4 + std::max(Canvas::text_width(name), n > 1 ? n * 4 : 0) + after;
     const Rect bar{r.x + 4, r.bottom() - 4 - kHigh, d == Detail::Minimal ? kHigh : std::min(r.w - 8, words), kHigh};
@@ -235,12 +247,12 @@ void Tiles::draw_received(App& app, Canvas& c, const std::string& mark, const st
     const Image& small = kept(app, kReceived, r, radius, [&] { return cover_fit(*image, r.w, r.h); }, mark);
     if (clear) return c.blend(small, r.x, r.y);
     c.fine(image, small, r, radius, 1, 0, 0);
-    c.blend(kept(app, kFinish, r, radius, [&] { return finish(app.theme(), app.look, app.settings.dark, r.w, r.h, radius); }), r.x - kRim, r.y - kRim);
+    c.blend(finished(app, r, radius), r.x - kRim, r.y - kRim);
 }
 
 void Tiles::draw_moving(App& app, Canvas& c, const std::shared_ptr<const Image>& frame, const Image& small, const Rect& r, int radius) {
     c.fine(frame, small, r, radius, 1, 0, 0);
-    c.blend(kept(app, kFinish, r, radius, [&] { return finish(app.theme(), app.look, app.settings.dark, r.w, r.h, radius); }), r.x - kRim, r.y - kRim);
+    c.blend(finished(app, r, radius), r.x - kRim, r.y - kRim);
 }
 
 const char* detail_name(Detail d) {
@@ -260,7 +272,6 @@ void Tiles::draw(App& app, Canvas& c, int game, const std::string& name, const R
         if (auto frame = moving_frame(app, moving_, art)) fine = std::move(frame);
     // Without a picture it's what is drawn of the game itself, whose number changes with the library.
     const std::string key = (art.empty() && game >= 0 ? app.library.games()[size_t(game)].path : art).string() + "|" + std::to_string(crop.zoom) + "," + std::to_string(crop.x) + "," + std::to_string(crop.y) + (fine ? "" : "|-");
-    auto frame = [&]() -> const Image& { return kept(app, kFinish, r, radius, [&] { return finish(app.theme(), app.look, app.settings.dark, r.w, r.h, radius); }); };
     // The canvas only needs a low resolution copy, the presenter draws the full image.
     if (near > 0) {
         const Image& large = kept(app, game, r, kLarge, [&] { return game_picture(app, game, name, r.w * 9 / 8, r.h * 9 / 8, art, crop); }, key);
@@ -268,19 +279,26 @@ void Tiles::draw(App& app, Canvas& c, int game, const std::string& name, const R
         tile_float(app, r, near, zoom, dx, dy);
         if (fine) c.fine(fine, large, r, radius, zoom, dx, dy, 1, crop);
         else c.picture(large, r, radius, zoom, dx, dy);
-        return c.blend(frame(), r.x - kRim, r.y - kRim);
+        return c.blend(finished(app, r, radius), r.x - kRim, r.y - kRim);
     }
     if (fine) {
         c.fine(fine, kept(app, game, r, kSmall, [&] { return game_picture(app, game, name, r.w, r.h, art, crop); }, key), r, radius, 1, 0, 0, 1, crop);
-        return c.blend(frame(), r.x - kRim, r.y - kRim);
+        return c.blend(finished(app, r, radius), r.x - kRim, r.y - kRim);
     }
     c.blend(kept(app, game, r, radius, [&] {
         Canvas one;
         one.resize(r.w + 2 * kRim, r.h + 2 * kRim), one.clear(0);
         one.picture(game_picture(app, game, name, r.w, r.h, art, crop), {kRim, kRim, r.w, r.h}, radius, 1, 0, 0);
-        one.blend(frame(), 0, 0);
+        one.blend(finished(app, r, radius), 0, 0);
         return one.image();
     }, key), r.x - kRim, r.y - kRim);
+}
+
+void Tiles::prepare(App& app, int game, const Rect& r, const fs::path& chosen, const Crop& crop) {
+    const Game* g = game < 0 ? nullptr : &app.library.games()[size_t(game)];
+    const fs::path& art = g ? g->wears(chosen) : chosen;
+    app.art.fit_ahead(art, r.w, r.h, crop), app.art.fit_ahead(art, r.w * 9 / 8, r.h * 9 / 8, crop);
+    if (g) app.art.fit_ahead(g->wears(app.art.worn(ArtPlace::Library, g->path)), kMarkSide, kMarkSide);
 }
 
 void Tiles::draw_bare(App& app, Canvas& c, int game, const fs::path& art, const Image& image, const Rect& r, float near) {

@@ -4,10 +4,13 @@
 // Home tiles have their own (Tile::art). The logo of the loading screen, the sound clip played in
 // the library and the launch sound are chosen separately.
 #pragma once
+#include <deque>
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "core/json.hpp"
@@ -60,6 +63,8 @@ enum class ArtPlace { Library, Dock, Discord };
 
 // Maximum size of images loaded for a tile, a card of the library and the full window.
 inline constexpr int kTilePicture = 384, kBannerPicture = 1024, kScreenPicture = 1920;
+// Side of the images of the library, made for every image that is read.
+inline constexpr int kOrbPicture = 112;
 
 class ArtBook {
 public:
@@ -92,6 +97,17 @@ public:
     bool awaits(const fs::path& file) const;
     // Loads immediately. For images the player has just chosen.
     std::shared_ptr<const Image> image_now(const fs::path& file, int longest = kTilePicture);
+    // cover_fit of one of these images. Kept between screens, since opening one would scale all of
+    // its images again.
+    Image fitted(const std::shared_ptr<const Image>& image, int w, int h, const Crop& crop = {});
+    const Image* fitted_before(const std::shared_ptr<const Image>& image, int w, int h, const Crop& crop);
+    void keep_fitted(const std::shared_ptr<const Image>& image, const Crop& crop, Image made);
+    // Makes it on the reading thread, for something about to be shown. Does nothing until the file
+    // is loaded.
+    void fit_ahead(const fs::path& file, int w, int h, const Crop& crop = {});
+    unsigned loaded() const { return loaded_; }  // Images loaded so far, requested or not.
+    // An image nobody has drawn yet, to send it to the graphics card in advance. Null if there's none.
+    std::shared_ptr<const Image> take_fresh();
     // Preloads an image with low priority, for a screen that is opening.
     void ahead(const fs::path& file);
     // Incremented when requested images finish loading, so screens know they have to redraw.
@@ -124,6 +140,17 @@ private:
     };
     std::map<std::string, Kept> images_;
     uint64_t asks_ = 0, frame_ = 2;
+    struct Fitted {
+        std::weak_ptr<const Image> of;  // Its address may be reused by another image.
+        Image made;
+        uint64_t used = 0;
+    };
+    using Fit = std::tuple<const Image*, int, int, float, float, float>;
+    std::map<Fit, Fitted> fitted_;
+    std::set<Fit> fitting_;  // Asked with fit_ahead.
+    std::deque<std::weak_ptr<const Image>> fresh_;
+    unsigned loaded_ = 0;
+    size_t fitted_pixels_ = 0;
     // Drops the least recently used image that is not on screen.
     std::shared_ptr<const Image> keep(const std::string& file, std::shared_ptr<const Image> image, bool wanted = true);
 };

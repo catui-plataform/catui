@@ -59,7 +59,6 @@ constexpr float kSpring = 280, kDamping = 26, kPunch = 9, kMaxSpeed = 900, kMaxS
 constexpr float kScatter = 95, kArtFade = 0.48f;
 
 constexpr int kPad = 10;  // Padding of cached images, for the shadow.
-constexpr int kPictureSide = 112;
 constexpr float kArtComes = 0.25f;  // A picture that was being read.
 
 class LibraryScreen final : public Screen {
@@ -1046,25 +1045,30 @@ private:
             const Game& g = game_at(app, i);
             const fs::path& art = g.wears(app.art.worn(ArtPlace::Library, g.path));
             auto worn = art.empty() ? nullptr : app.art.image(art);
-            if (worn || (!g.cover.empty() && !app.art.awaits(art))) asks.push_back({list_[size_t(i)], worn, worn ? nullptr : &g.cover, this->worn(app, i).crop, {}});
+            const Crop& crop = this->worn(app, i).crop;
+            if (const Image* before = worn ? app.art.fitted_before(worn, kOrbPicture, kOrbPicture, crop) : nullptr) pictures_[list_[size_t(i)]] = *before;
+            else if (worn || (!g.cover.empty() && !app.art.awaits(art))) asks.push_back({list_[size_t(i)], worn, worn ? nullptr : &g.cover, crop, {}});
         }
         if (asks.size() < 4) return;  // Not worth it for a few.
         const size_t n = std::min<size_t>({asks.size() / 4, 6, std::max(1u, std::thread::hardware_concurrency() / 2)});
         auto make = [&](size_t from) {
-            for (size_t a = from; a < asks.size(); a += n) asks[a].made = cover_fit(asks[a].worn ? *asks[a].worn : *asks[a].cover, kPictureSide, kPictureSide, asks[a].crop);
+            for (size_t a = from; a < asks.size(); a += n) asks[a].made = cover_fit(asks[a].worn ? *asks[a].worn : *asks[a].cover, kOrbPicture, kOrbPicture, asks[a].crop);
         };
         std::vector<std::thread> helpers;
         for (size_t t = 1; t < n; ++t) helpers.emplace_back(make, t);
         make(0);
         for (std::thread& h : helpers) h.join();
-        for (Ask& a : asks) pictures_[a.game] = std::move(a.made);
+        for (Ask& a : asks) {
+            if (a.worn) app.art.keep_fitted(a.worn, a.crop, a.made);
+            pictures_[a.game] = std::move(a.made);
+        }
     }
 
     const Image& picture(App& app, int i) {
         if (!batched_ && !pictures_.count(list_[size_t(i)])) make_pictures(app);
         auto [it, made] = pictures_.try_emplace(list_[size_t(i)]);
         if (made) {
-            it->second = game_picture(app, list_[size_t(i)], game_at(app, i).name, kPictureSide, kPictureSide, app.art.worn(ArtPlace::Library, game_at(app, i).path), worn(app, i).crop);
+            it->second = game_picture(app, list_[size_t(i)], game_at(app, i).name, kOrbPicture, kOrbPicture, app.art.worn(ArtPlace::Library, game_at(app, i).path), worn(app, i).crop);
         }
         return it->second;
     }
@@ -1209,7 +1213,7 @@ private:
     fs::path focus_path_;
     unsigned art_changes_ = 0, arrived_ = 0;
     Arrival arrival_;
-    std::map<std::pair<int, int>, Image> balls_;
+    static inline std::map<std::pair<int, int>, Image> balls_;  // Shared, they're the same every time.
     Still back_;
     Spots::Kept back_spots_;
     std::map<std::tuple<int, int, int, Part>, Image> art_;

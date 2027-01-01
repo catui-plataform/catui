@@ -50,6 +50,8 @@ public:
     // game: index in the library, or -1 if its file is missing. near: focus animation, from 0 to 1.
     // art: chosen image, empty for the default. crop: visible part of the image.
     void draw(App& app, Canvas& c, int game, const std::string& name, const Rect& r, int radius, float near, const fs::path& art = {}, const Crop& crop = {});
+    // Makes the images `draw` and `draw_detail` will need, without waiting for them.
+    static void prepare(App& app, int game, const Rect& r, const fs::path& art, const Crop& crop);
     void draw_empty(App& app, Canvas& c, const Rect& r, int radius);
     // Draws an image, animation or slideshow. Shows a loading ring while it's being prepared, or a
     // play icon if it can't be played.

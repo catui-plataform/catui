@@ -139,7 +139,7 @@ static int run(First first, std::vector<std::string> script = {}, const std::str
                 uint64_t looked = 0;
                 // Time spent on update, drawing, upload and swap, since the last delay of the
                 // script.
-                double spent[4] = {}, since = 0;
+                double spent[4] = {}, longest = 0, since = 0;
                 // Android suspends the app right after this event, before the main loop runs, and
                 // may kill it later.
                 static bool away;
@@ -199,7 +199,7 @@ static int run(First first, std::vector<std::string> script = {}, const std::str
                                 app.input.touch(1, (float(x) + 0.5f) * scale, (float(y) + 0.5f) * scale, app.input.fingers.empty() ? Input::Touch::Down : Input::Touch::Move);
                             else app.input.touch(1, app.input.mouse.x, app.input.mouse.y, Input::Touch::Up);
                         }
-                        else script_at = app.time + std::atof(word.c_str()), since = app.time, drawn = 0, std::fill(std::begin(spent), std::end(spent), 0.0);
+                        else script_at = app.time + std::atof(word.c_str()), since = app.time, drawn = 0, longest = 0, std::fill(std::begin(spent), std::end(spent), 0.0);
                     }
                     const uint64_t t0 = SDL_GetTicksNS();
                     app.tick(dt);
@@ -233,16 +233,19 @@ static int run(First first, std::vector<std::string> script = {}, const std::str
                     const uint64_t t2 = SDL_GetTicksNS();
                     const Layout layout = canvas_layout(w, h, app.lines());
                     game_below(app, layout);
+                    // One per frame, so a screen full of new images doesn't send all of them at once.
+                    if (!app.on("play"))
+                        if (const auto image = app.art.take_fresh()) presenter.prepare(image);
                     cursor.set(window, app.screen().pointer() && app.input.pointer, app.pointer(), layout.whole(), app.theme().text, app.theme().back, app.time);
                     presenter.draw(app.canvas, layout, app.screen().game(), app.screen().game_place(), w, h, app.screen().game_filter(app), app.screen().frame_gen(app), app.refresh, over.patch);
                     app.frame_gen = presenter.frame_gen();
                     if (const Frame* game = app.screen().game(); game && game->gpu && app.party_grid.wants())
                         if (Image small = presenter.peek(*game); !small.empty()) app.party_grid.show(std::move(small), game->shape());
                     const uint64_t t3 = SDL_GetTicksNS();
-                    ++drawn;
+                    ++drawn, longest = std::max(longest, double(t3 - now) / 1e6);
                     if (!picture.empty() && script_next == script.size() && app.time >= script_at) {
                         save_png(picture, presenter.read_back(w, h));
-                        log("%d frames in %.1f s, %.1f a second: %.1f ms thinking, %.1f drawing, %.1f to the graphics card, %.1f waiting for it", drawn, app.time - since, drawn / (app.time - since), spent[0] / drawn, spent[1] / drawn, spent[2] / drawn, spent[3] / drawn);
+                        log("%d frames in %.1f s, %.1f a second: %.1f ms thinking, %.1f drawing, %.1f to the graphics card, %.1f waiting for it; the longest %.1f", drawn, app.time - since, drawn / (app.time - since), spent[0] / drawn, spent[1] / drawn, spent[2] / drawn, spent[3] / drawn, longest);
                         if (app.net) log("party: P%d, frame %lld, late %d, again %d, last mark %llu", app.net->player() + 1, (long long)app.net->frame(), app.net->behind(), app.net->resyncs(), (unsigned long long)app.net->marked());
                         app.quit = true;
                     }

@@ -123,6 +123,13 @@ Without a window, animations are read immediately, so scripts always produce the
 
 `Library::scan` waits for the game folders for up to 1.5 s (`patience`). A larger one, like a whole drive, is read in the background, and `Library::update` adds its games when it ends. Any folder can be chosen, so nothing in it may stop CATui from opening: files with names that Windows can't convert to text are skipped, broken links are ignored and each folder is read once, even through a junction. Without a window it always waits.
 
+A scan asks the disk as little as possible, since some dumped games are folders with more than a hundred thousand files:
+
+- `list_folder` gives the names and types a folder already has, instead of asking about each file.
+- Files whose extension no console uses are skipped by their name.
+- A `.bin` can be a disc, so it has to be opened. The ones that aren't are remembered in `not-discs` by a hash of their path, size and date (`NotDiscs`) and are not opened again.
+- When the list is made again, the covers already in memory are reused.
+
 ### Presenter on slow graphics cards
 
 The canvas and the backdrop cover the whole window. At whole-number scales (720p, 1080p) they use the `kPlain` shader, which reads one texel per pixel. The regular `kFragment` shader would reach the same result with four reads and extra arithmetic.
@@ -141,6 +148,8 @@ On Windows, full screen is always a borderless window, never exclusive. The grap
 
 The interface is drawn on the CPU at 640x360. That is 230 thousand pixels and takes about 2 ms. In exchange, the interface needs no shaders, texture atlas or OpenGL state, looks the same on every computer, and can be tested without a graphics card. It is placed over the game as a single texture with alpha.
 
+What touches every pixel (`over`, blurs, `stretch`, pictures) works on four at a time, with the vector types of GCC and Clang, which exist on every system CATui runs on. The results are exactly the same as one pixel at a time, so the arithmetic must not be simplified without comparing both over every combination of colour and alpha.
+
 The canvas has 360 lines (`Screen::lines`). The interface scale, a setting kept per device, changes that number (`App::lines`): with fewer lines everything is larger. Screens must fit in 270 lines, the largest scale. Its width follows the window, so there are never bars at the sides and the content fills the window, as Godot does when it stretches its viewport.
 
 The scale is a whole number at common heights: 2 at 720p, 3 at 1080p and 6 at 4K. At sizes in between, such as a tiled window, the presenter keeps pixels as square blocks and blends only the edges between them, so the image neither shimmers nor turns soft.
@@ -156,7 +165,7 @@ Game artwork, from iiDB or imported by the player, is not pixel art. Drawn at ca
 - **Movement.** A fine picture follows its canvas when the canvas is stretched (`stretch`: entrances, popups, growing tiles) or kept (`Still`, through `Canvas::Kept`). It never turns into pixels while moving.
 - **Transparency.** Clear logos have alpha (`fine_clear`). The canvas keeps what is below the logo as a small picture, which the presenter draws under it. When `stretch` moves the logo, it takes what is below it in the new position. If something with alpha is drawn over a fine picture, the picture is still drawn whole and the canvas above determines how much of it is visible.
 - **Edges.** At scales that are not whole numbers, the picture also extends under the window pixel at the edge of its hole, because the canvas blends that pixel with what is below. Without this, every logo had a dark outline.
-- **Cost.** It costs about as much as drawing the picture at canvas size. The presenter keeps one texture for each visible picture.
+- **Cost.** It costs about as much as drawing the picture at canvas size. The presenter keeps one texture for each visible picture. Pictures that were just read are sent to it one per frame before they are drawn (`ArtBook::take_fresh`, `Presenter::prepare`), and the texture of a picture nobody has any more is reused for the next one of its size, as in animations.
 
 Pictures with a transparent background (`Image::see_through`: more than a corner is transparent, checked once) follow one rule, in `Canvas::fine`: they are drawn on the canvas with their alpha, never as a hole. In a hole, what shows through the picture (the glass of the panel, the dock's blur) would be black. Since the rule is in one place, every screen that shows a picture gets it right: orbs, the dock and the picture that flies to the loading screen. `cover_fit` keeps the alpha for it.
 
@@ -238,7 +247,7 @@ The wallpaper has its own page in the settings (`OwnPage`). It accepts files cho
 
 The panel material (`Look::material`, on the visuals page) can be solid, frosted or liquid. Glass is also drawn below the canvas. `draw_panel` makes the panel more transparent (`clear_glass`) and registers its shape and visible area with the canvas (`Canvas::glass`). `keep`, `restore` and `stretch` carry this data along with fine pictures, and `flatten` clears both.
 
-The presenter draws the backdrop again at half the window size, blurs it with a gaussian along the rows and columns, and shows it in the shape of each panel (`kGlass`):
+The presenter draws the backdrop again at half the window size, blurs it with a gaussian along the rows and columns, and shows it in the shape of each panel (`kGlass`). Only the area the panels show is blurred, with what the blur and the refraction read around it, so a small panel over a game doesn't cost a whole window:
 
 - **Frosted** glass shows the blurred backdrop as it is.
 - **Liquid** glass also bends it at the rim, which is shaped like a dome: the closer to the edge, the further inside the backdrop is sampled, with the colours slightly separated. The rim is lit from the top left and shaded on the opposite side, using the panel shadow setting (`Look::shadow`) for both.
@@ -263,6 +272,7 @@ The shared data folder contains:
 | Folder | Contents |
 |---|---|
 | `covers` | One folder per system |
+| `not-discs` | The `.bin` files of the game folders that are not discs, so they are only opened once |
 | `media` | Media from iiDB and LaunchBox: one folder per system, with one per game |
 | `art` | Pictures and sounds the player imported for a game |
 | `cores` | Emulator cores |
@@ -497,7 +507,8 @@ With a window, an `ArtBook` thread reads pictures one at a time:
 
 - Screens request in advance what they will show (`ahead`): the first page for the home, everything for the library. Anything a frame needs goes first.
 - Until a picture is ready, `image` returns null. `arrived` then increases and the screens regenerate their pictures. It increases only for pictures a frame was waiting for.
-- What was read is taken once per frame (`ArtBook::update`), not when a screen asks for a picture: a screen keeps what it drew, and would never ask again.
+- Scaling pictures to the size they are shown at is what made screens stutter as they opened. `ArtBook::fitted` keeps the results between screens (up to 8 MB). The thread also makes the ones of the library (`kOrbPicture`) for every picture it reads, and those of the pages beside the one shown on the home (`fit_ahead`, `Home::prepare`).
+- What was read is taken once per frame, up to three pictures (`ArtBook::update`), not when a screen asks for a picture: a screen keeps what it drew, and would never ask again.
 - While a picture is read (`ArtBook::awaits`) its game is a quiet colour, not what a game without a picture shows, and in the library it then fades in. Otherwise every game would flash on the way.
 - Screens that keep things by the number of a game drop them in `reload`, since a game that arrives changes the numbers.
 - The thread owns only its queue and the pictures it has read. The main thread owns the cache. Above 64 pictures, the least recently requested one that no screen is using is removed. A picture requested in this frame or the last one (`ArtBook::update`) is never removed, even above the limit. Many screens draw a copy of it, so a rescan would otherwise remove pictures that are on screen, and tiles and the wallpaper would flicker while they are read again. Media tiles also hold theirs while a popup covers them (`MediaShown::held`).
