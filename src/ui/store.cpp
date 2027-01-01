@@ -282,6 +282,7 @@ public:
         scroll_ = follow(scroll_, roll_.to(at, to), dt, 16), focus_x_ = follow(focus_x_, x, dt, 22), focus_y_ = follow(focus_y_, y, dt, 22);
         const std::vector<Tab> tabs = tabs_of(app);
         tab_y_ = follow(tab_y_, float(tab_y(tabs, tab_at(tabs), app.canvas.w() < 480, pitch_)), dt, 22);
+        tabs_scroll_ = follow(tabs_scroll_, tabs_roll_.to(tab_at(tabs), tabs_to_), dt, 16);
     }
 
     void draw(App& app, Canvas& c) override {
@@ -475,12 +476,22 @@ private:
         const std::vector<Tab> tabs = tabs_of(app);
         const int chosen = tab_at(tabs), inset = narrow ? 4 : 8;
         pitch_ = pitch_in(tabs, r.h, narrow);
+        // The button of the downloads always has its place. In a short window the categories scroll above it.
+        const Rect foot{r.x + inset, r.bottom() - inset - kFoot, r.w - 2 * inset, kFoot}, pages = narrow ? Rect{r.x + 1, foot.y + 3, r.w - 2, kFoot} : foot;
+        const Rect list{r.x + 1, r.y + 1, r.w - 2, pages.y - 4 - r.y};
+        const int most = std::max(0, inset - 1 + tab_y(tabs, int(tabs.size()) - 1, narrow, pitch_) + high + 4 - list.h);
+        const float there = float(tab_y(tabs, chosen, narrow, pitch_));
+        tabs_to_ = std::clamp(app.spots.leads() ? std::clamp(tabs_scroll_, there + float(pitch_ + inset - list.h), there) : there - float(list.h - pitch_) / 2, 0.f, float(most));
+        if (tabs_snap_) tabs_scroll_ = tabs_to_, tabs_snap_ = false;
+        const int moved = std::min(most, int(std::lround(tabs_scroll_)));
+        const Rect was = c.clip();
+        if (most) tabs_roll_.area(app, c, list, 1, float(most), tabs_scroll_), tabs_melt_.keep(c, list), c.set_clip(intersect(list, was));
         const int high = pitch_ - 3;
         draw_panel(app, c, r);
         for (int i = 0; i < int(tabs.size()); ++i) {
             const Tab& tab = tabs[size_t(i)];
-            const Rect b{r.x + inset, r.y + inset + tab_y(tabs, i, narrow, pitch_), r.w - 2 * inset, high};
-            if (b.bottom() > r.bottom() - inset) break;
+            const Rect b{r.x + inset, r.y + inset + tab_y(tabs, i, narrow, pitch_) - moved, r.w - 2 * inset, high};
+            if (b.bottom() < list.y || b.y - kHead > list.bottom()) continue;
             const bool under = app.spots.add(c, b.grown(1), nullptr, [this, tab, i](App& app) {
                 if (downloads_ || i != tab_at(tabs_of(app))) open_tab(tab), page_t_ = 0;
                 downloads_ = false, on_tabs_ = items(app).empty(), app.mixer.sfx("ok");
@@ -507,10 +518,10 @@ private:
             c.text(b.x + 21, b.y + (b.h - 5) / 2, ellipsis(tab_name(tab), right - b.x - 21), ink);
         }
         if (on_tabs_ && !downloads_)
-            draw_focus(app, c, {r.x + inset, r.y + inset + int(std::lround(tab_y_)), r.w - 2 * inset, high}, app.look.panel(),
+            draw_focus(app, c, {r.x + inset, r.y + inset + int(std::lround(tab_y_)) - moved, r.w - 2 * inset, high}, app.look.panel(),
                        0.35f + 0.65f * std::min(1.f, changed_ * 6));
-        const Rect pages{r.x + inset, r.bottom() - inset - kFoot, r.w - 2 * inset, kFoot};
-        draw_pages(app, c, narrow ? Rect{r.x + 1, pages.y + 3, r.w - 2, kFoot} : pages, r.y + inset + tab_y(tabs, int(tabs.size()) - 1, narrow, pitch_) + high + 6, narrow);
+        if (most) c.set_clip(was), tabs_melt_.draw(c, moved, most - moved);
+        draw_pages(app, c, pages, narrow);
     }
 
     void turn_pages(float dt) {
@@ -522,8 +533,7 @@ private:
         }
     }
 
-    void draw_pages(App& app, Canvas& c, const Rect& r, int above, bool narrow) {
-        if (r.y < above) return;
+    void draw_pages(App& app, Canvas& c, const Rect& r, bool narrow) {
         constexpr int kSmall = 31, kBetween = 3;
         const Store& store = app.store;
         int newer = 0, bring = 0;
@@ -1015,7 +1025,7 @@ private:
     };
     std::map<std::string, Thing> things_;
     Entrance entrance_;
-    EdgeMelt melt_;
+    EdgeMelt melt_, tabs_melt_;
     Canvas layer_;
     bool asking_ = false;
     std::string asked_;
@@ -1033,8 +1043,9 @@ private:
     bool downloads_ = false;
     int row_ = 0;
     bool row_snap_ = true;
-    float row_scroll_ = 0, row_to_ = 0;
-    ListRoll roll_, row_roll_;
+    float row_scroll_ = 0, row_to_ = 0, tabs_scroll_ = 0, tabs_to_ = 0;
+    bool tabs_snap_ = true;
+    ListRoll roll_, row_roll_, tabs_roll_;
     static constexpr float kPageTurn = 0.32f;
     float page_t_ = 1, pages_k_ = 0, pages_v_ = 0;
     std::string coming_;
