@@ -18,7 +18,7 @@ namespace catui {
 namespace {
 
 constexpr Color kSavesColor = rgb(0x14a89a);
-constexpr int kCellH = 88, kCellMost = 104, kSmall = 48, kSee = 80, kBig = 104, kBigSee = 176, kInfo = 34, kRow = 36, kFace = 32, kCloudRow = 25;
+constexpr int kCellLeast = 88, kCellMost = 104, kSmall = 48, kSee = 80, kBig = 104, kBigSee = 176, kInfo = 34, kRow = 36, kFace = 32, kCloudRow = 25;
 constexpr float kWidest = 62, kOpen = 0.42f, kClose = 0.18f;
 
 class SavesScreen final : public Screen {
@@ -214,17 +214,19 @@ private:
         const Rect area{body.x + 10, body.y + kCloudRow + 4, body.w - 20, body.h - kInfo - kCloudRow - 4};
         columns_ = std::max(2, area.w / 92);
         const int cell_w = std::min(kCellMost, area.w / columns_), left = area.x + (area.w - cell_w * columns_) / 2, lines = (n + columns_ - 1) / columns_;
-        seen_ = std::max(1, area.h / kCellH);
-        const int above = int(std::lround(scroll_ * kCellH)), below = std::max(0, lines * kCellH - area.h - above);
+        // Only whole rows are seen.
+        seen_ = std::max(1, area.h / kCellLeast);
+        const int cell_h = std::max(kCellLeast, area.h / seen_);
+        const int above = int(std::lround(scroll_ * cell_h)), below = std::max(0, lines * cell_h - area.h - above);
         const Rect clip{body.x + 1, area.y - 3, body.w - 2, area.bottom() - area.y + 3}, was = c.clip();
-        if (!inspecting_) roll_.area(app, c, clip, kCellH, float(lines * kCellH - area.h) / kCellH, scroll_);
+        if (!inspecting_) roll_.area(app, c, clip, cell_h, float(lines * cell_h - area.h) / cell_h, scroll_);
         melt_.keep(c, clip);
         c.set_clip(intersect(was, clip));
         Rect of = from_;
         for (int pass = 0; pass < 2; ++pass)
             for (int i = 0; i < n; ++i) {
                 if ((i == at_) != (pass == 1)) continue;
-                const Rect cell{left + i % columns_ * cell_w, area.y + i / columns_ * kCellH - above, cell_w, kCellH};
+                const Rect cell{left + i % columns_ * cell_w, area.y + i / columns_ * cell_h - above, cell_w, cell_h};
                 if (cell.bottom() < clip.y || cell.y > clip.bottom()) continue;
                 if (!inspecting_) app.spots.pick(c, cell, at_, i, [this](App&) { held_ = 0; });
                 const float in = std::clamp((came_ - 0.05f - 0.035f * float(std::min(i, 16))) / 0.38f, 0.f, 1.f);
@@ -232,12 +234,12 @@ private:
                 const Image& picture = thing(app, i).seen(kSee, kWidest, time_);
                 const float near = items_[size_t(i)].thing.near();
                 const float drift = still() ? 0 : std::sin(time_ * 1.7f + float(i) * 1.9f);
-                const int cx = cell.cx(), lift = int(std::lround(near * 5 + drift * (1 + near) - (1 - ease_back(in, app.look.bounce)) * 30));
-                const int cy = cell.y + 36;
+                const int cx = cell.cx(), down = (cell_h - kCellLeast) / 2, lift = int(std::lround(near * 5 + drift * (1 + near) - (1 - ease_back(in, app.look.bounce)) * 30));
+                const int cy = cell.y + down + 36;
                 if (i == without) of = {cx, cy - lift, kSee, kSee};
                 else c.blend(picture, cx - kSee / 2, cy - lift - kSee / 2, in);
                 const std::string name = ellipsis(all_[size_t(i)].name, cell_w - 8, Font::Thin);
-                c.text(cx - Canvas::text_width(name, Font::Thin) / 2, cell.y + 77, name, see_through(mix(t.dim, t.text, near), in), Font::Thin);
+                c.text(cx - Canvas::text_width(name, Font::Thin) / 2, cell.y + down + 77, name, see_through(mix(t.dim, t.text, near), in), Font::Thin);
             }
         c.set_clip(was);
         melt_.draw(c, above, below), draw_more_beside(app, c, area.right() - 8, body.right(), clip.grown(-4), above, below);
@@ -282,7 +284,7 @@ private:
         const int fw = Canvas::text_width(free), ow = wide ? Canvas::text_width(of) : 0, label = wide ? Canvas::text_width(tr("nuvem", "cloud")) + 12 : 0;
         if (wide) c.text(after, mid - 2, tr("nuvem", "cloud"), t.text);
         c.text(right - ow - fw, mid - 2, free, t.text);
-        if (wide) c.text(right - ow, mid - 2, of, t.dim);
+        if (wide) c.text(right - ow, mid - 2, of, mix(t.dim, t.text, 0.35f));
         const Rect bar{after + label, mid - 3, right - ow - fw - 12 - after - label, 6};
         if (bar.w < 24) return;
         c.fill_round(bar, mix(t.panel, t.text, 0.14f), 3);
