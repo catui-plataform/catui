@@ -46,7 +46,7 @@ Some features need the internet. This page explains what each one sends, who rec
 | | |
 |---|---|
 | **When** | Only if you use an account, when you change something |
-| **What is sent** | Your settings, including your iiDB key; your wallpaper; your home and profile page as you arranged them, with the names of the games on them. An image from iiDB or LaunchBox is sent only as its address. Your own images are sent as small copies, without the name of the file. A GIF or a video of yours used as wallpaper is sent as a small copy without sound, of up to 20 seconds |
+| **What is sent** | Your settings, including your iiDB key; your wallpaper; your home and profile page as you arranged them, with the names of the games on them; how long and when you last played each console game, on each device, with a random number for the device. An image from iiDB or LaunchBox is sent only as its address. Your own images are sent as small copies, without the name of the file. A GIF or a video of yours used as wallpaper is sent as a small copy without sound, of up to 20 seconds |
 | **Who receives it** | Only the CATui server, which gives it to the devices where you sign in to your account. Your friends never receive it |
 | **What is kept** | The last version, until you change it or delete the account |
 

@@ -16,7 +16,7 @@
 namespace catui {
 namespace {
 
-constexpr const char* kNames[] = {"settings", "home", "page"};
+constexpr const char* kNames[] = {"settings", "home", "page", "played"};
 #if defined(_WIN32)
 constexpr const char* kDevice = "windows";
 #elif defined(__ANDROID__)
@@ -132,7 +132,7 @@ void AccountSync::open(App& app) {
     of_ = of, step_ = Step::Idle, versions_.clear(), wanted_.clear(), job_.stop(), bringing_.clear();
     shrinking_.stop(), packing_.reset(), joining_.reset(), missing_.clear(), paper_failed_.clear();
     state_ = read_kept(state_file());
-    if (std::as_const(state_)["of"].str_or("") != address) state_ = Json::object(), state_["of"] = address;
+    if (std::as_const(state_)["of"].str_or("") != address) state_ = Json::object(), state_["of"] = address, app.play_log.take({});
     std::error_code ec;
     for (const auto& [address_of_it, own] : std::as_const(state_)["own"].obj())
         if (own["taken"].as_bool() && !fs::exists(own["file"].str_or(""), ec)) wanted_.push_back(address_of_it);
@@ -152,6 +152,7 @@ void AccountSync::update(App& app) {
     // wait for the player to stop changing things
     if (layouts_ != HomeLayout::changes()) layouts_ = HomeLayout::changes(), due_[Home] = due_[Page] = true, quiet_ = std::max(quiet_, app.time + kSettle);
     if (settings_ != app.settings.changes) settings_ = app.settings.changes, due_[Settings] = true, quiet_ = std::max(quiet_, app.time + kSettle);
+    if (played_ != app.play_log.changes()) played_ = app.play_log.changes(), due_[Played] = true;
     if (screen_ != screen) due_[Page] |= screen_ == "profile", screen_ = screen;  // Its cover may have changed.
     hear(app), bring(app);
     if (paper_waits_) wear_wallpaper(app);
@@ -180,12 +181,12 @@ void AccountSync::update(App& app) {
     }
     if (step_ == Step::Take || step_ == Step::Keep) return app.time - since_ > kAnswer ? idle(app.time + kAgain) : void();
     if (step_ != Step::Idle || app.time < quiet_) return;
-    for (const Doc doc : {Settings, Home, Page}) {
-        if (!due_[doc]) continue;
+    for (const Doc doc : {Settings, Played, Home, Page}) {
+        if (!due_[doc] || !versions_.contains(kNames[doc])) continue;
         // Don't replace what the player is changing. Settings can still be sent if there is nothing new to take.
         // Only send the wallpaper they stay with.
         if (doc == Settings && screen == "settings" && wallpaper_unknown(app)) continue;
-        if (doc == Settings ? screen == "settings" && outdated(doc) : (screen == "home" || screen == "profile") && app.screen().goes_back()) continue;
+        if (doc == Settings ? screen == "settings" && outdated(doc) : doc != Played && (screen == "home" || screen == "profile") && app.screen().goes_back()) continue;
         if (doc != Settings && app.library.scanning()) continue;
         return begin(app, doc);
     }
@@ -201,6 +202,14 @@ void AccountSync::begin(App& app, Doc doc) {
     due_[doc] = false, doc_ = doc, since_ = app.time;
     const Json& known = std::as_const(state_)[kNames[doc]];
     const int theirs = versions_[kNames[doc]], mine = int(known["version"].as_int());
+    if (doc == Played) {
+        if (outdated(doc)) return step_ = Step::Take, app.friends.ask_saved(Json(Json::Object{{"type", "take"}, {"what", kNames[doc]}}));
+        data_ = app.play_log.shared(app.library, known["data"]), pieces_.clear();
+        played_ = app.play_log.changes();
+        if (data_.dump() == known["data"].dump() || !data_.size()) return;
+        if (data_.dump().size() > kMostData) return log("account: the time played doesn't fit");
+        return keep(app);
+    }
     std::error_code ec;
     bool changed;
     if (doc == Settings) {
@@ -256,6 +265,13 @@ void AccountSync::hear(App& app) {
         if ((step_ != Step::Take && step_ != Step::Keep) || j["what"].str_or("") != kNames[doc_]) continue;
         const int version = int(j["version"].as_int());
         versions_[kNames[doc_]] = version;
+        if (doc_ == Played) {
+            Json& known = state_[kNames[doc_]];
+            known = Json::object(), known["version"] = version, known["data"] = clone(type == "took" ? j["data"] : data_);
+            app.play_log.take(known["data"]), due_[Played] = type == "took";
+            save(), idle(app.time);
+            continue;
+        }
         if (type == "took") {
             idle(app.time);
             if (doc_ == Settings && (app.on("settings") || wallpaper_unknown(app))) due_[doc_] = true;

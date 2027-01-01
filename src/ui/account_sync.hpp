@@ -1,4 +1,4 @@
-// Keeps the settings, the home and the profile page in the account of the player, so they are the
+// Keeps the settings, the home, the profile page and the time played in the account of the player, so they are the
 // same on all of their devices and survive a new installation (docs/architecture.md, Account sync).
 // Games are kept by console and name, images as the URL of the service they came from. Only custom
 // images are uploaded, scaled down.
@@ -25,7 +25,7 @@ public:
     void update(App& app);  // Call once per frame, while the account is connected.
 
 private:
-    enum Doc { Settings, Home, Page, Count };
+    enum Doc { Settings, Home, Page, Played, Count };
     enum class Step { Idle, Take, Gather, Keep, Send };
     // An image of the layout being uploaded. `at` is the object or array that gets its address.
     struct Picture {
@@ -75,7 +75,7 @@ private:
     Json state_;  // synced.json
     std::map<std::string, int> versions_;
     bool due_[Count] = {};
-    unsigned layouts_ = 0, settings_ = 0;
+    unsigned layouts_ = 0, settings_ = 0, played_ = 0;
     std::string screen_;
     Step step_ = Step::Idle;
     Doc doc_ = Settings;
