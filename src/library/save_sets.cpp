@@ -57,6 +57,15 @@ bool save_set_shared(const std::string& name) {
     return name.starts_with("emulators/pcsx2/") || name.starts_with("ps1/pcsx-card") || name.starts_with("dreamcast/vmu_save") || name.starts_with("gamecube/MemoryCard");
 }
 
+std::string save_set_number(const std::string& name) {
+    const std::string console = save_set_console(name), last = lower(name.substr(name.rfind('/') + 1));
+    if (name.starts_with("emulators/")) return console == "ps2" ? "" : console == "ps3" ? last.substr(0, 9) : last;
+    if (console == "psp") return last;
+    if (console == "3ds" || console == "wii") return last.starts_with("title-") && last.size() == 22 ? last.substr(console == "wii" ? 14 : 6) : "";
+    const size_t at = last.find('-');  // 01-GZLE-gczelda
+    return console == "gamecube" && at != std::string::npos && last.find('-', at + 1) == at + 5 ? last.substr(at + 1, 4) : "";
+}
+
 bool save_set_tells_game(const std::string& name) { return !save_set_shared(name) && (name.starts_with("emulators/") || has_one_file(name.substr(0, name.find('/')))); }
 
 // The server refuses what doesn't follow the same rules (save_rules.js there), so they change together.

@@ -31,7 +31,6 @@ std::string text_of(const fs::path& p) {
     const std::u8string text = p.u8string();
     return {text.begin(), text.end()};
 }
-std::string part_of(const std::string& name) { return name.substr(name.rfind('/') + 1); }
 // Eden and its forks run the games of both.
 bool same_console(const std::string& a, const std::string& b) { return a.substr(0, 6) == b.substr(0, 6); }
 
@@ -205,7 +204,7 @@ void CloudSaves::begin(App& app) {
         }
         for (const Game& g : games) {
             const std::string console = g.system ? g.system->id : "";
-            if (console != "ps3" && console != "ps4" && console != "wiiu" && !console.starts_with("switch")) continue;
+            if (console == "ps2") continue;  // Its cards are of all of its games.
             auto [it, added] = known_numbers_.try_emplace(g.path.string());
             if (added) it->second = lower(console_number(g));
             if (!it->second.empty()) work->numbers.push_back({console, it->second, g.path.string()});
@@ -218,9 +217,9 @@ std::vector<std::string> CloudSaves::owners(const std::string& name) const {
     std::vector<std::string> out;
     if (save_set_shared(name)) return out;
     if (const auto it = stems_.find(name); it != stems_.end()) out.push_back(it->second);
-    const std::string console = save_set_console(name), id = lower(part_of(name));
+    const std::string console = save_set_console(name), number = save_set_number(name);
     for (const Number& n : numbers_)
-        if (name.starts_with("emulators/") && same_console(n.console, console) && id.starts_with(n.number)) out.push_back(n.game);
+        if (!number.empty() && same_console(n.console, console) && number == n.number) out.push_back(n.game);
     for (const auto& [game, names] : state_["games"].obj())
         if (names.is_array() && std::any_of(names.arr().begin(), names.arr().end(), [&](const Json& one) { return one.str_or("") == name; })) out.push_back(game);
     return out;

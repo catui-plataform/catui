@@ -298,7 +298,8 @@ private:
 };
 
 // Serial number of a game: title ID on Switch, SLUS-20312 on PS2, BLUS30001 and CUSA00001 on PS3
-// and PS4, and the last 8 digits of the title ID on Wii U. Empty if unknown. Reads from the file.
+// and PS4, and the last 8 digits of the title ID on Wii U. The title ID on 3DS, ULUS10041 on PSP, and the
+// four letters of GameCube and Wii discs, in hex on Wii. Empty if unknown. Reads from the file.
 std::string console_number(const Game& game);
 std::string clean_name(std::string file);  // "Zelda, The (USA)" -> "The Zelda"
 

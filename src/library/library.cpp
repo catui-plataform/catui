@@ -5,6 +5,7 @@
 #include "core/profiles.hpp"
 #include "core/windows_program.hpp"
 #include "library/art.hpp"
+#include "library/chd.hpp"
 #include "library/emulators.hpp"
 #include "library/media.hpp"
 #include "library/program_icon.hpp"
@@ -247,17 +248,19 @@ static uint32_t le32(const std::string& b, size_t at) {
 
 static uint32_t be32(const std::string& b, size_t at) { return SDL_Swap32(le32(b, at)); }
 
-// Reads the ISO 9660 sectors of a disc image: plain (.iso), raw (.bin) or compressed (.cso).
+// Reads the ISO 9660 sectors of a disc image: plain (.iso), raw (.bin) or compressed (.cso, .chd).
 class DiscReader {
 public:
     explicit DiscReader(std::ifstream in) : in_(std::move(in)) {
         in_.clear();
         const std::string head = read_at(in_, 0, 24);
-        if (head.compare(0, 4, "CISO") == 0) block_ = le32(head, 16), align_ = head.size() > 21 ? uint8_t(head[21]) : 0;
+        if (Chd::is(head)) chd_ = std::make_unique<Chd>(in_);
+        else if (head.compare(0, 4, "CISO") == 0) block_ = le32(head, 16), align_ = head.size() > 21 ? uint8_t(head[21]) : 0;
         else if (head.compare(0, 12, std::string("\0\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\0", 12)) == 0) raw_ = head.size() > 15 && head[15] == 2 ? 24 : 16;
     }
     bool iso() { return sector(16).compare(0, 6, "\1CD001") == 0; }
     std::string sector(uint32_t n) {
+        if (chd_) return chd_->sector(n);
         if (raw_) return read_at(in_, uint64_t(n) * 2352 + uint64_t(raw_), 2048);
         if (!block_) return read_at(in_, uint64_t(n) * 2048, 2048);
         if (block_ != 2048) return "";
@@ -297,6 +300,7 @@ public:
 
 private:
     std::ifstream in_;
+    std::unique_ptr<Chd> chd_;
     uint32_t block_ = 0;
     int align_ = 0, raw_ = 0;  // raw_: where the data of a raw sector starts.
 };
@@ -412,6 +416,29 @@ std::string console_number(const Game& game) {
         for (size_t i = at; at != std::string::npos && i < boot.size() && boot[i] != ';' && boot[i] != '\n'; ++i)
             if (std::isalnum(uint8_t(boot[i]))) id += boot[i];
         return id.size() == 9 ? id.substr(0, 4) + "-" + id.substr(4) : "";
+    }
+    if (console == "psp") {  // ULUS-10041|...
+        std::string id = DiscReader(std::ifstream(game.path, std::ios::binary)).find("UMD_DATA.BIN", 32);
+        id = id.substr(0, id.find('|')), std::erase(id, '-');
+        return id.size() == 9 ? id : "";
+    }
+    if (console == "3ds") {  // The title ID, backwards: of the cartridge (NCSD) or of the program (NCCH).
+        std::ifstream in(game.path, std::ios::binary);
+        const std::string head = read_at(in, 0x100, 0x20), kind = head.substr(0, 4);
+        const size_t at = kind == "NCSD" ? 8 : kind == "NCCH" ? 0x18 : 0;
+        char title[17];
+        std::snprintf(title, sizeof title, "%08x%08x", le32(head, at + 4), le32(head, at));
+        return at && head.size() == 0x20 ? title : "";
+    }
+    if (console == "gamecube" || console == "wii") {  // Four letters, as numbers in the folders of the Wii.
+        std::ifstream in(game.path, std::ios::binary);
+        const std::string head = read_at(in, 0, 0x208), kind = head.substr(0, 4);
+        const std::string id = head.size() < 0x208 ? "" : head.substr(kind == "WBFS" ? 0x200 : kind == "RVZ\1" || kind == "WIA\1" ? 0x58 : 0, 4);
+        if (id.empty() || !std::all_of(id.begin(), id.end(), [](char c) { return std::isalnum(uint8_t(c)); })) return "";
+        if (console == "gamecube") return id;
+        char letters[9];
+        std::snprintf(letters, sizeof letters, "%08x", be32(id, 0));
+        return letters;
     }
     if (console == "ps3" || console == "ps4") {
         const fs::path folder = game.path.parent_path();

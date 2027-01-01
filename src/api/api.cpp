@@ -285,6 +285,16 @@ const std::vector<Command>& commands() {
                          text += g.name + " // " + (g.system ? g.system->name : "?") + (g.missing().empty() ? "" : " // " + g.missing()) + " // " + g.path.string() + "\n";
              return Reply{true, text.empty() ? "no game" : text, {}};
          }},
+        {"saves", "The saves found: game // system // name of each save. A game that is not in the library has no path at the end.", {},
+         [](Host& h, const Json&) {
+             std::string text;
+             for (const GameSaves& g : find_saves(ready_saves(h.app.library))) {
+                 text += g.name + " // " + (g.system ? g.system->id : "?");
+                 for (const Save& s : g.saves) text += " // " + (s.name.empty() ? std::string("save") : s.name) + " " + std::to_string(s.bytes);
+                 text += (g.game.empty() ? "" : " // " + g.game.string()) + "\n";
+             }
+             return Reply{true, text.empty() ? "no saves" : text, {}};
+         }},
         {"open", "Plays a game: a path, or a part of its name.", {{"game", "string", "path or name"}},
          [](Host& h, const Json& a) {
              const Game* game = find_game(h.app.library, a["game"].str_or(""));

@@ -35,6 +35,8 @@ std::string save_set_console(const std::string& name);  // System::id
 bool save_set_shared(const std::string& name);
 // The name has the file or the serial number of the game. On the other consoles nothing says which one it is.
 bool save_set_tells_game(const std::string& name);
+// Number of the game it's of, as in console_number but in lower case. Empty if the name doesn't have it.
+std::string save_set_number(const std::string& name);
 // These read the disk, so run them in a thread.
 std::vector<SaveSet> save_sets();
 // Hash of the contents, the same on every device. Empty if a file can't be read.

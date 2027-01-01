@@ -1,12 +1,15 @@
 #include "library/saves.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstring>
+#include <fstream>
 #include <map>
 
 #include "core/profiles.hpp"
 #include "library/emulators.hpp"
+#include "library/save_sets.hpp"
 
 namespace catui {
 namespace {
@@ -234,6 +237,18 @@ std::string ps2_title(const std::vector<uint8_t>& icon) {
     return out;
 }
 
+// A card of the PS1 that was only formatted.
+bool is_empty_card(const fs::path& file) {
+    std::error_code ec;
+    if (fs::file_size(file, ec) != 128 * 1024 || ec) return false;
+    std::ifstream in(file, std::ios::binary);
+    std::array<char, 16 * 128> index{};
+    if (!in.read(index.data(), std::streamsize(index.size())) || index[0] != 'M' || index[1] != 'C') return false;
+    for (size_t i = 1; i < 16; ++i)
+        if (uint8_t(index[i * 128]) == 0x51) return false;  // The first block of a save.
+    return true;
+}
+
 std::string between(const std::string& s, const std::string& from, const std::string& to) {
     const size_t a = s.find(from);
     if (a == std::string::npos) return "";
@@ -306,7 +321,7 @@ std::vector<Game> ready_saves(const Library& library) {
     for (const std::vector<Game>* list : {&library.games(), &library.waiting()})
         for (const Game& g : *list) {
             Game copy;
-            copy.name = g.name, copy.path = g.path, copy.system = g.system, copy.core = g.core, copy.emulator = g.emulator, copy.emulator_id = g.emulator_id;
+            copy.name = g.name, copy.path = g.path, copy.system = g.system, copy.core = g.core, copy.core_id = g.core_id, copy.emulator = g.emulator, copy.emulator_id = g.emulator_id;
             out.push_back(std::move(copy));
         }
     return out;
@@ -319,8 +334,20 @@ std::vector<GameSaves> find_saves(const std::vector<Game>& games) {
             if (id == s.id) return &s;
         return nullptr;
     };
-    auto put = [&](const Game* game, const System* of, const std::string& name, Save save) {
+    // number: of a game without a name, which is only told apart by it.
+    std::map<std::string, std::string> numbered_names;
+    auto put = [&](const Game* game, const System* of, std::string name, Save save, const std::string& number = "") {
         const fs::path path = game ? game->path : fs::path();
+        if (!game && name.empty()) {
+            const std::string plain_name = tr("jogo de ", "game of ") + lower(of ? of->tag : "?");
+            auto [it, added] = numbered_names.try_emplace(std::string(of ? of->id : "") + number);
+            if (added) {
+                const auto same = std::count_if(numbered_names.begin(), numbered_names.end(), [&](const auto& n) { return n.second.starts_with(plain_name); });
+                it->second = plain_name + (same ? " (" + std::to_string(same + 1) + ")" : "");
+            }
+            name = it->second;
+            if (save.name.empty()) save.name = number;
+        }
         auto it = std::find_if(all.begin(), all.end(), [&](const GameSaves& g) { return game ? g.game == path : g.game.empty() && g.system == of && g.name == name; });
         if (it == all.end()) all.push_back({game ? game->name : name, game ? game->system : of, path}), it = all.end() - 1;
         it->bytes += save.bytes, it->time = std::max(it->time, save.time), it->saves.push_back(std::move(save));
@@ -347,6 +374,7 @@ std::vector<GameSaves> find_saves(const std::vector<Game>& games) {
                 // Screenshots are handled along with their state.
                 if (!fs::is_regular_file(file, ec) || file.extension() == ".png") continue;
                 std::string stem = file.stem().string();
+                if (std::string(of->id) == "ps1" && is_empty_card(file)) continue;
                 int slot = states ? 1 : 0;
                 if (const size_t at = stem.rfind(".slot"); states && at != std::string::npos && at + 6 == stem.size() && std::isdigit(uint8_t(stem[at + 5]))) slot = stem[at + 5] - '0', stem.resize(at);
                 Save& s = found[{stem, slot}];
@@ -356,7 +384,8 @@ std::vector<GameSaves> find_saves(const std::vector<Game>& games) {
             }
             for (auto& [of_game, save] : found) {
                 const auto it = stems.find({of->id, of_game.first});
-                put(it == stems.end() ? nullptr : it->second, of, clean_name(of_game.first), std::move(save));
+                const std::string card = save_set_shared(std::string(of->id) + "/" + of_game.first) ? of_game.first.substr(of_game.first.find_last_not_of("0123456789ABCD") + 1) : "";
+                put(it == stems.end() ? nullptr : it->second, of, card.empty() ? clean_name(of_game.first) : tr("cartão de memória ", "memory card ") + card, std::move(save));
             }
         }
 
@@ -364,7 +393,7 @@ std::vector<GameSaves> find_saves(const std::vector<Game>& games) {
     // By console, since Eden and its forks run the same games.
     std::map<std::pair<std::string, std::string>, const Game*> numbers;
     for (const Game& g : games)
-        if (g.system && (g.emulated() || core_files(g.core_id)))
+        if (g.system)
             if (const std::string id = upper(console_number(g)); !id.empty()) numbers[{std::string(g.system->id).substr(0, 6), id}] = &g;
     auto numbered = [&](const char* console, const std::string& id) -> const Game* {
         const auto it = numbers.find({std::string(console).substr(0, 6), upper(id)});
@@ -392,8 +421,8 @@ std::vector<GameSaves> find_saves(const std::vector<Game>& games) {
             // The folder name contains the serial number, like BASLUS-20312.
             const std::string id = e.name.size() >= 12 && e.name[6] == '-' ? e.name.substr(2, 10) : "";
             const Game* game = id.empty() ? nullptr : numbered("ps2", id);
-            const std::string called = s.name.empty() ? e.name : s.name;
-            put(game, system("ps2"), called, std::move(s));
+            const std::string called = s.name;
+            put(game, system("ps2"), called, std::move(s), id.empty() ? e.name : id);
         }
     }
     for (const fs::path& folder : inside(folder_of("rpcs3"))) {
@@ -426,7 +455,7 @@ std::vector<GameSaves> find_saves(const std::vector<Game>& games) {
                     if (id.size() != 16) continue;
                     Save s = own("", title);
                     if (!s.bytes) continue;
-                    put(numbered("switch", id), system(later ? "switch2" : "switch"), std::string(tr("jogo ", "game ")) + id, std::move(s));
+                    put(numbered("switch", id), system(later ? "switch2" : "switch"), "", std::move(s), id);
                 }
         }
     for (const fs::path& title : inside(folder_of("cemu"))) {
@@ -436,7 +465,25 @@ std::vector<GameSaves> find_saves(const std::vector<Game>& games) {
         std::string about = read_text(title / "meta" / "meta.xml"), name = between(about, "<shortname_en", "</");
         if (name.empty()) name = between(about, "<longname_en", "</");
         const Game* game = numbered("wiiu", title.filename().string());
-        put(game ? game : named("wiiu", name), system("wiiu"), name.empty() ? std::string(tr("jogo ", "game ")) + title.filename().string() : name, std::move(s));
+        put(game ? game : named("wiiu", name), system("wiiu"), name, std::move(s), title.filename().string());
+    }
+    // Cores that keep the saves as the console does.
+    for (const SaveSet& set : save_sets()) {
+        const std::string console = save_set_console(set.name), number = save_set_number(set.name), last = set.name.substr(set.name.rfind('/') + 1);
+        if ((console != "3ds" && console != "psp" && console != "gamecube" && console != "wii") || last.starts_with("extdata-")) continue;
+        Save s;
+        s.bytes = set.bytes, s.time = set.time;
+        std::string name = save_set_shared(set.name) ? tr("cartão de memória", "memory card") : "";
+        for (const fs::path& file : set.files) {
+            s.paths.push_back(saves_folder() / file);
+            const std::string what = lower(file.filename().string());
+            if (console == "psp" && what == "param.sfo" && name.empty()) {
+                const std::vector<uint8_t> sfo = read_file(s.paths.back()).value_or(std::vector<uint8_t>());
+                name = sfo_text(sfo, "TITLE"), s.name = sfo_text(sfo, "SAVEDATA_TITLE");
+            }
+            if (console == "psp" && what == "icon0.png" && s.picture.empty()) s.picture = s.paths.back();
+        }
+        put(number.empty() ? nullptr : numbered(console.c_str(), number), system(console), name, std::move(s), number.empty() ? last : upper(number));
     }
 
     for (GameSaves& g : all) std::sort(g.saves.begin(), g.saves.end(), [](const Save& a, const Save& b) { return a.time > b.time; });
