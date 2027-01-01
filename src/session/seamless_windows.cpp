@@ -1146,7 +1146,8 @@ public:
     bool start(const Launch& launch, std::string& error, const std::atomic<bool>& abandoned) {
         const Handle job = held(CreateJobObjectW(nullptr, nullptr));
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        // Games can undo the error mode below, and then the message of a crash stays on the screen after they close.
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
         if (!job || !SetInformationJobObject(job.get(), JobObjectExtendedLimitInformation, &limits, sizeof limits)) return error = "job", false;
         shared_ = std::make_shared<Shared>();
         shared_->job = job;
