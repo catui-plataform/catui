@@ -29,6 +29,7 @@
 #else
 #include <cerrno>
 #include <csignal>
+#include <dirent.h>
 #include <fcntl.h>
 #include <sys/file.h>
 #include <sys/mman.h>
@@ -509,6 +510,32 @@ void choose_folder(const fs::path& from) { choose({true, "", "", from}); }
 
 void open_in_system(const std::string& url) {
     if (!SDL_OpenURL(url.c_str())) log("%s: %s", url.c_str(), SDL_GetError());
+}
+
+bool list_folder(const fs::path& folder, const std::function<void(const fs::path::value_type* name, Inside what)>& each) {
+#ifdef _WIN32
+    std::error_code ec;
+    for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code failed;
+        const auto type = it->symlink_status(failed).type();
+        const Inside what = type == fs::file_type::directory ? Inside::Folder : type == fs::file_type::regular ? Inside::File : type == fs::file_type::symlink ? Inside::Link : Inside::Other;
+        each(it->path().filename().c_str(), what);
+    }
+    return !ec;
+#else
+    DIR* const dir = opendir(folder.c_str());
+    if (!dir) return false;
+    while (const dirent* e = readdir(dir)) {
+        const char* const name = e->d_name;
+        if (name[0] == '.' && (!name[1] || (name[1] == '.' && !name[2]))) continue;
+        unsigned char type = e->d_type;
+        if (struct stat s{}; type == DT_UNKNOWN && fstatat(dirfd(dir), name, &s, AT_SYMLINK_NOFOLLOW) == 0)  // Some file systems don't say.
+            type = S_ISDIR(s.st_mode) ? DT_DIR : S_ISREG(s.st_mode) ? DT_REG : S_ISLNK(s.st_mode) ? DT_LNK : DT_UNKNOWN;
+        each(name, type == DT_DIR ? Inside::Folder : type == DT_REG ? Inside::File : type == DT_LNK ? Inside::Link : Inside::Other);
+    }
+    closedir(dir);
+    return true;
+#endif
 }
 
 std::string lower(std::string s) {

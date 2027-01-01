@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -11,6 +12,10 @@ namespace catui {
 namespace fs = std::filesystem;
 
 std::optional<std::vector<uint8_t>> read_file(const fs::path& path);
+// Calls `each` with the name of everything in a folder and what it is, without asking the disk
+// about each file. Much faster than directory_iterator for large folders. False if it can't be read.
+enum class Inside { File, Folder, Link, Other };
+bool list_folder(const fs::path& folder, const std::function<void(const fs::path::value_type* name, Inside what)>& each);
 std::string read_text(const fs::path& path);  // Returns an empty string if the file is missing.
 // flush: make sure it survives a power loss. Slow, so not for the main thread.
 bool write_file(const fs::path& path, const void* data, size_t size, bool flush = false);

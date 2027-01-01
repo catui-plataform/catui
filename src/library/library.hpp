@@ -233,7 +233,7 @@ private:
         const System* system;
     };
     using Folders = std::map<fs::path, std::vector<Found>>;
-    static std::vector<Found> walk(const fs::path& folder, const std::atomic<bool>& stop, const std::atomic<bool>& rest);
+    static std::vector<Found> walk(const fs::path& folder, class NotDiscs& not_discs, const std::atomic<bool>& stop, const std::atomic<bool>& rest);
     void stop_walk();
     void list_games();
     Game made(const fs::path& file, const System& system) const;

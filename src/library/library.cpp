@@ -21,8 +21,10 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <set>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -673,38 +675,114 @@ void Library::forget_options(const std::string& id) {
         if (core.id == id) core_options_.erase(core.path);
 }
 
+// Most files in a large folder have an extension no console uses. Same as lower(extension()), without
+// allocating for each one.
+static bool may_be_game(std::basic_string_view<fs::path::value_type> name) {
+    static const std::unordered_set<std::string> known = [] {
+        std::unordered_set<std::string> all(disc_extensions().begin(), disc_extensions().end());
+        for (const System& s : systems()) all.insert(s.extensions.begin(), s.extensions.end());
+        return all;
+    }();
+    std::string extension;
+    for (size_t i = name.size(); i-- > 0 && extension.size() < 8;) {
+        const auto c = name[i];
+        if (unsigned(c) > 127) return false;
+        extension.insert(extension.begin(), char(std::tolower(int(c))));
+        if (c == '.') return known.count(extension) != 0;
+    }
+    return false;
+}
+
+// The .bin files that aren't discs, so they're only opened once. Some games are folders with
+// thousands of them. Each one is a hash of its path, size and date.
+class NotDiscs {
+public:
+    NotDiscs() {
+        const auto data = read_file(file());
+        if (!data || data->size() < sizeof kVersion || std::memcmp(data->data(), &kVersion, sizeof kVersion) != 0) return;
+        for (size_t at = sizeof kVersion; at + sizeof(uint64_t) <= data->size(); at += sizeof(uint64_t)) {
+            uint64_t mark;
+            std::memcpy(&mark, data->data() + at, sizeof mark), known_.insert(mark);
+        }
+    }
+    static uint64_t mark(const fs::directory_entry& f) {
+        std::error_code ec;
+        const uint64_t about[] = {uint64_t(f.file_size(ec)), uint64_t(f.last_write_time(ec).time_since_epoch().count())};
+        if (ec) return 0;
+        uint64_t h = 0xcbf29ce484222325;
+        auto add = [&](const void* data, size_t size) {
+            for (size_t i = 0; i < size; ++i) h = (h ^ static_cast<const uint8_t*>(data)[i]) * 0x100000001b3;
+        };
+        const auto& path = f.path().native();
+        add(path.data(), path.size() * sizeof path[0]), add(about, sizeof about);
+        return h;
+    }
+    bool has(uint64_t mark) { return mark && known_.count(mark) && (found_.push_back(mark), true); }
+    // Only after reading it, a file that can't be opened now may be a disc later. One with a .cue
+    // file was skipped because of it.
+    void add(uint64_t mark, const fs::path& file) {
+        std::error_code ec;
+        std::ifstream in(file, std::ios::binary);
+        if (mark && read_at(in, 16 * 2352, 1).size() == 1 && !fs::exists(fs::path(file).replace_extension(".cue"), ec)) found_.push_back(mark);
+    }
+    void save() {  // Only the ones that still exist.
+        std::sort(found_.begin(), found_.end()), found_.erase(std::unique(found_.begin(), found_.end()), found_.end());
+        if (found_.size() == known_.size() && std::all_of(found_.begin(), found_.end(), [&](uint64_t m) { return known_.count(m) != 0; })) return;
+        std::vector<uint64_t> all{kVersion};
+        all.insert(all.end(), found_.begin(), found_.end());
+        write_file(file(), all.data(), all.size() * sizeof(uint64_t));
+    }
+
+private:
+    static constexpr uint64_t kVersion = 1;  // Change it when disc_system learns another kind of .bin.
+    static fs::path file() { return data_dir() / "not-discs"; }
+    std::unordered_set<uint64_t> known_;
+    std::vector<uint64_t> found_;
+};
+
 // PC games have thousands of small .bin files
 static bool too_small(const fs::directory_entry& file) {
     std::error_code ec;
     return lower(file.path().extension().string()) == ".bin" && file.file_size(ec) < 17 * 2048 && !ec && lower(file.path().filename().string()) != "eboot.bin";
 }
 
-std::vector<Library::Found> Library::walk(const fs::path& folder, const std::atomic<bool>& stop, const std::atomic<bool>& rest) {
+std::vector<Library::Found> Library::walk(const fs::path& folder, NotDiscs& not_discs, const std::atomic<bool>& stop, const std::atomic<bool>& rest) {
     std::vector<Found> out;
     std::error_code ec;
     int unreadable = 0;
     // not a recursive_directory_iterator, a broken link would end it
     std::vector<fs::path> left{folder};
+#ifdef _WIN32
     std::set<fs::path> seen;
+#endif
     while (!left.empty() && !stop) {
         const fs::path dir = std::move(left.back());
         left.pop_back();
-        // Windows junctions may point to a parent
+#ifdef _WIN32  // Junctions may point to a parent. Links aren't followed on other systems.
         const fs::path real = fs::canonical(dir, ec);
         if (!seen.insert(ec ? dir : real).second) continue;
-        for (fs::directory_iterator it(dir, ec), end; !ec && it != end && !stop; it.increment(ec)) {
+#endif
+        list_folder(dir, [&](const fs::path::value_type* name, Inside what) {
             while (rest && !stop) SDL_Delay(50);
+            if (stop) return;
             // string() throws for some names on Windows
             try {
-                if (it->symlink_status(ec).type() == fs::file_type::directory) {
-                    if (!is_trash(it->path().filename().string())) left.push_back(it->path());
+                if (what == Inside::Folder) {
+                    if (!is_trash(fs::path(name).string())) left.push_back(dir / name);
+                    return;
                 }
-                else if (it->is_regular_file(ec) && !too_small(*it))
-                    if (const System* s = system_of(it->path()); s && !it->path().string().empty()) out.push_back({it->path(), s});
+                if (what == Inside::Other || !may_be_game(name)) return;
+                const fs::directory_entry file(dir / name, ec);
+                if ((what == Inside::Link && !file.is_regular_file(ec)) || too_small(file)) return;
+                const bool bin = lower(file.path().extension().string()) == ".bin" && lower(file.path().filename().string()) != "eboot.bin";
+                const uint64_t mark = bin ? NotDiscs::mark(file) : 0;
+                if (not_discs.has(mark)) return;
+                if (const System* s = system_of(file.path()); s && !file.path().string().empty()) out.push_back({file.path(), s});
+                else if (bin) not_discs.add(mark, file.path());
             } catch (const std::exception&) {
                 ++unreadable;
             }
-        }
+        });
     }
     if (unreadable) log("%s: skipped %d files with invalid names", folder.string().c_str(), unreadable);
     return out;
@@ -727,8 +805,10 @@ void Library::scan(const std::vector<fs::path>& folders, const std::vector<Core>
     walk_rest_ = false;
     walk_ = std::async(std::launch::async, [this, places] {
         Folders out;
+        NotDiscs not_discs;
         for (const fs::path& folder : places)
-            if (!out.count(folder)) out[folder] = walk(folder, walk_stop_, walk_rest_);
+            if (!out.count(folder)) out[folder] = walk(folder, not_discs, walk_stop_, walk_rest_);
+        if (!walk_stop_) not_discs.save();
         return out;
     });
     if (walk_.wait_for(patience) == std::future_status::ready) found_ = walk_.get();
@@ -759,6 +839,16 @@ void Library::relist() {
 void Library::list_games() {
     const auto& [folders, installed, pc_games, proton, chosen] = wanted_;
     pause();
+    // Reading them again would make a frame wait.
+    std::unordered_map<std::string, Image> covers;
+    for (Game& g : games_)
+        if (!g.cover.empty()) covers[g.cover_path().string()] = std::move(g.cover);
+    auto cover_of = [&](const Game& g) {
+        const std::string file = g.cover_path().string();
+        std::error_code ec;
+        const auto it = covers.find(file);
+        return it != covers.end() && !it->second.empty() && fs::exists(file, ec) ? std::move(it->second) : load_image(file);
+    };
     ++scans_, core_failed_.clear();
     games_.clear(), waiting_.clear(), cores_.clear(), places_.clear(), met_.clear(), looked_at_.clear(), ++changes_;
     next_ = media_next_ = 0, media_stop_ = MediaState::Off, launchbox_offline_ = false;
@@ -795,7 +885,7 @@ void Library::list_games() {
                 waiting_.push_back(std::move(g));
                 continue;
             }
-            learn(g), games_.push_back(std::move(g));
+            g.cover = cover_of(g), learn(g), games_.push_back(std::move(g));
         }
     const auto add_pc = [&](const fs::path& exe, const SteamGame* steam) {
         if (!fs::is_regular_file(exe, ec) || !seen.insert(exe.string()).second) return;
@@ -806,7 +896,7 @@ void Library::list_games() {
         g.system = &*std::find_if(systems().begin(), systems().end(), [&](const System& s) { return std::string(s.id) == (windows ? "windows" : "linux"); });
         if (windows) g.proton = proton;
         if (const auto c = chosen.find(exe.string()); c != chosen.end()) run_with(g, c->second);
-        learn(g);
+        g.cover = cover_of(g), learn(g);
         if (windows) g.icon = program_icon(exe);
         games_.push_back(std::move(g));
     };
@@ -836,7 +926,7 @@ Game Library::made(const fs::path& file, const System& system) const {
 }
 
 void Library::learn(Game& g) const {
-    g.cover = load_image(g.cover_path().string());
+    if (g.cover.empty()) g.cover = load_image(g.cover_path().string());
     know(g), note_arrivals(g), wear_art(g, steam_art_);
 }
 
