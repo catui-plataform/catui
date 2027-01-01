@@ -563,7 +563,7 @@ The editor is drawn in the shelf's panel, as part of it. The shelf stays below i
 
 ## Dock
 
-The dock (`ui/dock`) belongs to the app, not to any screen. The menu button opens it (`Act::Menu`): Home on the keyboard, or the Xbox, PS or Home button on a controller, like the home button of a console. Esc is back, and Start belongs to the game. While the dock is open, it receives all input.
+The dock (`ui/dock`) belongs to the app, not to any screen. The menu button opens it (`Act::Menu`): Home on the keyboard, or the Xbox, PS or Home button on a controller, like the home button of a console. Esc is back, and Start belongs to the game. While the dock is open, it receives all input. Its hint is always at the left end of the bar at the bottom of a screen, inside it, with the other hints at the right (`draw_foot`), so the player always knows where it is. In a narrow home the other hints move, not this one.
 
 It has the size, icons and colours of the Godot version: a glass capsule whose selected icon grows 1.3 times and rises out of the bar, with the screen behind it out of focus. It closes the way it opened, while the screen below already responds. The icons are shapes evaluated point by point, so their pixels stay sharp at every size while they grow.
 

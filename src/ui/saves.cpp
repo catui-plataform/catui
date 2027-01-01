@@ -150,10 +150,9 @@ private:
         draw_panel(app, c, main);
         const int high = hints_height(app), foot = main.bottom() - high;
         std::vector<Hint> buttons = hints();
-        if (hints_width(app, buttons) > main.w) std::erase_if(buttons, [](const Hint& h) { return h.act == Act::Left; });
-        add_menu_hint(app, buttons, main.w + 4);
+        if (hints_width(app, buttons) > main.w - menu_width(app)) std::erase_if(buttons, [](const Hint& h) { return h.act == Act::Left; });
         c.fill({main.x + 8, foot - 1, main.w - 16, 1}, mix(t.panel, t.text, 0.12f));
-        draw_hint_row(app, c, buttons, main.right() - hints_width(app, buttons), foot, high);
+        draw_foot(app, c, buttons, {main.x, foot, main.w, high});
     }
 
     void take(App& app, std::vector<GameSaves> found) { found_ = std::move(found), fill(app); }

@@ -1106,7 +1106,9 @@ private:
     void draw_foot(App& app, Canvas& c, const Rect& r) {
         const Theme& t = app.theme();
         draw_panel(app, c, r);
-        int left = r.x + 5;
+        // Choosing a file covers another screen, which has no dock.
+        if (!wanted_) catui::draw_foot(app, c, {}, r);
+        int left = r.x + 5 + (wanted_ ? 0 : menu_width(app));
         auto button = [&](Act act, const char* const* icon, const std::string& text) {
             const bool touch = app.input.touching();
             const int key = touch ? 9 : key_width(app, act), w = key + 15 + Canvas::text_width(text);
@@ -1126,10 +1128,7 @@ private:
         if (focus()) hints.push_back({Act::Edit, tr("marcar", "select")});
         hints.push_back({Act::Back, tr("voltar", "back")});
         hints.push_back({Act::View, grid(app) ? tr("lista", "list") : tr("grade", "grid")});
-        const int room = r.right() - left - 4;
-        if (wanted_) fit_hints(app, hints, room);
-        else add_menu_hint(app, hints, room);
-        draw_hint_row(app, c, hints, r.right() - 2 - hints_width(app, hints), r.y, r.h);
+        catui::draw_foot(app, c, hints, {left, r.y, r.right() - 2 - left, r.h}, false);
     }
     void draw_job(App& app, Canvas& c, const Rect& main) {
         const Theme& t = app.theme();

@@ -1818,9 +1818,8 @@ public:
             if (o->undo) hints.push_back({Act::Edit, tr("tirar o meu", "take mine away")});
             hints.push_back({Act::Back, tr("voltar", "back")});
         }
-        if (!editing_ && !pad_.testing() && !(own_ && own_->captures())) add_menu_hint(app, hints, narrow ? c.w() - 2 : body.w);
-        entrance_.piece(c, Rect{body.x, bottom - hints_height(app), body.w, hints_height(app)}.grown(14), turn::actions,
-                        [&](Canvas& on) { draw_hints(app, on, hints, body.right(), bottom, body.w); });
+        const Rect foot{body.x, bottom - hints_height(app), body.w, hints_height(app)};
+        entrance_.piece(c, foot.grown(14), turn::actions, [&](Canvas& on) { draw_panel(app, on, foot), draw_foot(app, on, hints, foot, !editing_ && !pad_.testing() && !(own_ && own_->captures())); });
         if (editing_ && app.settings.screen_keyboard) {
             draw_panel(app, c, box, true);
             entry_.draw(app, c, box.grown(-12), entry_name_.c_str(), tr("cole com ctrl+v ou digite", "paste with ctrl+v or type"), entry_since_);

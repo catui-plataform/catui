@@ -298,11 +298,9 @@ public:
             const std::vector<Tab> tabs = tabs_of(app);
             const Tab& tab = tabs[size_t(tab_at(tabs))];
             const int high = hints_height(app), foot = main.bottom() - high;
-            std::vector<Hint> buttons = hints(app);
-            add_menu_hint(app, buttons, main.w + 4);
             const Color line = mix(app.theme().panel, app.theme().text, 0.12f);
             on.fill({main.x + 8, foot - 1, main.w - 16, 1}, line);
-            draw_hint_row(app, on, buttons, main.right() - hints_width(app, buttons), foot, high);
+            draw_foot(app, on, hints(app), {main.x, foot, main.w, high});
             const Rect body{main.x + 1, main.y + 1, main.w - 2, foot - 2 - main.y};
             // Page transition. Slightly faded while the column has the focus, like in the settings.
             const float lit = downloads_ ? 1.f : content_lit_;

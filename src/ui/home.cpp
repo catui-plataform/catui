@@ -756,6 +756,8 @@ protected:
         const bool apart = from + hints_width(app, menu) + 4 > to - widest;
 
         if (above) bottom += 6;
+        // Without room beside it, the other hints go above the pages. The menu button stays in its corner.
+        const int actions = bottom - (apart ? hints_height(app) + 29 : 0);
         Rect r{(c.w() - w) / 2, bottom - 21 - (above ? 26 : 0), w, 17};
         auto pages = [&](Canvas& on) {
             draw_key(app, on, Act::PrevPage, r.x - key, r.y + 2);
@@ -778,12 +780,12 @@ protected:
             c.stretch(apart_, room, 1 - 0.12f * gone, 1 - 0.12f * gone, 10 * gone, 1 - std::clamp(gone, 0.f, 1.f));
         }
 
-        if (!moving_) draw_hints(app, c, menu, from + hints_width(app, menu), bottom - (apart ? hints_height(app) + 29 : 0), entrance_, turn::menu);
+        if (!moving_) draw_hints(app, c, menu, from + hints_width(app, menu), bottom, entrance_, turn::menu);
         if (!game_edit_.is_open() && !add_home_.is_open() && !media_edit_.is_open() && !words_edit_.is_open() && !collection_edit_.is_open() &&
                  !shelf_.is_open() && !away_)
             draw_hints(app, c, moving_ ? done : edit_.is_open() ? choose : focused() < 0 ? add : is_divider(focused()) ? options : is_media(focused()) || is_words(focused()) ? set : is_collection(focused()) ? look
-                               : is_casino(focused()) ? casinos_[size_t(focused())].hints() : play, to, bottom, entrance_, turn::actions);
-        hints_right_ = to, hints_bottom_ = bottom;
+                               : is_casino(focused()) ? casinos_[size_t(focused())].hints() : play, to, actions, entrance_, turn::actions);
+        hints_right_ = to, hints_bottom_ = actions;
     }
     HomeLayout layout_;
     Menu edit_;
@@ -903,15 +905,12 @@ private:
             const int top = on.h() - foot(app);
             on.fill({panel_.x, top, panel_.w, 1}, tinted(own_.color, app.theme().panel_light, 0.2f));
             if (Home::busy() && !moving_ && !edit_.is_open()) return;
-            std::vector<Hint> now = moving_            ? std::vector<Hint>{{Act::Ok, tr("pronto", "done")}}
+            const std::vector<Hint> now = moving_            ? std::vector<Hint>{{Act::Ok, tr("pronto", "done")}}
                                           : edit_.is_open() ? std::vector<Hint>{{Act::Ok, "ok"}, {Act::Back, tr("voltar", "back")}}
                                           : !arranging_     ? std::vector<Hint>{{Act::Ok, tr("editar perfil", "edit profile")}, {Act::Edit, tr("arrumar", "arrange")}}
                                           : focused() < 0   ? std::vector<Hint>{{Act::Ok, tr("adicionar", "add")}, {Act::Back, tr("pronto", "done")}}
                                                             : std::vector<Hint>{{Act::Ok, tr("opções", "options")}, {Act::Back, tr("pronto", "done")}};
-            const int room = panel_.right() + 13;
-            fit_hints(app, now, room);
-            if (!moving_ && !edit_.is_open()) add_menu_hint(app, now, room);
-            draw_hint_row(app, on, now, panel_.right() + 6 - hints_width(app, now), top + 1, foot(app) - 1);
+            catui::draw_foot(app, on, now, {panel_.x - 8, top + 1, panel_.w + 14, foot(app) - 1}, !moving_ && !edit_.is_open());
         });
         if (!arranging_ && !busy()) app.spots.add(c, head_, nullptr), app.spots.add(c, panel_, nullptr, [](App& app) { Spots::press(app, Act::Edit); });
         if (!arranging_ && layout_.tiles().empty())

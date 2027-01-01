@@ -201,8 +201,10 @@ Rect hints_place(App& app, const Canvas& c, std::vector<Hint>& hints, int right,
 // Removes hints from the front until the rest fits, since Ok is the most obvious one.
 void fit_hints(App& app, std::vector<Hint>& hints, int room);
 void draw_hint_row(App& app, Canvas& c, const std::vector<Hint>& hints, int x, int y, int high);
-// Adds the hint for the dock, only if there is enough room.
-void add_menu_hint(App& app, std::vector<Hint>& hints, int room);
+// The hints of a screen in its foot, r: the button that opens the dock alone at the left, always there so the
+// player knows where it is, and the others at the right.
+void draw_foot(App& app, Canvas& c, std::vector<Hint> hints, const Rect& r, bool menu = true);
+int menu_width(App& app);
 int key_width(App& app, Act act);
 // Tabs across the top of a page, with the shoulder buttons at both ends. lit: animated position of
 // the line. news: number of unread items. keys: whether the shoulder buttons are active.

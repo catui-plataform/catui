@@ -780,12 +780,6 @@ void fit_hints(App& app, std::vector<Hint>& hints, int room) {
     while (hints.size() > 1 && hints_width(app, hints) > room) hints.erase(hints.begin());
 }
 
-void add_menu_hint(App& app, std::vector<Hint>& hints, int room) {
-    fit_hints(app, hints, room);
-    hints.push_back({Act::Menu, "menu"});
-    if (hints_width(app, hints) > room) hints.pop_back();
-}
-
 Rect hints_place(App& app, const Canvas& c, std::vector<Hint>& hints, int right, int bottom, int width) {
     fit_hints(app, hints, c.w() - 2);
     width = std::max(width, hints_width(app, hints));
@@ -844,6 +838,19 @@ void Menu::act(App& app, Act a) {
             app.mixer.sfx("ok");
             if (item.run) {
                 auto run = item.run;  // Copy it, since it may replace the menu.
+static const std::vector<Hint>& menu_hint() {
+    static const std::vector<Hint> only{{Act::Menu, "menu"}};
+    return only;
+}
+int menu_width(App& app) { return hints_width(app, menu_hint()); }
+
+void draw_foot(App& app, Canvas& c, std::vector<Hint> hints, const Rect& r, bool menu) {
+    const int room = r.w - (menu ? menu_width(app) : 0);
+    if (menu) draw_hint_row(app, c, menu_hint(), r.x, r.y, r.h);
+    fit_hints(app, hints, room);
+    if (const int w = hints_width(app, hints); !hints.empty() && w <= room) draw_hint_row(app, c, hints, r.right() - w, r.y, r.h);
+}
+
                 run();
             } else if (item.change) {
                 auto change = item.change;

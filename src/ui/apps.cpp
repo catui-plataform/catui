@@ -117,10 +117,8 @@ private:
         if (search_.on_screen(app)) search_.draw_typing(app, c, body, tr("digite o nome do app", "type the name of the app"));
         else draw_list(app, c, body, lit);
         std::vector<Hint> buttons = search_.focused ? search_.hints(app) : hints();
-        fit_hints(app, buttons, main.w);
-        if (!search_.focused) add_menu_hint(app, buttons, main.w + 4);
         c.fill({main.x + 8, foot - 1, main.w - 16, 1}, mix(t.panel, t.text, 0.12f));
-        draw_hint_row(app, c, buttons, main.right() - hints_width(app, buttons), foot, high);
+        draw_foot(app, c, buttons, {main.x, foot, main.w, high}, !search_.focused);
     }
 
     const launcher::DeviceApp& focused() const { return apps_[size_t(shown_[size_t(at_)])]; }
