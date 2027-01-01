@@ -347,7 +347,6 @@ private:
     }
 
     static std::string name_of(const Save& s) {
-        if (s.kind == Save::Battery) return tr("save do jogo", "saved game");
         if (s.kind == Save::State) return std::string(tr("estado // slot ", "state // slot ")) + std::to_string(s.slot);
         return s.name.empty() ? tr("save do jogo", "saved game") : s.name;
     }

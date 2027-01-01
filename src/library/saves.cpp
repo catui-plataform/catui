@@ -249,6 +249,29 @@ bool is_empty_card(const fs::path& file) {
     return true;
 }
 
+// Description of the first save on a memory card of the Dreamcast, or an empty string if it has none. It has
+// 256 blocks of 512 bytes: the last one says where the directory is, and a save starts with its text.
+std::string vmu_title(const std::vector<uint8_t>& vmu) {
+    constexpr size_t kBlock = 512, kBlocks = 256, kEntry = 32;
+    constexpr uint8_t kData = 0x33;
+    const auto u16 = [&](size_t at) { return size_t(vmu[at] | vmu[at + 1] << 8); };
+    const size_t root = (kBlocks - 1) * kBlock, first = u16(root + 0x4a), count = u16(root + 0x4c);
+    if (first >= kBlocks || count > first + 1) return "";
+    for (size_t block = first; block + count > first; --block) {
+        for (size_t at = block * kBlock; at < (block + 1) * kBlock; at += kEntry) {
+            if (vmu[at] != kData) continue;
+            const size_t header = (u16(at + 2) + u16(at + 0x1a)) * kBlock;
+            std::string text;  // Japanese games use Shift-JIS here, so use the file name.
+            for (size_t i = header; i < header + 16 && i < vmu.size() && vmu[i] >= ' ' && vmu[i] < 0x7f; ++i) text += char(vmu[i]);
+            if (text.size() < 3) text.assign(reinterpret_cast<const char*>(&vmu[at + 4]), strnlen(reinterpret_cast<const char*>(&vmu[at + 4]), 12));
+            text.erase(text.find_last_not_of(' ') + 1);
+            return text.empty() ? "vmu" : text;
+        }
+        if (!block) break;
+    }
+    return "";
+}
+
 std::string between(const std::string& s, const std::string& from, const std::string& to) {
     const size_t a = s.find(from);
     if (a == std::string::npos) return "";
@@ -313,6 +336,14 @@ void settle_saves(const Emulator& e) {
     }
 }
 
+void keep_shared_save(const Launch& launch) {
+    std::error_code ec;
+    const fs::path old = launch.save.parent_path() / (launch.game.stem().string() + ".srm");
+    if (launch.save.empty() || old == launch.save || fs::exists(launch.save, ec) || !fs::is_regular_file(old, ec)) return;
+    fs::copy_file(old, launch.save, ec);
+    log("%s: %s", launch.save.filename().string().c_str(), ec ? ec.message().c_str() : "copied from the shared one");
+}
+
 std::vector<Game> ready_saves(const Library& library) {
     std::error_code ec;
     for (const Emulator& e : emulators())
@@ -375,10 +406,16 @@ std::vector<GameSaves> find_saves(const std::vector<Game>& games) {
                 if (!fs::is_regular_file(file, ec) || file.extension() == ".png") continue;
                 std::string stem = file.stem().string();
                 if (std::string(of->id) == "ps1" && is_empty_card(file)) continue;
+                std::string title;
+                if (std::string(of->id) == "dreamcast" && !states && lower(file.extension().string()) == ".bin") {
+                    const auto vmu = read_file(file);
+                    if (!vmu || vmu->size() != 128 * 1024 || (title = vmu_title(*vmu)).empty()) continue;  // The core makes one for every slot.
+                }
                 int slot = states ? 1 : 0;
                 if (const size_t at = stem.rfind(".slot"); states && at != std::string::npos && at + 6 == stem.size() && std::isdigit(uint8_t(stem[at + 5]))) slot = stem[at + 5] - '0', stem.resize(at);
                 Save& s = found[{stem, slot}];
                 const Weight w = weigh(file);
+                if (!title.empty()) s.name = title;
                 s.kind = states ? Save::State : Save::Battery, s.slot = slot, s.paths.push_back(file), s.bytes += w.bytes, s.time = std::max(s.time, w.time);
                 if (const fs::path picture = state_picture(file); states && fs::exists(picture, ec)) s.paths.push_back(picture), s.picture = picture;
             }

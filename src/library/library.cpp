@@ -101,7 +101,12 @@ std::string clean_name(std::string s) {
 }
 
 static fs::path game_folder(fs::path at);
-std::string Game::stem() const { return !folder.empty() ? folder : lower(path.filename().string()) == "eboot.bin" ? game_folder(path).filename().string() : path.stem().string(); }
+// Named by their folder, since the file is always called the same: PS3 and PS4 games, and those made for the PSP.
+static bool is_eboot(const fs::path& file) {
+    const std::string name = lower(file.filename().string());
+    return name == "eboot.bin" || name == "eboot.pbp";
+}
+std::string Game::stem() const { return !folder.empty() ? folder : is_eboot(path) ? game_folder(path).filename().string() : path.stem().string(); }
 fs::path Game::cover_path() const { return data_dir() / "covers" / system->id / (stem() + ".png"); }
 fs::path Game::media_dir() const { return data_dir() / "media" / system->id / stem(); }
 std::map<std::string, std::string> Game::web_addresses_in(const fs::path& media) {
@@ -250,6 +255,16 @@ static uint32_t le32(const std::string& b, size_t at) {
 
 static uint32_t be32(const std::string& b, size_t at) { return SDL_Swap32(le32(b, at)); }
 
+// A text of the PARAM.SFO inside a .pbp.
+static std::string pbp_text(const fs::path& file, const std::string& key) {
+    std::ifstream in(file, std::ios::binary);
+    const std::string head = read_at(in, 0, 16);
+    if (head.size() < 16 || head.compare(0, 4, std::string("\0PBP", 4)) != 0) return "";
+    const uint32_t from = le32(head, 8), to = le32(head, 12);
+    const std::string sfo = to > from && to - from < 1 << 16 ? read_at(in, from, to - from) : "";
+    return sfo_text({sfo.begin(), sfo.end()}, key);
+}
+
 // Reads the ISO 9660 sectors of a disc image: plain (.iso), raw (.bin) or compressed (.cso, .chd).
 class DiscReader {
 public:
@@ -316,9 +331,7 @@ static const System* disc_system(const fs::path& file, const std::string& extens
     if (extension == ".pbp") {  // PSP programs, and PS1 games made for the PSP (category ME).
         const std::string head = read_at(in, 0, 16);
         if (head.compare(0, 4, std::string("\0PBP", 4)) != 0) return nullptr;
-        const uint32_t from = le32(head, 8), to = le32(head, 12);
-        const std::string sfo = to > from && to - from < 1 << 16 ? read_at(in, from, to - from) : "";
-        return system_named(sfo_text({sfo.begin(), sfo.end()}, "CATEGORY") == "ME" ? "ps1" : "psp");
+        return system_named(pbp_text(file, "CATEGORY") == "ME" ? "ps1" : "psp");
     }
     if (extension == ".rvz") {
         const uint32_t kind = be32(read_at(in, 0x48, 4), 0);
@@ -420,7 +433,7 @@ std::string console_number(const Game& game) {
         return id.size() == 9 ? id.substr(0, 4) + "-" + id.substr(4) : "";
     }
     if (console == "psp") {  // ULUS-10041|...
-        std::string id = DiscReader(std::ifstream(game.path, std::ios::binary)).find("UMD_DATA.BIN", 32);
+        std::string id = lower(game.path.extension().string()) == ".pbp" ? pbp_text(game.path, "DISC_ID") : DiscReader(std::ifstream(game.path, std::ios::binary)).find("UMD_DATA.BIN", 32);
         id = id.substr(0, id.find('|')), std::erase(id, '-');
         return id.size() == 9 ? id : "";
     }
@@ -912,8 +925,10 @@ void Library::list_games() {
 
 Game Library::made(const fs::path& file, const System& system) const {
     Game g;
-    const bool files = lower(file.filename().string()) == "eboot.bin";
-    g.name = g.named = clean_name(files ? game_folder(file).filename().string() : file.stem().string());
+    g.name = g.named = clean_name(is_eboot(file) ? game_folder(file).filename().string() : file.stem().string());
+    // The folder may only have the number of the game.
+    if (is_eboot(file))
+        if (const std::string title = pbp_text(file, "TITLE"); !title.empty()) g.name = g.named = title;
     g.path = file, g.system = &system;
     const size_t at = size_t(&system - systems().data());
     if (const int core = at < core_of_.size() ? core_of_[at] : -1; core >= 0) g.core = cores_[size_t(core)].path, g.core_id = cores_[size_t(core)].id;

@@ -70,7 +70,7 @@ public:
             else {
                 if (own) settle_saves(*own);
                 if (files) prepare_core(*files, lossless);
-                prepare_prefix(launch);
+                prepare_prefix(launch), keep_shared_save(launch);
                 start_steam(launch, steam, job->abandoned, job->steam);
                 job->through = launch.through;
                 session = launch.seamless() ? open_seamless(launch, error, job->abandoned) : open_libretro(launch, error);

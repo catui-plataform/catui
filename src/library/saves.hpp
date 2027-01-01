@@ -44,6 +44,8 @@ struct GameSaves {
 // wrong profile.
 void settle_saves(const Emulator& e);
 std::string hold_of(const Emulator& e);
+// Every game in an EBOOT.PBP used to share the same save. One that has none of its own starts with a copy of it.
+void keep_shared_save(const Launch& launch);
 // Settles the emulators that are not in use, and copies what find_saves needs from the library, without
 // images.
 std::vector<Game> ready_saves(const Library& library);
