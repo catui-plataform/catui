@@ -46,6 +46,8 @@ public:
     bool init(SDL_Window* window);
     // game_at is the position of the game in canvas pixels (place_game). filter is its screen
     // filter.
+    // Sends a fine image to the graphics card before it's drawn.
+    void prepare(const std::shared_ptr<const Image>& image) { send(image); }
     void draw(const Canvas& canvas, const Layout& layout, const Frame* game, const Rect& game_at, int window_w, int window_h, const GameFilter& filter = {},
               // made: frame generation settings. refresh: refresh rate of the monitor.
               // patch: part of the canvas shown by the system too (Session::show_patch), empty if none.
@@ -85,10 +87,17 @@ private:
         std::shared_ptr<const Image> image;
         uint32_t texture = 0;
         uint64_t used = 0;
-        int stream = 0;  // Fine::stream
-        int w = 0, h = 0;
     };
-    std::vector<Picture> pictures_;
+    struct Sent {  // Texture of a fine image. Reused for another once nobody has the image.
+        std::weak_ptr<const Image> image;
+        uint32_t texture = 0;
+        uint64_t used = 0;
+        int w = 0, h = 0;
+        int stream = 0;  // Fine::stream
+    };
+    std::vector<Sent> pictures_;
+    Sent& send(const std::shared_ptr<const Image>& image);
+    Sent& stream(const Fine& f);
     std::vector<Picture> owns_;  // Custom backgrounds of glass panels (Glass::behind).
     uint64_t owns_frame_ = 0;
     // Canvas content below each translucent fine image, updated every frame.
@@ -103,6 +112,9 @@ private:
     int u_plain_rect_ = -1, u_plain_part_ = -1;
     // Glass shaders, and the blurred backdrop at half resolution.
     uint32_t blur_ = 0, glass_ = 0, fbo_[2] = {}, blurred_[2] = {};
+    struct {
+        int blur_rect = -1, step = -1, window = -1, kind = -1, shadow = -1, rect = -1, box = -1, clip = -1, shape = -1, own = -1, band = -1, melt = -1;
+    } u_glass_;
     Rect blur_size_;
     struct Imported {
         uint64_t id = 0, used = 0;

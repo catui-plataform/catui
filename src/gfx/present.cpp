@@ -476,6 +476,12 @@ bool Presenter::init(SDL_Window* window) {
     // Glass is optional, panels are drawn solid without it.
     if (!(blur_ = build(kVertex, kBlur, error))) log("shader of the blur: %s", error.c_str());
     if (!(glass_ = build(kVertex, kGlass, error))) log("shader of the glass: %s", error.c_str());
+    if (blur_ && glass_) {
+        for (auto [at, name] : {std::pair{&u_glass_.blur_rect, "u_rect"}, {&u_glass_.step, "u_step"}}) *at = gl::GetUniformLocation(blur_, name);
+        for (auto [at, name] : {std::pair{&u_glass_.window, "u_window"}, {&u_glass_.kind, "u_kind"}, {&u_glass_.shadow, "u_shadow"}, {&u_glass_.rect, "u_rect"}, {&u_glass_.box, "u_box"},
+                                {&u_glass_.clip, "u_clip"}, {&u_glass_.shape, "u_shape"}, {&u_glass_.own, "u_own"}, {&u_glass_.band, "u_band"}, {&u_glass_.melt, "u_melt"}})
+            *at = gl::GetUniformLocation(glass_, name);
+    }
     gl::GenVertexArrays(1, &vao_);
     gl::GenTextures(4, textures_);
     for (auto& of : turns_)
@@ -814,7 +820,7 @@ Presenter::Presenter() = default;
 Presenter::~Presenter() {
     between_.reset();
     for (Imported& i : imported_) forget(i);
-    for (Picture& p : pictures_) gl::DeleteTextures(1, &p.texture);
+    for (Sent& p : pictures_) gl::DeleteTextures(1, &p.texture);
     if (post_) gl::DeleteTextures(1, &post_);
     if (post_fbo_) gl::DeleteFramebuffers(1, &post_fbo_);
     for (uint32_t& t : unders_)
@@ -1032,34 +1038,45 @@ void Presenter::draw_glass(const Canvas& canvas, const Layout& l, int ww, int wh
         blur_size_ = {0, 0, bw, bh};
     }
     const GlassLook& look = canvas.glass_look;
+    const float sigma = std::max(0.5f, look.blur * l.scale / 2);
+    const int passes = sigma > 8 ? 2 : 1;
+    const float spread = sigma / 4 / std::sqrt(float(passes));
+    // Only blur what the panels show, since a small one over a game shouldn't cost a whole window.
+    // In window pixels, with the refraction and everything the blur reads.
+    float x0 = float(ww), y0 = float(wh), x1 = 0, y1 = 0;
+    for (const Glass& g : canvas.glasses()) {
+        if (g.behind && !g.behind->empty()) continue;
+        const float s = l.scale, more = (look.kind > 1 ? 2.1f * std::fabs(look.refraction) * glass_rim(g.w * s, g.h * s, s) : 0) + 2 * (12 * spread * float(passes) + 2);
+        x0 = std::min(x0, std::max(g.x, float(g.clip.x)) * s - more), x1 = std::max(x1, std::min(g.x + g.w, float(g.clip.right())) * s + more);
+        y0 = std::min(y0, std::max(g.y, float(g.clip.y)) * s - more), y1 = std::max(y1, std::min(g.y + g.h, float(g.clip.bottom())) * s + more);
+    }
+    x0 = std::max(x0, 0.f), y0 = std::max(y0, 0.f), x1 = std::min(x1, float(ww)), y1 = std::min(y1, float(wh));
+    const int left = int(x0 / 2), right = std::min(bw, int(x1 / 2) + 2), bottom = int((float(wh) - y1) / 2), top = std::min(bh, int((float(wh) - y0) / 2) + 2);
     gl::Disable(GL_BLEND);
     gl::BindFramebuffer(GL_FRAMEBUFFER, fbo_[0]);
     gl::Viewport(0, 0, bw, bh);
+    gl::Enable(GL_SCISSOR_TEST), gl::Scissor(left, bottom, std::max(0, right - left), std::max(0, top - bottom));
     backdrop();
-    const float sigma = std::max(0.5f, look.blur * l.scale / 2);
-    const int passes = sigma > 8 ? 2 : 1;
     gl::UseProgram(blur_);
-    gl::Uniform4f(gl::GetUniformLocation(blur_, "u_rect"), -1, 1, 2, -2);
-    const int u_step = gl::GetUniformLocation(blur_, "u_step");
-    const float spread = sigma / 4 / std::sqrt(float(passes));
+    gl::Uniform4f(u_glass_.blur_rect, -1, 1, 2, -2);
     for (int k = 0; k < passes; ++k)
         for (int way = 0; way < 2; ++way) {
             gl::BindFramebuffer(GL_FRAMEBUFFER, fbo_[1 - way]);
+            // Each pass turns the picture upside down.
+            gl::Scissor(left, way == 0 ? bh - top : bottom, std::max(0, right - left), std::max(0, top - bottom));
             gl::BindTexture(GL_TEXTURE_2D, blurred_[way]);
-            gl::Uniform2f(u_step, way == 0 ? spread / float(bw) : 0, way == 1 ? spread / float(bh) : 0);
+            gl::Uniform2f(u_glass_.step, way == 0 ? spread / float(bw) : 0, way == 1 ? spread / float(bh) : 0);
             gl::DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
         }
+    gl::Disable(GL_SCISSOR_TEST);
     gl::BindFramebuffer(GL_FRAMEBUFFER, target_);
     gl::Viewport(0, 0, ww, wh);
     gl::Enable(GL_BLEND);
     gl::UseProgram(glass_);
     gl::BindTexture(GL_TEXTURE_2D, blurred_[0]);
-    gl::Uniform2f(gl::GetUniformLocation(glass_, "u_window"), float(ww), float(wh));
-    gl::Uniform3f(gl::GetUniformLocation(glass_, "u_kind"), float(look.kind), look.refraction, look.sheen);
-    gl::Uniform1f(gl::GetUniformLocation(glass_, "u_shadow"), look.shadow);
-    const int u_rect = gl::GetUniformLocation(glass_, "u_rect"), u_box = gl::GetUniformLocation(glass_, "u_box");
-    const int u_clip = gl::GetUniformLocation(glass_, "u_clip"), u_shape = gl::GetUniformLocation(glass_, "u_shape");
-    const int u_own = gl::GetUniformLocation(glass_, "u_own"), u_band = gl::GetUniformLocation(glass_, "u_band"), u_melt = gl::GetUniformLocation(glass_, "u_melt");
+    gl::Uniform2f(u_glass_.window, float(ww), float(wh));
+    gl::Uniform3f(u_glass_.kind, float(look.kind), look.refraction, look.sheen);
+    gl::Uniform1f(u_glass_.shadow, look.shadow);
     ++owns_frame_;
     for (const Glass& g : canvas.glasses()) {
         const float s = l.scale, x = g.x * s, y = g.y * s, w = g.w * s, h = g.h * s;
@@ -1088,19 +1105,69 @@ void Presenter::draw_glass(const Canvas& canvas, const Layout& l, int ww, int wh
         };
         const bool mine = g.behind && !g.behind->empty();
         gl::BindTexture(GL_TEXTURE_2D, mine ? own(g.behind) : blurred_[0]);
-        if (mine) gl::Uniform4f(u_own, g.bx * s, g.by * s, g.bw * s, g.bh * s);
-        else gl::Uniform4f(u_own, 0, 0, 0, 0);
-        gl::Uniform4f(u_rect, 2 * (x - 1) / float(ww) - 1, 1 - 2 * (y - 1) / float(wh), 2 * (w + 2) / float(ww), -2 * (h + 2) / float(wh));
-        gl::Uniform4f(u_box, x, y, w, h);
-        gl::Uniform4f(u_clip, float(g.clip.x) * s, float(g.clip.y) * s, float(g.clip.w) * s, float(g.clip.h) * s);
-        gl::Uniform3f(u_shape, g.radius * s, glass_rim(w, h, s), g.alpha);
-        gl::Uniform4f(u_band, g.melt.x * s, g.melt.y * s, g.melt.w * s, g.melt.h * s);
-        gl::Uniform4f(u_melt, g.melt.deep * s, g.melt.first, g.melt.last, g.melt.sides ? 1.f : 0.f);
+        if (mine) gl::Uniform4f(u_glass_.own, g.bx * s, g.by * s, g.bw * s, g.bh * s);
+        else gl::Uniform4f(u_glass_.own, 0, 0, 0, 0);
+        gl::Uniform4f(u_glass_.rect, 2 * (x - 1) / float(ww) - 1, 1 - 2 * (y - 1) / float(wh), 2 * (w + 2) / float(ww), -2 * (h + 2) / float(wh));
+        gl::Uniform4f(u_glass_.box, x, y, w, h);
+        gl::Uniform4f(u_glass_.clip, float(g.clip.x) * s, float(g.clip.y) * s, float(g.clip.w) * s, float(g.clip.h) * s);
+        gl::Uniform3f(u_glass_.shape, g.radius * s, glass_rim(w, h, s), g.alpha);
+        gl::Uniform4f(u_glass_.band, g.melt.x * s, g.melt.y * s, g.melt.w * s, g.melt.h * s);
+        gl::Uniform4f(u_glass_.melt, g.melt.deep * s, g.melt.first, g.melt.last, g.melt.sides ? 1.f : 0.f);
         gl::DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     }
     if (owns_.size() > 12)
         std::erase_if(owns_, [&](Picture& p) { return p.used != owns_frame_ && (gl::DeleteTextures(1, &p.texture), true); });
     gl::UseProgram(program_);
+}
+
+Presenter::Sent& Presenter::send(const std::shared_ptr<const Image>& image) {
+    for (Sent& p : pictures_)
+        if (!p.stream && p.w == image->w && p.h == image->h && p.image.lock() == image) return p;
+    // Animations send a new image for every frame.
+    auto it = std::find_if(pictures_.begin(), pictures_.end(), [&](const Sent& p) { return !p.stream && p.w == image->w && p.h == image->h && p.image.expired(); });
+    const bool again = it != pictures_.end();
+    if (!again) it = pictures_.insert(pictures_.end(), {{}, 0, 0, image->w, image->h}), gl::GenTextures(1, &it->texture);
+    it->image = image;
+    gl::BindTexture(GL_TEXTURE_2D, it->texture);
+    gl::PixelStorei(GL_UNPACK_ROW_LENGTH, image->w);
+    std::vector<Color> multiplied;  // Premultiply, so mipmaps don't darken the edges.
+    if (std::any_of(image->px.begin(), image->px.end(), [](Color c) { return c >> 24 != 255; })) {
+        multiplied.reserve(image->px.size());
+        for (Color c : image->px) {
+            const uint32_t a = c >> 24;
+            multiplied.push_back((c & 0xff000000u) | ((c >> 16 & 255) * a / 255) << 16 | ((c >> 8 & 255) * a / 255) << 8 | (c & 255) * a / 255);
+        }
+    }
+    const Color* const px = multiplied.empty() ? image->px.data() : multiplied.data();
+    if (again) gl::TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, image->w, image->h, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    else gl::TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, image->w, image->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    gl::GenerateMipmap(GL_TEXTURE_2D);
+    if (!again) {
+        gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+    return *it;
+}
+
+// A picture that changes all the time, like the game of a friend: its own texture, without mipmaps.
+Presenter::Sent& Presenter::stream(const Fine& f) {
+    auto it = std::find_if(pictures_.begin(), pictures_.end(), [&](const Sent& p) { return p.stream == f.stream; });
+    if (it == pictures_.end()) {
+        it = pictures_.insert(pictures_.end(), {{}, 0, 0, 0, 0, f.stream});
+        gl::GenTextures(1, &it->texture);
+        gl::BindTexture(GL_TEXTURE_2D, it->texture);
+        gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR), gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE), gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+    if (it->image.lock() == f.image) return *it;
+    it->image = f.image;
+    gl::BindTexture(GL_TEXTURE_2D, it->texture);
+    gl::PixelStorei(GL_UNPACK_ROW_LENGTH, f.image->w);
+    if (it->w == f.image->w && it->h == f.image->h) gl::TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, it->w, it->h, GL_RGBA, GL_UNSIGNED_BYTE, f.image->px.data());
+    else it->w = f.image->w, it->h = f.image->h, gl::TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, it->w, it->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, f.image->px.data());
+    return *it;
 }
 
 // Draws the fine images below the canvas, only where the canvas has a hole for them. Textures are
@@ -1122,45 +1189,9 @@ void Presenter::draw_fines(const Canvas& canvas, const Layout& l, int ww, int wh
     gl::Uniform1f(u_sharp_, 3);
     for (size_t i = 0; i < fines.size(); ++i) {
         const Fine& f = fines[i];
-        auto it = std::find_if(pictures_.begin(), pictures_.end(), [&](const Picture& p) { return f.stream ? p.stream == f.stream : p.image.get() == f.image.get(); });
-        if (f.stream && (it == pictures_.end() || it->image.get() != f.image.get())) {
-            if (it == pictures_.end()) {
-                Picture p{nullptr, 0, 0, f.stream};
-                gl::GenTextures(1, &p.texture);
-                gl::BindTexture(GL_TEXTURE_2D, p.texture);
-                gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR), gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-                gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE), gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-                pictures_.push_back(std::move(p)), it = pictures_.end() - 1;
-            }
-            it->image = f.image;
-            gl::BindTexture(GL_TEXTURE_2D, it->texture);
-            gl::PixelStorei(GL_UNPACK_ROW_LENGTH, f.image->w);
-            if (it->w == f.image->w && it->h == f.image->h) gl::TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, it->w, it->h, GL_RGBA, GL_UNSIGNED_BYTE, f.image->px.data());
-            else it->w = f.image->w, it->h = f.image->h, gl::TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, it->w, it->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, f.image->px.data());
-        }
-        if (it == pictures_.end()) {
-            Picture p{f.image, 0, 0};
-            gl::GenTextures(1, &p.texture);
-            gl::BindTexture(GL_TEXTURE_2D, p.texture);
-            gl::PixelStorei(GL_UNPACK_ROW_LENGTH, f.image->w);
-            const bool opaque = std::all_of(f.image->px.begin(), f.image->px.end(), [](Color c) { return c >> 24 == 255; });
-            std::vector<Color> multiplied;  // Premultiply, so mipmaps don't darken the edges.
-            if (!opaque)
-                for (Color c : f.image->px) {
-                    const uint32_t a = c >> 24;
-                    multiplied.push_back((c & 0xff000000u) | ((c >> 16 & 255) * a / 255) << 16 | ((c >> 8 & 255) * a / 255) << 8 | (c & 255) * a / 255);
-                }
-            gl::TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, f.image->w, f.image->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, opaque ? f.image->px.data() : multiplied.data());
-            gl::GenerateMipmap(GL_TEXTURE_2D);
-            gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-            gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-            gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-            gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-            pictures_.push_back(std::move(p));
-            it = pictures_.end() - 1;
-        }
-        it->used = frame_;
-        gl::BindTexture(GL_TEXTURE_2D, it->texture);
+        Sent& sent = f.stream ? stream(f) : send(f.image);
+        sent.used = frame_;
+        gl::BindTexture(GL_TEXTURE_2D, sent.texture);
         const float s = l.scale;
         const float x = f.x * s - 1, y = f.y * s - 1, w = f.w * s + 2, h = f.h * s + 2;
         gl::Uniform4f(u_rect_, 2 * x / float(ww) - 1, 1 - 2 * y / float(wh), 2 * w / float(ww), -2 * h / float(wh));
@@ -1181,12 +1212,12 @@ void Presenter::draw_fines(const Canvas& canvas, const Layout& l, int ww, int wh
             gl::PixelStorei(GL_UNPACK_ROW_LENGTH, f.under->w);
             gl::TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, f.under->w, f.under->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, f.under->px.data());
             gl::ActiveTexture(GL_TEXTURE0);
-            gl::BindTexture(GL_TEXTURE_2D, it->texture);
+            gl::BindTexture(GL_TEXTURE_2D, sent.texture);
         }
         gl::DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     }
     if (pictures_.size() > 96)
-        std::erase_if(pictures_, [&](Picture& p) { return p.used != frame_ && (gl::DeleteTextures(1, &p.texture), true); });
+        std::erase_if(pictures_, [&](Sent& p) { return p.used != frame_ && (gl::DeleteTextures(1, &p.texture), true); });
 }
 
 void Presenter::swap(bool wait) {

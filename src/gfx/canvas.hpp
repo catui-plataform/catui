@@ -3,6 +3,7 @@
 // be tested without a window.
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -17,7 +18,21 @@ using Color = uint32_t;
 constexpr Color rgb(uint32_t hex) { return 0xff000000u | (hex & 0xff) << 16 | (hex & 0xff00) | (hex >> 16 & 0xff); }
 Color mix(Color a, Color b, float t);
 constexpr Color see_through(Color c, float alpha) { return (c & 0xffffff) | uint32_t(alpha * 255 + 0.5f) << 24; }
-Color over_clear(Color top, Color under);  // Same as `over` when both colors are translucent.
+// 2^40 / (alpha * 255), for over_clear.
+inline constexpr auto kInverseAlpha = [] {
+    std::array<uint64_t, 256> t{};
+    for (uint64_t i = 1; i < 256; ++i) t[i] = (uint64_t(1) << 40) / (i * 255);
+    return t;
+}();
+// Same as `over` when both colors are translucent.
+inline Color over_clear(Color top, Color under) {
+    const uint32_t a = top >> 24, own = a * 255, rest = (under >> 24) * (255 - a), alpha = (own + rest + 127) / 255;
+    const uint64_t inverse = kInverseAlpha[alpha];
+    auto channel = [&](int shift) {
+        return uint32_t(std::min<uint64_t>(255, (((top >> shift & 255) * own + (under >> shift & 255) * rest) * inverse) >> 40)) << shift;
+    };
+    return channel(0) | channel(8) | channel(16) | alpha << 24;
+}
 // Alpha blending. Inline because it runs for every pixel.
 inline Color over(Color top, Color under) {
     const uint32_t a = top >> 24, ua = under >> 24;
@@ -272,8 +287,6 @@ public:
     int colorblind = 0;
 
 private:
-    template <class Each>
-    void through(Each each);
     // Color for something drawn at r, depending on what's behind it. rim is the outline color, or
     // transparent if it doesn't need one.
     Color adapt(const Rect& r, Color c, Color& rim) const;
@@ -283,10 +296,30 @@ private:
     const Canvas* under_ = nullptr;  // For layers: the canvas it will be drawn on (layer_of).
     // Draws an outline around the set pixels of a w x h mask.
     void rim_around(const Rect& r, const std::vector<uint8_t>& on, Color rim);
-    template <class Hole>
-    void stretch_with(const Image& src, const Rect& r, float size, float tall, float down, float alpha, Hole hole);
-    Color whole_at(int x, int y) const;
-    Color own_at(int x, int y) const;  // Pixel including any fine image, with its alpha.
+    // With `holes`, `hole` is called first for the closest pixel of src if it's over a fine image,
+    // or `four` for four of them. If they return false, the pixels are drawn as any other.
+    template <class Hole, class Four>
+    void stretch_with(const Image& src, const uint8_t* holes, const Rect& r, float size, float tall, float down, float alpha, Hole hole, Four four);
+    // A row of the backdrop, repeated along the canvas. Null if there is none.
+    struct BackdropRow {
+        const Color* row = nullptr;
+        int w = 1, from = 0;
+        Color at(int x) const {
+            if (!row) return 0xff000000u;
+            int i = x + from;
+            while (i >= w) i -= w;
+            return row[i] | 0xff000000u;
+        }
+    };
+    BackdropRow backdrop_row(int y) const;
+    void below_row(int x, int y, int n, Color* out) const;
+    Color whole_at(size_t i, int x, const BackdropRow& under) const {
+        const Color p = image_.px[i];
+        return p >> 24 == 255 ? p : over(p, !fines_.empty() && holes_[i] ? small_.px[i] : under.at(x));
+    }
+    // Pixel including any fine image, with its alpha.
+    Color own_at(size_t i, int x, const BackdropRow& under) const { return !fines_.empty() && holes_[i] ? whole_at(i, x, under) : image_.px[i]; }
+    void dot(int x, int y, Color c);  // `fill` of a single pixel.
     void blur_own(int size);  // Opaque color, including the backdrop and any fine image.
     Color backdrop_at(int x, int y) const;
     Image image_, small_;  // small_ has the low resolution copies of the fine images.
