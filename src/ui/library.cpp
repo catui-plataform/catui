@@ -54,7 +54,6 @@ constexpr float kListMargin = 52, kListMin = 170, kListMax = 640;
 constexpr float kAllFacts = 226, kTimeFacts = 125, kNameRoom = 120;
 constexpr int kTimeColumn = 97, kDayColumn = 108;
 constexpr Crop kBannerCrop = CoverRow::kBannerCrop;
-constexpr CloudSave kCloud = CloudSave::Off;  // there is no cloud for saves yet
 constexpr float kModeTime = 0.64f, kResponse = 13.5f, kPulse = 0.045f;
 constexpr float kSpring = 280, kDamping = 26, kPunch = 9, kMaxSpeed = 900, kMaxStep = 0.05f, kBob = 1.8f, kBreathe = 0.014f;
 constexpr float kScatter = 95, kArtFade = 0.48f;
@@ -158,7 +157,7 @@ public:
             if (o.lit >= 0 && o.came) o.lit = still() ? 1 : std::min(1.f, o.lit + float(dt) / kArtComes);
         }
         if (older_.valid() && older_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) app.play_log.take_saves(older_.get());
-        if (played_ != app.play_log.changes()) played_ = app.play_log.changes(), art_.clear();
+        if (const unsigned facts = app.play_log.changes() + app.cloud_saves.changes(); played_ != facts) played_ = facts, art_.clear();
         if (morph_ >= 0 && still()) morph_ = kModeTime;
         if (morph_ >= 0) {
             morph_ += float(dt);
@@ -223,7 +222,7 @@ public:
         if (open_ >= 0.45f && art_t_ >= kArtFade && title_t_ >= 0.22f && !game_edit_.is_seen() && (!scene || row_.scene_rests()))
             key = {c.w(), c.h(), app.settings.dark, app.look.version, art_of_, int(app.library.games().size()), system_, app.input.using_gamepad(), app.input.touching(), portuguese(),
                    // The title moves when the player bubble is shown.
-                   listed(), search_.focused, app.player_bubble.above(), int(app.play_log.changes()), int(list_.size())};
+                   listed(), search_.focused, app.player_bubble.above(), int(app.play_log.changes() + app.cloud_saves.changes()), int(list_.size())};
         std::vector<Hint> hints{{Act::Ok, tr("jogar", "play")}, {Act::Edit, tr("editar", "edit")}, {Act::View, tr("mudar visão", "change view")}};
         if (!classic()) hints.pop_back();
         if (listed()) hints.insert(hints.begin() + 2, {Act::Notices, tr("pesquisar", "search")});
@@ -748,10 +747,11 @@ private:
     struct Facts {
         bool ever;
         std::string time, day;
+        CloudSaves::About save;
     };
     Facts facts_of(App& app, int i) const {
         const Played p = app.play_log.of(game_at(app, i));
-        return {p.last > 0, p.seconds > 0 ? time_text(p.seconds) : "-", day_text(p.last)};
+        return {p.last > 0, p.seconds > 0 ? time_text(p.seconds) : "-", day_text(p.last), app.cloud_saves.of(app, game_at(app, i))};
     }
     static const char* never() { return tr("nunca jogado", "never played"); }
     static const char* time_label() { return tr("jogado", "played"); }
@@ -777,7 +777,7 @@ private:
         int at = from + 9;
         draw_stat(app, c, at, top, mask::clock, time_label(), facts.time, t.dim), at += kTimeColumn;
         if (room >= int(kAllFacts)) draw_line(c, at - 9, top, t.edge), draw_stat(app, c, at, top, mask::calendar, day_label(), facts.day, t.dim), at += kDayColumn;
-        draw_line(c, at - 9, top, t.edge), draw_cloud(c, at - 2, top + 3, kCloud);
+        draw_line(c, at - 9, top, t.edge), draw_cloud(c, at - 2, top + 3, facts.save.state);
     }
 
     void write_open(App& app, Canvas& c, int i, const Rect& r, float k) {
@@ -797,7 +797,7 @@ private:
             y += 1;
         }
         const int after = x + draw_tag(c, x, y, g.system->tag, rgb(g.system->color)) + 6;
-        if (!draw_facts(app, c, x, r.bottom() - 8, room, facts)) draw_cloud(c, after, y, kCloud);
+        if (!draw_facts(app, c, x, r.bottom() - 8, room, facts)) draw_cloud(c, after, y, facts.save.state);
     }
 
     // The facts of a game over its art. Returns false if there is no room for the cloud.
@@ -809,14 +809,14 @@ private:
             c.fill_round({x, top, Canvas::text_width(never()) + 16, 17}, glass, 4);
             return c.text(x + 8, top + 6, never(), t.text), true;
         }
-        const std::string save = tr("só aqui", "only here");
-        const int cloud = kCloudW + 5 + Canvas::text_width(save), all = 8 + kTimeColumn + kDayColumn + cloud + 8;
+        const std::string& save = facts.save.text;
+        const int cloud = kCloudW + 5 + std::max(Canvas::text_width(save), Canvas::text_width(tr("na nuvem", "in the cloud"))), all = 8 + kTimeColumn + kDayColumn + cloud + 8;
         if (room >= all) {
             c.fill_round({x, top - 5, all, 24}, glass, 4);
             int at = x + 8;
             draw_stat(app, c, at, top, mask::clock, time_label(), facts.time, time_ink()), at += kTimeColumn;
             draw_line(c, at - 9, top, t.edge), draw_stat(app, c, at, top, mask::calendar, day_label(), facts.day, t.dim), at += kDayColumn;
-            draw_line(c, at - 9, top, t.edge), draw_cloud(c, at, top + 3, kCloud);
+            draw_line(c, at - 9, top, t.edge), draw_cloud(c, at, top + 3, facts.save.state);
             c.text(at + kCloudW + 5, top, "save", t.dim), c.text(at + kCloudW + 5, top + 9, save, t.text);
             return true;
         }
@@ -889,7 +889,7 @@ private:
         if (!facts.ever) return c.text(left, line + 2, never(), ink);
         draw_mask(c, mask::clock, left + 3, line + 4, 1, ink), c.text(left + 12, line + 2, facts.time, ink), left += time + kBetween;
         if (days) draw_mask(c, mask::calendar, left + 3, line + 4, 1, ink), c.text(left + 12, line + 2, facts.day, ink), left += day + kBetween;
-        draw_cloud(c, left, line + 1, kCloud);
+        draw_cloud(c, left, line + 1, facts.save.state);
     }
 
     // Logo, name and facts over the open game of the accordion.
@@ -922,8 +922,9 @@ private:
                 const Font font = Canvas::text_width(g.name, Font::Big) <= room ? Font::Big : Font::Small;
                 write(x, at.y + 12, ellipsis(g.name, room, font), font);
             } else write(x, tag - 10, ellipsis(g.name, room), Font::Small);
+            const Facts facts = facts_of(app, at_);
             const int after = x + draw_tag(on, x, tag, g.system->tag, rgb(g.system->color)) + 6;
-            if (!draw_facts(app, on, x, bottom, room, facts_of(app, at_))) draw_cloud(on, after, tag, kCloud);
+            if (!draw_facts(app, on, x, bottom, room, facts)) draw_cloud(on, after, tag, facts.save.state);
         });
         c.blend(face, r.x - kPad, r.y - kPad, alpha);
         if (!logo) return;
@@ -1180,7 +1181,7 @@ private:
         if (none) c.text(part(none), top + 5, never(), t.dim);
         if (times) draw_stat(app, c, part(time), top, mask::clock, time_label(), facts.time, time_ink());
         if (days) draw_stat(app, c, part(day), top, mask::calendar, day_label(), facts.day, t.dim);
-        if (clouds) draw_cloud(c, part(cloud), top + 3, kCloud);
+        if (clouds) draw_cloud(c, part(cloud), top + 3, facts.save.state);
     }
 
     std::vector<const System*> systems_;  // nullptr stands for all systems.
@@ -1203,7 +1204,7 @@ private:
     Image veil_;
     Canvas face_, words_;
     std::future<std::vector<GameSaves>> older_;  // Saves from before the play log.
-    unsigned played_ = 0;  // PlayLog::changes
+    unsigned played_ = 0;  // Changes of PlayLog and CloudSaves.
     std::map<std::string, float> fades_;  // Pictures that just came, since when.
     fs::path focus_path_;
     unsigned art_changes_ = 0, arrived_ = 0;

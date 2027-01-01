@@ -22,6 +22,7 @@ NoticeKind notice_kind(std::string_view name) {
     if (name == "achievement") return NoticeKind::Achievement;
     if (name == "mastery") return NoticeKind::Mastery;
     if (name == "download") return NoticeKind::Download;
+    if (name == "cloud") return NoticeKind::Cloud;
     return NoticeKind::Message;
 }
 
@@ -37,7 +38,7 @@ const char* notice_sound(NoticeKind k) {
 
 Color notice_color(NoticeKind k) {
     switch (k) {
-        case NoticeKind::Invite: case NoticeKind::Mastery: return brand::green;
+        case NoticeKind::Invite: case NoticeKind::Mastery: case NoticeKind::Cloud: return brand::green;
         case NoticeKind::Update: return brand::orange;
         case NoticeKind::Download: return rgb(0x3fa9f5);
         case NoticeKind::Alert: return rgb(0xf0506e);
@@ -51,6 +52,7 @@ static const char* label_of(NoticeKind k) {
         case NoticeKind::Invite: return tr("convite", "invite");
         case NoticeKind::Update: return tr("atualização", "update");
         case NoticeKind::Download: return tr("download", "download");
+        case NoticeKind::Cloud: return tr("nuvem", "cloud");
         case NoticeKind::Alert: return tr("aviso", "warning");
         case NoticeKind::Achievement: return tr("conquista", "achievement");
         case NoticeKind::Mastery: return tr("100% completo", "100% complete");
@@ -75,12 +77,14 @@ static bool disc(float x, float y, float cx, float cy, float rx, float ry) { ret
 static bool talk(float x, float y) { return disc(x, y, 0, -0.12f, 0.62f, 0.46f) || (y > 0.1f && y < 0.62f && x > -0.46f && x + 0.46f < 0.62f - y); }
 static bool down(float x, float y) { return box(x, y, 0, -0.3f, 0.13f, 0.3f) || (y >= -0.05f && y < 0.42f && std::fabs(x) < 0.47f - y) || box(x, y, 0, 0.62f, 0.5f, 0.07f); }
 static bool bang(float x, float y) { return box(x, y, 0, -0.22f, 0.14f, 0.42f) || disc(x, y, 0, 0.52f, 0.15f, 0.15f); }
+static bool cloud(float x, float y) { return disc(x, y, -0.38f, 0.16f, 0.3f, 0.3f) || disc(x, y, 0.02f, -0.1f, 0.4f, 0.4f) || disc(x, y, 0.42f, 0.18f, 0.28f, 0.28f) || box(x, y, 0.02f, 0.24f, 0.4f, 0.22f); }
 }  // namespace sign
 static Shape shape_of(NoticeKind k) {
     switch (k) {
         case NoticeKind::Invite: return icon::person;
         case NoticeKind::Update: case NoticeKind::Download: return sign::down;
         case NoticeKind::Alert: return sign::bang;
+        case NoticeKind::Cloud: return sign::cloud;
         case NoticeKind::Achievement: case NoticeKind::Mastery: return icon::cup;
         default: return sign::talk;
     }

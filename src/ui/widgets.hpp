@@ -226,7 +226,6 @@ int draw_tag(Canvas& c, int x, int y, std::string_view text, Color color);
 int stat_width(std::string_view label, std::string_view value);
 void draw_stat(App& app, Canvas& c, int x, int y, const char* const* icon, std::string_view label, std::string_view value, Color ink);
 // Whether the saves of a game are in the cloud. 13 x 8.
-enum class CloudSave { Off, Sending, Saved };
 constexpr int kCloudW = 13, kCloudH = 8;
 void draw_cloud(Canvas& c, int x, int y, CloudSave state);
 // Buttons to change a value: the d-pad on a gamepad, or two arrow keys.

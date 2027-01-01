@@ -1429,7 +1429,7 @@ std::vector<Option> system_page(App& app) {
         const bool tied = app.account.discord;
         page.push_back(own({Option::Submenu, tied ? "desvincular o discord" : "vincular o discord", tied ? "unlink discord" : "link discord", tied ? "ele entra na sua conta" : "entre na conta por ele também", tied ? "it signs in to your account" : "sign in with it too",
                             nullptr, nullptr, nullptr, none, mask::discord}, account_page(AccountPage::Of::Discord)));
-        page.push_back(own({Option::Submenu, "apagar conta", "delete account", "o nome, os amigos e o nível dela; o perfil fica", "its name, friends and level; the profile stays", nullptr, nullptr, nullptr, none, mask::trash}, account_page(AccountPage::Of::Delete)));
+        page.push_back(own({Option::Submenu, "apagar conta", "delete account", "o nome, os amigos, o nível e os saves na nuvem; o perfil fica", "its name, friends, level and saves in the cloud; the profile stays", nullptr, nullptr, nullptr, none, mask::trash}, account_page(AccountPage::Of::Delete)));
     }
     page.push_back(asks({Option::Action, "apagar perfil", "delete profile", "os saves, a home e o visual dele; a mídia dos jogos fica", "its saves, home and look; the media of the games stays", nullptr, nullptr, nullptr, nullptr, mask::trash}));
     page.push_back(app.account.in() ? Option{Option::Session, "perfil atual", "current profile"} : Option{Option::Session, "jogando como convidado", "playing as a guest"});
@@ -1503,6 +1503,16 @@ const std::vector<Part>& parts() {
                if (!way) app.mixer.sfx("ok"), app.show(make_saves(app));
            },
            nullptr, nullptr, kSave},
+          {Option::Toggle, "saves na nuvem", "cloud saves", "os mesmos saves em todos os seus aparelhos, na sua conta", "the same saves on all of your devices, in your account",
+           [](App& app) { return app.account.in() && app.settings.cloud_saves ? 1.f : 0.f; },
+           [](App& app, int) {
+               if (!app.account.in()) return app.alert(tr("precisa de uma conta: entre em ajustes > sistema", "it takes an account: sign in at settings > system"));
+               app.settings.cloud_saves = !app.settings.cloud_saves, save(app), app.cloud_saves.look_again();
+           },
+           [](App& app) {
+               const uint64_t most = app.cloud_saves.most();
+               return most ? std::to_string((app.cloud_saves.used() + (1 << 20) - 1) >> 20) + "/" + std::to_string(most >> 20) + " mb" : std::string();
+           }, nullptr, kSave},
           soon({Option::Slider, "máximo de auto-saves", "max auto-saves", "quantos ficam guardados", "how many are kept", [](App&) { return 0.2f; },
                 nullptr, [](App&) { return std::string("5"); }, nullptr, kSave}),
           soon({Option::Choice, "intervalo do auto-save", "auto-save interval", "de quanto em quanto tempo", "how often", nullptr, nullptr,

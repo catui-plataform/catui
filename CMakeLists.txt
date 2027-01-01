@@ -45,7 +45,7 @@ endif()
 file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/*.cpp)
 list(FILTER SOURCES EXCLUDE REGEX "/src/session/guard/")  # preloaded into the games, see catui_guard
 list(FILTER SOURCES EXCLUDE REGEX "/src/library/media.cpp$")  # catui_media
-list(FILTER SOURCES EXCLUDE REGEX "/src/core/(party|account)_net.cpp$")  # catui_party
+list(FILTER SOURCES EXCLUDE REGEX "/src/core/(party|account|saves)_net.cpp$")  # catui_party
 if(NOT ANDROID)  # only used when CATui is the home screen of the device (core/launcher)
   list(FILTER SOURCES EXCLUDE REGEX "/src/(ui/(apps|app_edit|app_tile)|library/app_art).cpp$")
 endif()
@@ -73,7 +73,7 @@ target_link_libraries(catui_media PRIVATE SDL3::SDL3 CURL::libcurl)
 add_dependencies(catui catui_media)
 
 # Network connection for parties and accounts (core/party_link).
-add_executable(catui_party src/core/party_net.cpp src/core/account_net.cpp src/core/json.cpp)
+add_executable(catui_party src/core/party_net.cpp src/core/account_net.cpp src/core/saves_net.cpp src/core/json.cpp)
 target_include_directories(catui_party PRIVATE src)
 target_link_libraries(catui_party PRIVATE CURL::libcurl)
 if(WIN32)
@@ -123,4 +123,8 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/tests)
   target_include_directories(files_tool PRIVATE src)
   target_compile_definitions(files_tool PRIVATE CATUI_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
   target_link_libraries(files_tool PRIVATE SDL3::SDL3)
+  add_executable(saves_tool EXCLUDE_FROM_ALL tests/saves_tool.cpp src/library/save_sets.cpp src/core/profiles.cpp src/core/kept.cpp src/core/json.cpp src/core/zip.cpp src/core/platform.cpp src/core/worker.cpp)
+  target_include_directories(saves_tool PRIVATE src)
+  target_compile_definitions(saves_tool PRIVATE CATUI_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+  target_link_libraries(saves_tool PRIVATE SDL3::SDL3)
 endif()

@@ -15,8 +15,8 @@ namespace catui {
 
 class App;
 
-// Mastery: all achievements of a game. Download: installed from the store.
-enum class NoticeKind { Message, Invite, Update, Alert, Achievement, Mastery, Download };
+// Mastery: all achievements of a game. Download: installed from the store. Cloud: the saves in the account.
+enum class NoticeKind { Message, Invite, Update, Alert, Achievement, Mastery, Download, Cloud };
 NoticeKind notice_kind(std::string_view name);  // Unknown names return Message.
 Color notice_color(NoticeKind kind);
 const char* notice_sound(NoticeKind kind);

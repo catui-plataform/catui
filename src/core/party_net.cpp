@@ -38,6 +38,7 @@
 #include "core/spent.hpp"
 
 int account_main(const std::string& server);
+int saves_main(const std::string& server);
 
 namespace {
 
@@ -174,12 +175,13 @@ bool talk(CURL* curl, std::string& code) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 3) return std::fprintf(stderr, "catui_party server code|new|me|account\n"), 2;
+    if (argc != 3) return std::fprintf(stderr, "catui_party server code|new|me|account|saves\n"), 2;
 #ifdef _WIN32
     _setmode(_fileno(stdin), _O_BINARY), _setmode(_fileno(stdout), _O_BINARY);
 #endif
     catui::find_certificates();
     if (std::string(argv[2]) == "account") return account_main(argv[1]);
+    if (std::string(argv[2]) == "saves") return saves_main(argv[1]);
     curl_global_init(CURL_GLOBAL_DEFAULT);
     waiting = curl_multi_init();
     std::thread(read_lines).detach();

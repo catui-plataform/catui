@@ -302,7 +302,7 @@ void Settings::load() {
                 own.view.size = std::clamp(int(screen["size"].as_number(kFitSizes.fallback)), kFitSizes.least, kFitSizes.most);
                 if (screen["fit"].str_or("") == "whole") own.view.size = kFitSizes.most;  // from an older version
             }
-            own.hide_mouse = kept["hide_mouse"].as_bool(false);
+            own.hide_mouse = kept["hide_mouse"].as_bool(false), own.cloud = kept["cloud"].as_bool(true);
             if (kept.has("console_body")) own.body = kept["console_body"].as_bool(true);
             if (const Json& l = kept["lossless"]; l.is_object()) {
                 FrameGenLook& look = own.lossless;
@@ -379,7 +379,7 @@ void Settings::load() {
     launchbox = j["launchbox"].as_bool(false);
     steam = j["steam"].as_bool(false), steam_art = j["steam_art"].as_bool(true), steam_opens = j["steam_opens"].as_bool(true), steam_folder = j["steam_folder"].str_or("");
     updates = j["updates"].as_bool(true);
-    discord = me["discord"].as_bool(true);
+    discord = me["discord"].as_bool(true), cloud_saves = me["cloud_saves"].as_bool(true);
     lossless_file = j["lossless_dll"].str_or("");
     cores.clear();
     const bool cores_known = j["cores"].is_array() && (j["cores"].arr().empty() || j["cores"].arr().front().is_object());
@@ -498,6 +498,16 @@ bool Settings::hides_mouse(const Game& g) const {
     return it != games_own.end() && it->second.hide_mouse;
 }
 
+bool Settings::cloud_save(const std::string& game) const {
+    const auto it = games_own.find(game);
+    return it == games_own.end() || it->second.cloud;
+}
+
+void Settings::set_cloud_save(const Game& g, bool on) {
+    change_own(games_own, g, [&](GameOwn& own) { own.cloud = on; });
+    save();
+}
+
 void Settings::set_hide_mouse(const Game& g, bool hide) {
     change_own(games_own, g, [&](GameOwn& own) { own.hide_mouse = hide; });
     save();
@@ -556,7 +566,7 @@ void Settings::controls(Input& input) const { input.order = pad_order, input.nin
 // Files of the profile and of the computer. A root profile uses the same one.
 static fs::path config_of(bool profile) { return (profile ? profile_config_dir() : config_dir()) / "config.json"; }
 static constexpr const char* kSharedByProfile[] = {"theme", "tint", "library", "adaptive_text", "text_color", "colorblind", "reduce_motion", "strong_focus", "bubble_on", "bubble_opacity", "bubble_stay", "bubble_wait",
-                                                   "bubble_in_game", "language", "inputs", "sounds", "notices", "discord", "face_buttons", "mappings", "game_panel", "stats", "party_overlay", "home_peek"};
+                                                   "bubble_in_game", "language", "inputs", "sounds", "notices", "discord", "face_buttons", "mappings", "game_panel", "stats", "party_overlay", "home_peek", "cloud_saves"};
 static constexpr const char* kSharedByComputer[] = {"launchbox", "updates"};
 static constexpr const char* kDeviceByProfile[] = {"low_end", "screen_keyboard", "core_options", "status"};
 static constexpr const char* kDeviceByComputer[] = {"volume", "music_volume", "interface_volume", "games_volume", "steam", "steam_art", "steam_opens"};
@@ -634,6 +644,7 @@ void Settings::save() const {
             kept["screen"] = screen;
         }
         if (own.hide_mouse) kept["hide_mouse"] = true;
+        if (!own.cloud) kept["cloud"] = false;
         if (own.body) kept["console_body"] = *own.body;
         if (const FrameGenLook& look = own.lossless; look != FrameGenLook{}) {
             Json l = Json::object();
@@ -659,7 +670,7 @@ void Settings::save() const {
     }
     me["game_cores"] = Json::object();
     for (const auto& [game, core] : game_cores) me["game_cores"][game] = core;
-    me["discord"] = discord;
+    me["discord"] = discord, me["cloud_saves"] = cloud_saves;
     me["face_buttons"] = nintendo_face ? "nintendo" : "standard";
     me["mappings"] = Json::object();
     for (const auto& [runner, m] : mappings) {
@@ -765,6 +776,7 @@ bool App::plays_elsewhere(const std::string& id) const { return Hold::taken(Prof
 
 void App::use_profile(const std::string& id) {
     if (visible) playing_.take(Profiles::hold_of(id));
+    cloud_saves.stop();
     profiles.use(id);
     profiles.save();
     play_log.back();
@@ -803,7 +815,7 @@ void App::wear_mods() {
 void App::remove_profile() {
     const Profile* me = profiles.active();
     if (!me) return;
-    drop_kept_game(), closings.finish();
+    drop_kept_game(), closings.finish(), cloud_saves.stop();
     sign_out();
     profiles.remove(std::string(me->id));
     forget_profile_pictures(), art.forget(), play_log.forget();
@@ -1379,7 +1391,7 @@ void App::tick(double dt) {
         returns_ = launcher::returns(), play_log.back();
         if (library.programs_changed()) library.relist(), screen_->reload(*this);
     }
-    together();
+    together(), cloud_saves.update(*this);
     if (on("profile") && !account.in()) show(make_home(*this));  // The session ended.
     input.update(dt);
     // Process the mouse first, since it can trigger actions. During a game the mouse belongs to it,

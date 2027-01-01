@@ -1,6 +1,6 @@
 # Privacy policy
 
-CATui has no ads, no telemetry and no automatic crash reports. Your games and saves stay on your computer. So do your settings, unless you use an account, which keeps them for your other devices.
+CATui has no ads, no telemetry and no automatic crash reports. Your games stay on your computer. So do your settings and saves, unless you use an account, which keeps them for your other devices.
 
 Some features need the internet. This page explains what each one sends, who receives it and when.
 
@@ -50,7 +50,7 @@ Some features need the internet. This page explains what each one sends, who rec
 | **Who receives it** | Only the CATui server, which gives it to the devices where you sign in to your account. Your friends never receive it |
 | **What is kept** | The last version, until you change it or delete the account |
 
-Your games, saves and folders are never sent. Another device downloads the images from iiDB and LaunchBox itself.
+Your games and folders are never sent. Another device downloads the images from iiDB and LaunchBox itself.
 
 ### How many people are online
 
@@ -64,6 +64,15 @@ The developer of CATui can see **how many people are online in total**. The coun
 | **What is kept** | A list of the accounts and parties connected at the moment, on the CATui server. You leave it when you disconnect. If the connection drops without warning, you may stay on it until a later count. There is no history of when you were online |
 
 If you use CATui without an account and outside of a party, you are not counted.
+
+### Cloud saves
+
+| | |
+|---|---|
+| **When** | Only with an account. CATui checks them when it opens, before a game opens and after it closes. It is on by default: a notification tells you the first time a save is sent. You can turn it off in Settings > Saves, or for one game in its edit menu |
+| **What is sent** | The save files of your console games, with the file name or the serial number of the game, when each one was saved and the system of the device (Android, Linux or Windows). Never the games. Quick saves and the saves of PC games are not sent |
+| **Who receives it** | The CATui server. Only your account can download them |
+| **What is kept** | The last version of each save and the one before it, up to 250 MB, until you delete your account. Turning it off sends nothing more, but doesn't delete what was sent |
 
 ### The store
 

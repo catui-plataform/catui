@@ -94,13 +94,18 @@ void GameEdit::open(App& app, int game, const std::filesystem::path& path, const
          {{several ? "programa" : "core", several ? "program" : "core", core.empty() ? none : core, !g || (g->pc() && !several), -1, 0, g && (!g->pc() || several)},
           {"tela", "screen", tr("como no catui", "as in catui")}}},
         {"saves", "saves", mask::save,
-         {{"saves na nuvem", "cloud saves", tr("desligado", "off")}, {"salvar sozinho", "auto save", "5 min"}, {"saves guardados", "saves kept", "10"}}},
+         {{"salvar sozinho", "auto save", "5 min"}, {"saves guardados", "saves kept", "10"}}},
         {"conquistas", "achievements", mask::trophy,
          {{"conjunto", "subset", tr("principal", "main")}, {"desligar conquistas", "disable achievements", tr("não", "no")}}},
         {"aparência", "look", mask::picture, std::move(look)},
         {"sobre", "about", mask::info, about(g, path, core)},
     };
     tabs_[0].rows.insert(tabs_[0].rows.end() - 1, Row{"jogo no iidb", "game in iidb", "", !g, -1, 0, false, false, -1, true, app.settings.iidb_key.empty()});
+    if (g && g->system && !g->pc()) {
+        Row cloud{"save na nuvem", "cloud save", "", false};
+        cloud.cloud = true, cloud.off = !app.account.in() || !app.settings.cloud_saves || std::string(g->system->id) == "ps2";
+        tabs_[0].rows.insert(tabs_[0].rows.end() - 1, cloud);
+    }
     if (set_detail_)
         tabs_[0].rows.insert(tabs_[0].rows.begin() + 1, Row{"detalhe", "detail", detail_name(detail_), false, -1, 0, false, true});
     tab_ = row_ = 0, mark_ = focus_ = list_scroll_ = 0, rows_in_ = {}, gallery_ = adjust_ = choosing_sound_ = sounds_ = -1, waiting_id_ = 0;
@@ -202,6 +207,17 @@ void GameEdit::next_detail(App& app, int way) {
     for (Row& row : tabs_[0].rows)
         if (row.detail) row.value = detail_name(detail_);
     choice_since_ = 0, choice_way_ = way;
+    app.mixer.sfx("nav");
+}
+
+void GameEdit::turn_cloud(App& app) {
+    if (!app.account.in()) return app.mixer.sfx("back"), app.alert(tr("precisa de uma conta: entre em ajustes > sistema", "it takes an account: sign in at settings > system"));
+    if (!app.settings.cloud_saves) return app.mixer.sfx("back"), app.alert(tr("a nuvem está desligada em ajustes > saves", "the cloud is off in settings > saves"));
+    const Game& g = app.library.games()[size_t(game_)];
+    // Its memory card has the saves of all the games.
+    if (std::string(g.system->id) == "ps2") return app.mixer.sfx("back"), app.alert(tr("o cartão do ps2 é de todos os jogos: vale o de ajustes > saves", "the card of the ps2 is of all the games: the one in settings > saves applies"));
+    app.settings.set_cloud_save(g, !app.settings.cloud_save(g.path.string())), app.cloud_saves.look_again();
+    choice_since_ = 0;
     app.mixer.sfx("nav");
 }
 
@@ -504,6 +520,7 @@ void GameEdit::act(App& app, Act a) {
         case Act::Right:
             if (tabs_[size_t(tab_)].rows[size_t(row_)].runner) return next_runner(app, a == Act::Right ? 1 : -1);
             if (tabs_[size_t(tab_)].rows[size_t(row_)].detail) return next_detail(app, a == Act::Right ? 1 : -1);
+            if (tabs_[size_t(tab_)].rows[size_t(row_)].cloud) return turn_cloud(app);
             return;
         case Act::PrevPage:
         case Act::NextPage: {
@@ -519,6 +536,7 @@ void GameEdit::act(App& app, Act a) {
             const Row& row = tabs_[size_t(tab_)].rows[size_t(row_)];
             if (row.gallery >= 0) return open_gallery(app, row.gallery);
             if (row.soon) return app.mixer.sfx("back"), app.alert(tr("em breve", "coming soon"));
+            if (row.cloud) return turn_cloud(app);
             if (row.off) return app.mixer.sfx("back"), app.alert(tr("ponha a chave do iidb em ajustes > sistema > integrações", "put the key of iidb in settings > system > integrations"));
             if (row.runner) return next_runner(app, 1);
             if (row.detail) return next_detail(app, 1);
@@ -783,6 +801,9 @@ void GameEdit::draw_inside(App& app, Canvas& c, const Rect& r) {
                 const int w = std::min(132, room / 2);
                 draw_choice(app, c, right, at.y + at.h / 2, w, row.value, i == row_, i == row_ ? choice_since_ : 1e9f, choice_way_, row.runner && runners_ < 2,
                             i == row_ ? held_ : -1);
+            } else if (row.cloud) {
+                const bool is_on = app.account.in() && app.settings.cloud_saves && app.settings.cloud_save(path_.string());
+                draw_switch(app, c, right, at.y + at.h / 2, is_on, i == row_ ? choice_since_ : 1e9f, row.off);
             } else if (row.tag && !row.value.empty()) {
                 const std::string tag = ellipsis(row.value, std::max(16, room / 2));
                 draw_tag(c, right - tag_width(tag), at.y + (at.h - 9) / 2, tag, row.tag);

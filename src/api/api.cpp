@@ -293,7 +293,8 @@ const std::vector<Command>& commands() {
              // The loading screen is gone and the game is visible.
              auto shown = [&] { return h.app.on("play") && !h.app.screen().busy(); };
              for (int i = 0; i < 60 * 90 && !shown(); ++i)
-                 if (h.app.tick(1 / 60.0); !h.app.on("loading") && !h.app.on("play")) break;
+                 if (h.app.tick(1 / 60.0); (!h.app.on("loading") && !h.app.on("play")) || h.app.screen().asks()) break;
+             if (h.app.screen().asks()) return done(h);
              if (!shown()) return fail("it did not start: " + game->name);
              return done(h);
          }},

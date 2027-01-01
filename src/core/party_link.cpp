@@ -216,7 +216,8 @@ std::vector<FriendsLink::News> FriendsLink::update() {
                 // the server only sends "you" again to the other devices
                 if (type != "took_piece") saved_versions_[j["what"].str_or("")] = int(j["version"].as_int());
                 saved_.push_back(j);
-            } else if (type == "end") over_ = j["why"].str_or("") == "over";
+            } else if (type == "save") new_saves_.push_back({j["name"].str_or(""), int(j["version"].as_int())});
+            else if (type == "end") over_ = j["why"].str_or("") == "over";
             else if (type == "friends") {
                 friends_.clear(), asks_.clear();
                 if (j["friends"].is_array())

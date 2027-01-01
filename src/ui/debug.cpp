@@ -76,6 +76,7 @@ std::vector<Debug::Tab> Debug::tabs(App& app) {
         kind(NoticeKind::Invite, tr("convite", "invite"), tr("convite de amigo", "friend invite"), tr("ay quer jogar com você", "ay wants to play with you")),
         kind(NoticeKind::Update, tr("atualização", "update"), tr("atualização pronta", "update ready"), tr("catui 1.1 está pronto para instalar", "catui 1.1 is ready to install")),
         kind(NoticeKind::Download, tr("download", "download"), tr("loja", "store"), tr("baixado: snes9x", "downloaded: snes9x")),
+        kind(NoticeKind::Cloud, tr("nuvem", "cloud"), tr("saves na nuvem", "cloud saves"), tr("agora em todos os seus aparelhos", "now on all of your devices")),
         kind(NoticeKind::Alert, tr("aviso", "warning"), tr("aviso", "warning"), tr("o servidor volta em 10 min", "the server is back in 10 min")),
         kind(NoticeKind::Achievement, tr("conquista", "achievement"), tr("conquista de teste", "test achievement"), tr("testando as notificações de conquistas", "testing the achievement notifications")),
         kind(NoticeKind::Mastery, tr("jogo 100%", "game 100%"), tr("jogo de teste", "test game"), tr("todas as conquistas desbloqueadas!", "all achievements unlocked!")),

@@ -1,5 +1,5 @@
 // Online account linked to a profile: name, avatar, experience, friends and the profile page
-// (ui/page_share). Saves and games are never uploaded. Players without an account are guests, and
+// (ui/page_share), and the saves (ui/cloud_saves). Games are never uploaded. Players without an account are guests, and
 // the server keeps nothing about them.
 // Requests go through catui_party (account_net.cpp). Only the session token is stored on disk,
 // never the password.

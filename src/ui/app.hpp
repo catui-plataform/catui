@@ -47,6 +47,7 @@
 #include "ui/player_page.hpp"
 #include "ui/pretend.hpp"
 #include "ui/account_sync.hpp"
+#include "ui/cloud_saves.hpp"
 #include "ui/prompts.hpp"
 #include "ui/stats.hpp"
 #include "ui/touch_pad.hpp"
@@ -225,16 +226,19 @@ struct Settings {
         bool viewed = false;
         GameView view;
         bool hide_mouse = false;
+        bool cloud = true;  // Its saves are kept in the account.
         FrameGenLook lossless;
         GameFilter filter;
         std::map<std::string, std::string> options;  // Only the ones that differ from core_options.
         std::optional<bool> body;  // Only if it differs from TouchLook::body.
-        bool empty() const { return !viewed && !hide_mouse && !body && filter.id.empty() && lossless == FrameGenLook{} && options.empty(); }
+        bool empty() const { return !viewed && !hide_mouse && cloud && !body && filter.id.empty() && lossless == FrameGenLook{} && options.empty(); }
     };
     std::map<std::string, GameOwn> games_own;
     GameView view(const Game& g, GameShape shape) const;
     void set_view(const Game& g, std::optional<GameView> view);
     bool hides_mouse(const Game& g) const;
+    bool cloud_save(const std::string& game) const;  // path
+    void set_cloud_save(const Game& g, bool on);
     GameFilter filter(const Game& g) const;
     void set_filter(const Game& g, const GameFilter& filter);
     FrameGenLook lossless(const Game& g) const;
@@ -275,6 +279,7 @@ struct Settings {
     bool updates = true;
     fs::path lossless_file;
     bool discord = true;
+    bool cloud_saves = true;  // Only with an account (ui/cloud_saves).
     void load();  // On the first start, also looks for games in common folders.
     void wear(bool in);  // Applies the look and wallpaper of the profile, or the defaults.
     void save() const;  // The look only stores what differs from the defaults.
@@ -322,6 +327,7 @@ public:
     virtual bool typing() const { return false; }
     // A menu or popup is open, so the player page can't be opened.
     virtual bool busy() const { return false; }
+    virtual bool asks() const { return false; }  // Waits for an answer before it goes on.
     virtual const char* music() const { return ""; }
     // Song of a profile page to play over the music, or nullptr.
     virtual const Tune* tune() const { return nullptr; }
@@ -437,6 +443,7 @@ public:
     FriendsLink friends;
     PageShare page_share;
     AccountSync account_sync;
+    CloudSaves cloud_saves;
     void take_settings(const Json& shared, const Json& device);  // Settings::take, applied.
     Account account;
     const std::string& my_key() const { return account.token; }

@@ -50,6 +50,7 @@ public:
         int sound = -1;  // SoundPlace of the list to open.
         bool iidb = false;
         bool off = false;  // Disabled. Ok explains what is missing.
+        bool cloud = false;
     };
     struct Tab {
         const char *pt, *en;
@@ -71,6 +72,7 @@ private:
     void turn(App& app, int tab);
     void next_runner(App& app, int way);
     void next_detail(App& app, int way);
+    void turn_cloud(App& app);
     void open_sounds(App& app, int place);
     void draw_sounds(App& app, Canvas& c, const Rect& r);
     void draw_asking(App& app, Canvas& c, int right, int cy) const;

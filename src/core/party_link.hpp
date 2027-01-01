@@ -30,7 +30,7 @@ public:
     PartyProcess(const PartyProcess&) = delete;
     PartyProcess& operator=(const PartyProcess&) = delete;
     ~PartyProcess() { stop(); }
-    // to: "new", a party code, "me" or "account".
+    // to: "new", a party code, "me", "account" or "saves".
     bool start(const std::string& to, const std::string& key);
     void stop();
     bool runs() const { return process_; }
@@ -111,6 +111,8 @@ public:
     const std::map<std::string, int>& saved_versions() const { return saved_versions_; }
     void ask_saved(const Json& what) { known_ ? void(link_.write(what.dump())) : void(); }
     std::vector<Json> take_saved() { return std::exchange(saved_, {}); }  // Its answers.
+    // Saves another device sent to the account: name and version.
+    std::vector<std::pair<std::string, int>> take_new_saves() { return std::exchange(new_saves_, {}); }
     bool took_over() { return std::exchange(over_, false); }
     const std::string& address() const { return address_; }  // Empty until known.
     const std::string& name() const { return name_; }
@@ -143,6 +145,7 @@ private:
     bool known_ = false, over_ = false;
     std::map<std::string, int> saved_versions_;
     std::vector<Json> saved_;
+    std::vector<std::pair<std::string, int>> new_saves_;
     std::optional<Card> card_;
     std::string name_, told_, address_;
     std::vector<Friend> friends_, asks_, made_up_, made_up_asks_;

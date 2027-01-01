@@ -1026,7 +1026,7 @@ While a game is open, the party members are stacked at a side of the screen (`ui
 
 ## Accounts
 
-An account (`core/account`) makes the player the same person on any computer, with the same name, cat, experience, cover and friends. It also has the profile page, for their friends to see, and their settings and home (see [Account sync](#account-sync)). It never includes saves or games. Players sign in with a name and password, or with Discord.
+An account (`core/account`) makes the player the same person on any computer, with the same name, cat, experience, cover and friends. It also has the profile page, for their friends to see, and their settings and home (see [Account sync](#account-sync)). It also has their saves (see [Cloud saves](#cloud-saves)), but never games. Players sign in with a name and password, or with Discord.
 
 Without an account the player is a guest, and nothing about them is saved on the server. Guests can create a party or join one with its code. They appear as `guest` plus four random digits (`App::guest`). The server accepts no other name from a guest, so nobody can pretend to be someone else. They have no friends list, and the button to add friends leads to the account page instead. They have no profile page either: it is not on the dock, and their only profile options in settings > system are to sign in, delete the profile and leave it. If a session ends while the profile page is open, CATui goes back to the home.
 
@@ -1095,6 +1095,21 @@ Custom profile pictures are sent as pixels (32 x 32), never as a file, so nothin
 - A page that came from the account is marked as `sent`, so it is not published again to the friends from a copy.
 - The server only tells a new version to the other devices, so `FriendsLink` takes it from the answer. Otherwise a device would take back its own page, marked as `sent`, and the friends would never get it.
 - The app only sends any of this if the server lists its versions (`kept`), because older servers close the connection with messages that long.
+
+### Cloud saves
+
+`CloudSaves` (`ui/cloud_saves`) keeps the saves of the games in the account, and only there: guests have none. The server and its limits are in `src/saves.js` of catui-server. The requests go through `catui_party saves` (`core/saves_net.cpp`), the only part that knows where the files are kept.
+
+- **Sets.** `library/save_sets` splits the saves in sets with the same name on every device: one per game, or a memory card. It also decides what a save is, since some cores keep caches and settings in the same folder. The server refuses anything else by the same rules (`save_rules.js`), because anybody can change CATui. Both change together, the server first.
+- **Versions.** This device remembers the version it has of each set and a hash of its contents then (`cloud_saves.json`), so it knows which side changed. Times are never compared, because clocks are wrong and emulators write files that didn't change. The same files always make the same zip, so two devices that reached the same save don't count as different.
+- **When.** After a game closes, when CATui opens and when the server tells of a save from another device. Never while a game is open, because it may be writing. Before a game opens it waits for what is newer on the server, up to 4 seconds if the server doesn't answer. While it's connected it already knows, so the game doesn't wait.
+- **Both changed.** The player chooses as the game opens (`ui/save_choice`), and neither replaces the other before that.
+- **Nothing is lost.** What is replaced is moved whole to `saves-before`, and the server keeps the previous version. What was only on this device (`-only`) is never cleaned, the rest after a month. A save deleted here stays in the account, and isn't brought back until another device changes it.
+- **Games.** A set is matched by file name or `console_number`. The 3DS, PSP, GameCube and Wii cores don't tell which game a save is of, so it's the one that was open when it changed (`learn`).
+- **The user of the Switch** is another one on each device, so its folder has no name in the zip. A device where the emulator was never opened has no user yet, and the save waits.
+- Not included: quick saves, which may not work with another version of the core, PC games, and games opened in the app of an emulator on Android.
+
+`tests/cloud_saves.py` plays it with two devices and the real server, on this computer.
 
 ### Profile pages over the network
 

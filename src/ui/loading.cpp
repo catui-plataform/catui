@@ -7,12 +7,14 @@
 #include <atomic>
 #include <mutex>
 #include <thread>
+#include <utility>
 
 #include "core/launcher.hpp"
 #include "core/platform.hpp"
 #include "library/proton.hpp"
 #include "library/emulators.hpp"
 #include "library/saves.hpp"
+#include "ui/save_choice.hpp"
 #include "ui/tiles.hpp"
 
 namespace catui {
@@ -36,6 +38,7 @@ class Loading final : public Screen {
 public:
     const char* name() const override { return "loading"; }
     bool busy() const override { return true; }
+    bool asks() const override { return choice_.is_open(); }
     Loading(App& app, const Game& game, Handoff from)
         : game_(game), from_(std::move(from)), card_(app, game, !from_.icon.empty()), back_to_(app.on("library") ? "library" : app.on("files") ? "files" : "home"), job_(std::make_shared<Job>()) {
         app.drop_kept_game(), app.closings.hurry(), app.processors.begin();
@@ -55,7 +58,7 @@ public:
             launch.options = app.net->start().options;
             if (!app.net->hosts()) launch.save.clear();
         }
-        std::thread([job = job_, launch, own, files, left = app.closings.left(), lossless = app.lossless_dll, steam = app.steam.start_of(launch.game, app.settings.steam_opens)]() mutable {
+        start_ = [job = job_, launch, own, files, left = app.closings.left(), lossless = app.lossless_dll, steam = app.steam.start_of(launch.game, app.settings.steam_opens)]() mutable {
             std::string error;
             std::unique_ptr<Session> session;
             auto emulator = std::make_shared<Hold>();
@@ -82,7 +85,8 @@ public:
                 return;
             }
             job->session = std::move(session), job->error = std::move(error);
-        }).detach();
+        };
+        begin(app);
     }
     // Another app of the device. See make_opening.
     Loading(App& app, const Game& as, const std::string& name, const fs::path& picture, std::function<bool()> open, Handoff from)
@@ -101,6 +105,12 @@ public:
     }
 
     void act(App& app, Act a) override {
+        if (choice_.is_open()) {
+            const SaveChoice::Went went = choice_.act(app, a);
+            if (went == SaveChoice::Went::Back) back(app);
+            else if (went != SaveChoice::Went::Stay) app.cloud_saves.choose(app, went == SaveChoice::Went::Cloud);
+            return;
+        }
         if (a == Act::Back) {
             app.mixer.sfx("back");
             back(app);
@@ -111,6 +121,8 @@ public:
         time_ += dt;
         if (time_ > kCover) from_.under = {};
         if (open_) return hand_over(app, dt);
+        choice_.update(app, dt);
+        if (start_ && !gone_) begin(app);
         if (!ready_) {
             std::unique_lock hold(job_->lock);
             if (job_->done) ready_ = true, session_ = std::move(job_->session), error_ = std::move(job_->error);
@@ -123,7 +135,7 @@ public:
         }
         // Fake progress that slows down over time, so it never reaches the end before the game
         // appears.
-        status_ = job_->closing && time_ > 0.5 ? tr("fechando o jogo anterior...", "closing the last game...") : job_->steam ? tr("abrindo a steam...", "opening steam...") : job_->through && !ready_ ? tr("a steam está abrindo o jogo...", "steam is opening the game...") : time_ < 0.5 ? tr("iniciando o jogo", "starting the game") : tr("carregando...", "loading...");
+        status_ = start_ ? app.cloud_saves.bringing() ? tr("baixando o save...", "downloading the save...") : tr("conferindo o save...", "checking the save...") : job_->closing && time_ > 0.5 ? tr("fechando o jogo anterior...", "closing the last game...") : job_->steam ? tr("abrindo a steam...", "opening steam...") : job_->through && !ready_ ? tr("a steam está abrindo o jogo...", "steam is opening the game...") : time_ < 0.5 ? tr("iniciando o jogo", "starting the game") : tr("carregando...", "loading...");
         if (const Shaders s = shaders_building(); !ready_ && s.total) status_ = tr("montando shaders ", "building shaders ") + std::to_string(s.count) + "/" + std::to_string(s.total);
         card_.update(dt, 0.04f + 0.8f * (1 - float(std::exp(-time_ / 1.5))), 10.f);
         if (ready_ && time_ >= kHand) {
@@ -150,9 +162,16 @@ public:
             if (from_.fine) c.fine(from_.fine, from_.icon, at, radius, 1, 0, 0, 1 - going, from_.crop);
             else c.picture(from_.icon, at, radius, 1, 0, 0, 1 - going);
         }
+        choice_.draw(app, c);
     }
 
 private:
+    // Once its save is the last one, see CloudSaves::before.
+    void begin(App& app) {
+        const CloudSaves::Gate gate = app.cloud_saves.before(app, game_);
+        if (gate == CloudSaves::Gate::Go) return std::thread(std::exchange(start_, {})).detach();
+        if (gate == CloudSaves::Gate::Ask && !choice_.is_open()) choice_.open(app, *app.cloud_saves.asked());
+    }
     // Runs in another app, which takes a moment to cover this screen (see rest).
     void hand_over(App& app, double dt) {
         status_ = opens_in_.empty() ? tr("abrindo...", "opening...") : tr("abrindo no ", "opening in ") + opens_in_;
@@ -182,6 +201,8 @@ private:
     Handoff from_;
     LoadCard card_;
     std::string back_to_;
+    std::function<void()> start_;  // Opens the game. Empty once it began.
+    SaveChoice choice_;
     std::function<bool()> open_;  // Set if it runs in another app.
     std::string opens_in_, app_name_;  // Name of the emulator, or of the app itself.
     double opened_at_ = -1;
