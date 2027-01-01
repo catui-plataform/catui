@@ -162,6 +162,7 @@ OwnPage& player_order_page() {
     return page;
 }
 Option half(Option o) { return o.half = true, o; }
+Option branded(Option o, const char* art) { return o.art = art, o; }
 
 struct Part {
     const char *pt, *en, *about_pt, *about_en;
@@ -1122,7 +1123,7 @@ std::vector<Option> lossless_page(App& app) {
     constexpr bool steam = !launcher::kBuilt;  // There is none on Android, only the file.
     Option card{Option::Card, "lossless scaling", "lossless scaling", steam ? "mais quadros em qualquer jogo, com a sua cópia da steam" : "mais quadros em qualquer jogo, com a sua Lossless.dll",
                 steam ? "more frames in any game, with your own copy of steam" : "more frames in any game, with your own Lossless.dll"};
-    card.icon = kLayers, card.ink = rgb(0x4fe3c1);
+    card.art = "lossless_scaling";
     card.chips = {!here ? tr("não encontrado", "not found") : good ? tr("pronto", "ready") + std::string(lossless_has(dll, 4) ? ", lsfg 4" : ", lsfg 3.1") : tr("sem shaders do vulkan", "no shaders for vulkan")};
     if (here) card.chips.push_back(own && dll == app.settings.lossless_file ? tr("escolhido por você", "chosen by you") : dll.parent_path().filename() == "Lossless Scaling" ? "steam" : tr("achado na sua pasta", "found in your folder"));
     auto choose = [](App& app, const fs::path& file) {
@@ -1267,30 +1268,28 @@ std::vector<Option> integrations(App& app) {
     const std::string iidb = service_state(app.library.media()), launchbox = service_state(app.library.launchbox());
     // Nothing is sent to Discord while the status is hidden, so show the option as off.
     const bool hidden = app.settings.discord && app.settings.status == Status::Hidden;
-    Option retro{Option::Submenu, "retroachievements", "retroachievements", "conquistas nos jogos clássicos", "achievements in classic games", nullptr, nullptr,
-                 [](App& app) { return app.achievements.in() ? app.achievements.name() : std::string(tr("desconectado", "disconnected")); }, retroachievements_page};
-    retro.art = "retroachievements";
     return {header("mídias dos jogos", "media of the games"),
             half({Option::Submenu, "iidb", "iidb", iidb, iidb, nullptr, nullptr, nullptr, iidb_page, kPicture}),
             half({Option::Submenu, "launchbox", "launchbox", launchbox, launchbox, nullptr, nullptr, nullptr, launchbox_page, kPicture}),
 #ifndef __ANDROID__
             header("lojas de jogos", "game stores"),
-            {Option::Submenu, "steam", "steam", "os instalados aparecem na biblioteca", "the installed ones show in the library", nullptr, nullptr,
-             [](App& app) { return steam_status(app); }, steam_page, kPad},
+            branded({Option::Submenu, "steam", "steam", "os instalados aparecem na biblioteca", "the installed ones show in the library", nullptr, nullptr,
+                     [](App& app) { return steam_status(app); }, steam_page}, "steam"),
 #endif
             header("enquanto joga", "while you play"),
-            {Option::Submenu, "lossless scaling", "lossless scaling", "mais quadros por segundo em qualquer jogo", "more frames a second in any game", nullptr, nullptr,
-             [](App& app) { return std::string(app.lossless_dll.empty() ? tr("não encontrado", "not found") : tr("encontrado", "found")); }, lossless_page, kLayers},
-            {Option::Toggle, "discord", "discord", hidden ? "seu status está invisível: ligue para aparecer" : "o que você joga, no seu perfil do discord",
-             hidden ? "your status is invisible: turn it on to be seen" : "what you play, on your discord profile",
-             [](App& app) { return app.settings.discord && app.settings.status != Status::Hidden ? 1.f : 0.f; },
-             [](App& app, int) {
-                 const bool unseen = app.settings.status == Status::Hidden;
-                 app.settings.discord = unseen || !app.settings.discord;
-                 if (unseen) app.settings.status = Status::Free, app.alert(tr("seu status agora é disponível", "your status is available now"));
-                 save(app);
-             }, nullptr, nullptr, kPlug},
-            retro};
+            branded({Option::Submenu, "lossless scaling", "lossless scaling", "mais quadros por segundo em qualquer jogo", "more frames a second in any game", nullptr, nullptr,
+                     [](App& app) { return std::string(app.lossless_dll.empty() ? tr("não encontrado", "not found") : tr("encontrado", "found")); }, lossless_page}, "lossless_scaling"),
+            branded({Option::Toggle, "discord", "discord", hidden ? "seu status está invisível: ligue para aparecer" : "o que você joga, no seu perfil do discord",
+                     hidden ? "your status is invisible: turn it on to be seen" : "what you play, on your discord profile",
+                     [](App& app) { return app.settings.discord && app.settings.status != Status::Hidden ? 1.f : 0.f; },
+                     [](App& app, int) {
+                         const bool unseen = app.settings.status == Status::Hidden;
+                         app.settings.discord = unseen || !app.settings.discord;
+                         if (unseen) app.settings.status = Status::Free, app.alert(tr("seu status agora é disponível", "your status is available now"));
+                         save(app);
+                     }}, "discord"),
+            branded({Option::Submenu, "retroachievements", "retroachievements", "conquistas nos jogos clássicos", "achievements in classic games", nullptr, nullptr,
+                     [](App& app) { return app.achievements.in() ? app.achievements.name() : std::string(tr("desconectado", "disconnected")); }, retroachievements_page}, "retroachievements")};
 }
 
 OwnPage& button_map(const std::string& runner, bool guide = false) {
