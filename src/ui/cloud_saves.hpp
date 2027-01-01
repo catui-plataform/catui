@@ -53,8 +53,10 @@ public:
         std::string text;
     };
     About of(const App& app, const Game& game) const;
+    About of(const fs::path& save) const;  // A file or folder of Save::paths.
     uint64_t used() const { return used_; }
     uint64_t most() const { return most_; }  // 0 until known.
+    const std::map<std::string, uint64_t>& by_console() const { return by_console_; }  // System::id, its part of used().
     unsigned changes() const { return changes_; }
     void stop() { close(); }  // Before another profile is used, since the worker reads the folders of this one.
     void look_again() { due_ = true, at_ = 0; }  // After changing the settings.
@@ -65,6 +67,7 @@ private:
         int version = 0;
         std::string hash, device;
         int64_t time = 0;
+        uint64_t size = 0;  // With the previous version.
         bool gone = false;
     };
     struct Task {
@@ -128,6 +131,8 @@ private:
     std::set<std::string> told_, waits_;
     unsigned changes_ = 0;
     uint64_t used_ = 0, most_ = 0;
+    std::map<std::string, uint64_t> by_console_;
+    void count_room();
     bool full_ = false;
     std::string gate_, gate_console_;
     bool gate_done_ = false;

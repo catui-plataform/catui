@@ -1,6 +1,6 @@
 // Save library. Each game is shown as a 3D cartridge, disc or memory card (gfx/model). Ok opens it
 // to list its saves (library/saves), which can be deleted by holding a button. The saves are loaded
-// in a thread.
+// in a thread. A strip at the top shows the room in the cloud, by console (ui/cloud_saves).
 #include <algorithm>
 #include <cmath>
 #include <future>
@@ -18,7 +18,7 @@ namespace catui {
 namespace {
 
 constexpr Color kSavesColor = rgb(0x14a89a);
-constexpr int kCellH = 88, kCellMost = 104, kSmall = 48, kSee = 80, kBig = 104, kBigSee = 176, kInfo = 34, kRow = 36, kFace = 32;
+constexpr int kCellH = 88, kCellMost = 104, kSmall = 48, kSee = 80, kBig = 104, kBigSee = 176, kInfo = 34, kRow = 36, kFace = 32, kCloudRow = 25;
 constexpr float kWidest = 62, kOpen = 0.42f, kClose = 0.18f;
 
 class SavesScreen final : public Screen {
@@ -86,7 +86,7 @@ public:
         Still::Key key;
         if (rests)
             key = {c.w(), c.h(), app.settings.dark, app.look.version, int(std::hash<std::string>{}(app.settings.tint)), portuguese(), app.input.using_gamepad(), app.input.touching(),
-                   int(std::hash<std::string>{}(app.input.prompt(Act::Back))), app.player_bubble.above(), int(all_.size()), int(many), int(bytes), coming_.valid(), inspecting_, told ? taken_ : -1, told ? row_ : -1};
+                   int(std::hash<std::string>{}(app.input.prompt(Act::Back))), app.player_bubble.above(), int(all_.size()), int(many), int(bytes), coming_.valid(), inspecting_, int(app.cloud_saves.changes()), told ? taken_ : -1, told ? row_ : -1};
         app.spots.still(back_, back_spots_, c, key, [&] {
             draw_pattern(app, c);
             if (rests) draw_head(app, c, many, bytes), draw_frame(app, c, main);
@@ -210,12 +210,13 @@ private:
     Rect draw_grid(App& app, Canvas& c, const Rect& body, int without) {
         const Theme& t = app.theme();
         const int n = int(all_.size());
-        const Rect area{body.x + 10, body.y + 4, body.w - 20, body.h - kInfo - 4};
+        draw_room(app, c, {body.x, body.y, body.w, kCloudRow});
+        const Rect area{body.x + 10, body.y + kCloudRow + 4, body.w - 20, body.h - kInfo - kCloudRow - 4};
         columns_ = std::max(2, area.w / 92);
         const int cell_w = std::min(kCellMost, area.w / columns_), left = area.x + (area.w - cell_w * columns_) / 2, lines = (n + columns_ - 1) / columns_;
         seen_ = std::max(1, area.h / kCellH);
         const int above = int(std::lround(scroll_ * kCellH)), below = std::max(0, lines * kCellH - area.h - above);
-        const Rect clip{body.x + 1, body.y + 1, body.w - 2, area.bottom() - body.y - 1}, was = c.clip();
+        const Rect clip{body.x + 1, area.y - 3, body.w - 2, area.bottom() - area.y + 3}, was = c.clip();
         if (!inspecting_) roll_.area(app, c, clip, kCellH, float(lines * kCellH - area.h) / kCellH, scroll_);
         melt_.keep(c, clip);
         c.set_clip(intersect(was, clip));
@@ -244,12 +245,60 @@ private:
         const int y = body.bottom() - kInfo + 4;
         c.fill({body.x + 8, body.bottom() - kInfo, body.w - 16, 1}, mix(t.panel, t.text, 0.12f));
         const std::string facts = std::to_string(g.saves.size()) + tr(g.saves.size() == 1 ? " save" : " saves", g.saves.size() == 1 ? " save" : " saves") + "  //  " + size_text(g.bytes) + "  //  " + when_text(g.time);
-        const int fw = Canvas::text_width(facts), tag = g.system ? tag_width(g.system->tag) : 0, room = body.w - 28 - (body.w > 360 ? fw + 16 : 0) - (tag ? tag + 8 : 0);
+        const int fw = Canvas::text_width(facts), tag = g.system ? tag_width(g.system->tag) : 0, room = body.w - 28 - (body.w > 360 ? fw + 24 + kCloudW : 0) - (tag ? tag + 8 : 0);
         const bool big = Canvas::text_width(g.name, Font::Big) <= room;
         draw_fitted(app, c, body.x + 14, y + (big ? 6 : 9), room, g.name, t.text, held_, big ? Font::Big : Font::Small);
         if (tag) draw_tag(c, body.x + 14 + std::min(room, Canvas::text_width(g.name, big ? Font::Big : Font::Small)) + 8, y + 7, g.system->tag, rgb(g.system->color));
         if (body.w > 360) c.text(body.right() - 14 - fw, y + 9, facts, t.dim);
+        if (body.w > 360 && CloudSaves::on(app)) draw_cloud(c, body.right() - 14 - fw - 8 - kCloudW, y + 7, cloud_of(app, g));
         return of;
+    }
+    // The worst of its saves. Quick saves are never sent, so they only count if there is nothing else.
+    static CloudSave cloud_of(const App& app, const GameSaves& g) {
+        bool any = false;
+        CloudSave out = CloudSave::Saved;
+        for (const Save& s : g.saves)
+            if (s.kind != Save::State) any = true, out = std::min(out, cloud_of(app, s));
+        return any ? out : CloudSave::Off;
+    }
+    static CloudSave cloud_of(const App& app, const Save& s) { return s.kind == Save::State || s.paths.empty() ? CloudSave::Off : app.cloud_saves.of(s.paths.front()).state; }
+
+    // How much of the cloud is used, each console in its color, and how much is free.
+    void draw_room(App& app, Canvas& c, const Rect& r) {
+        const Theme& t = app.theme();
+        const bool on = CloudSaves::on(app);
+        const uint64_t most = on ? app.cloud_saves.most() : 0, used = std::min(app.cloud_saves.used(), most);
+        const int mid = r.y + r.h / 2, x = r.x + 14, right = r.right() - 14;
+        c.fill({r.x + 8, r.bottom(), r.w - 16, 1}, mix(t.panel, t.text, 0.12f));
+        draw_cloud(c, x, mid - kCloudH / 2, !on ? CloudSave::Off : most ? CloudSave::Saved : CloudSave::Sending);
+        const int after = x + kCloudW + 7;
+        if (!most) {
+            const std::string why = !app.account.in() ? tr("entre na sua conta pra guardar os saves na nuvem", "sign in to your account to keep the saves in the cloud") :
+                !app.settings.cloud_saves ? tr("a nuvem está desligada em ajustes > saves", "the cloud is off in settings > saves") : tr("conectando...", "connecting...");
+            return void(c.text(after, mid - 2, ellipsis(why, right - after), t.dim));
+        }
+        const std::string free = std::to_string((most - used) >> 20) + tr(" mb livres", " mb free"), of = tr(" de ", " of ") + std::to_string(most >> 20) + " mb";
+        const bool wide = r.w > 420;
+        const int fw = Canvas::text_width(free), ow = wide ? Canvas::text_width(of) : 0, label = wide ? Canvas::text_width(tr("nuvem", "cloud")) + 12 : 0;
+        if (wide) c.text(after, mid - 2, tr("nuvem", "cloud"), t.text);
+        c.text(right - ow - fw, mid - 2, free, t.text);
+        if (wide) c.text(right - ow, mid - 2, of, t.dim);
+        const Rect bar{after + label, mid - 3, right - ow - fw - 12 - after - label, 6};
+        if (bar.w < 24) return;
+        c.fill_round(bar, mix(t.panel, t.text, 0.14f), 3);
+        const float grown = still() ? 1.f : ease_out(std::clamp((came_ - 0.1f) / 0.6f, 0.f, 1.f));
+        const Rect was = c.clip();
+        double from = 0;
+        for (const System& s : systems()) {
+            const auto it = app.cloud_saves.by_console().find(s.id);
+            if (it == app.cloud_saves.by_console().end()) continue;
+            const double to = from + double(it->second) / double(most);
+            const int x0 = bar.x + int(std::lround(from * grown * bar.w)), x1 = std::max(x0 + 2, bar.x + int(std::lround(to * grown * bar.w)));
+            c.set_clip(intersect(was, {x0, bar.y, x1 - x0, bar.h}));
+            c.fill_round(bar, rgb(s.color), 3);
+            from = to;
+        }
+        c.set_clip(was);
     }
 
     void inspect(App& app) { inspecting_ = true, taken_ = at_, row_ = 0, row_y_ = list_ = 0, spin_ = still() ? 0 : 9, held_ = 0, app.mixer.sfx("open"); }
@@ -317,7 +366,7 @@ private:
         const GameSaves& g = all_[size_t(taken_)];
         const Rect list = list_in(body, 0);
         return open_ >= 1 && row_ < int(g.saves.size()) && int(g.saves.size()) * kRow - 4 <= list.h && list_ < 0.01f && Canvas::text_width(g.name) <= list.w + 4 &&
-               Canvas::text_width(name_of(g.saves[size_t(row_)])) <= list.w - kFace - 20;
+               Canvas::text_width(name_of(g.saves[size_t(row_)])) <= list.w - kFace - 28 - kCloudW;
     }
     void wear(App& app) {
         const GameSaves& g = all_[size_t(taken_)];
@@ -385,7 +434,8 @@ private:
             if (const Image& own = thumb(app, s.picture, face.w, face.h); !own.empty()) c.picture(own, face, 3, 1, 0, 0);
             else if (worn_) c.picture(face_, face, 3, 1, 0, 0);
             else c.fill_round(face, see_through(t.text, 0.07f), 3), c.blend(face_, face.cx() - face_.w / 2, face.cy() - face_.h / 2);
-            const int tx = face.right() + 8, room = row.right() - 8 - tx;
+            if (CloudSaves::on(app)) draw_cloud(c, row.right() - 8 - kCloudW, row.cy() - kCloudH / 2, cloud_of(app, s));
+            const int tx = face.right() + 8, room = row.right() - 16 - kCloudW - tx;
             draw_fitted(app, c, tx, row.cy() - 8, room, name_of(s), i == row_ ? t.text : mix(t.text, t.dim, 0.35f), i == row_ ? held_ : -1);
             c.text(tx, row.cy() + 3, ellipsis(size_text(s.bytes) + "  //  " + when_text(s.time), room, Font::Thin), t.dim, Font::Thin);
         }

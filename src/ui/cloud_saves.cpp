@@ -59,6 +59,11 @@ void CloudSaves::open(App& app) {
         if (!state_[key].is_object()) state_[key] = Json::object();
     for (const auto& [name, one] : state_["sets"].obj())
         if (one["version"].as_int() > 0) states_[name] = CloudSave::Saved;
+    // As it was last time, until the server answers.
+    const Json& room = std::as_const(state_)["room"];
+    used_ = uint64_t(room["used"].as_int()), most_ = uint64_t(room["most"].as_int());
+    if (room["consoles"].is_object())
+        for (const auto& [console, bytes] : room["consoles"].obj()) by_console_[console] = uint64_t(bytes.as_int());
     due_ = true, at_ = SDL_GetTicks() + (app.visible ? kAfterStart : 0), ++changes_;
 }
 
@@ -66,7 +71,7 @@ void CloudSaves::close() {
     worker_.wait(), link_.stop(), reply_.reset(), work_.reset(), tasks_.clear();
     step_ = Step::Idle, due_ = fresh_ = connected_ = full_ = false, of_.clear(), state_ = {};
     local_.clear(), marks_.clear(), theirs_.clear(), states_.clear(), by_game_.clear(), two_.clear(), told_.clear(), waits_.clear();
-    gate_.clear(), gate_done_ = false, playing_.reset(), played_.reset(), used_ = most_ = 0, ++changes_;
+    gate_.clear(), gate_done_ = false, playing_.reset(), played_.reset(), used_ = most_ = 0, by_console_.clear(), ++changes_;
 }
 
 bool CloudSaves::is_free(App& app) const { return !app.open_game() && *app.closings.left() == 0 && (!app.on("loading") || (!gate_.empty() && !gate_done_)); }
@@ -130,6 +135,11 @@ void CloudSaves::update(App& app) {
         case Step::Send:
             if (!reply_) return;
             if (const std::string error = (*reply_)["error"].str_or(""); !error.empty()) return fail(app, error);
+            if (const Json& save = (*reply_)["save"]; save.is_object()) {
+                Theirs& there = theirs_[task_.name];
+                const uint64_t size = uint64_t(save["size"].as_int() + save["past"]["size"].as_int());
+                used_ = used_ + size - std::min(used_ + size, there.size), there.size = size, count_room();
+            }
             kept(task_.name, int((*reply_)["save"]["version"].as_int()), local_[task_.name], marks_[task_.name]);
             if (!state_["told"].as_bool(false)) {
                 state_["told"] = true, save_state();
@@ -252,8 +262,8 @@ void CloudSaves::plan(App& app) {
     const std::string error = (*reply_)["error"].str_or("");
     theirs_.clear(), two_.clear(), tasks_.clear();
     for (const Json& s : (*reply_)["saves"].is_array() ? (*reply_)["saves"].arr() : Json::Array{})
-        theirs_[s["name"].str_or("")] = {int(s["version"].as_int()), s["hash"].str_or(""), s["device"].str_or(""), int64_t(s["time"].as_int()), s["gone"].as_bool()};
-    if (error.empty()) used_ = uint64_t((*reply_)["used"].as_int()), most_ = uint64_t((*reply_)["most"].as_int());
+        theirs_[s["name"].str_or("")] = {int(s["version"].as_int()), s["hash"].str_or(""), s["device"].str_or(""), int64_t(s["time"].as_int()), uint64_t(s["size"].as_int() + s["past"]["size"].as_int()), s["gone"].as_bool()};
+    if (error.empty()) used_ = uint64_t((*reply_)["used"].as_int()), most_ = uint64_t((*reply_)["most"].as_int()), count_room();
 
     states_.clear();
     std::set<std::string> names;
@@ -366,6 +376,16 @@ void CloudSaves::kept(const std::string& name, int version, const SaveSet& set, 
     state_["sets"][name] = one, set_state(name, CloudSave::Saved), save_state();
 }
 
+void CloudSaves::count_room() {
+    by_console_.clear();
+    for (const auto& [name, there] : theirs_)
+        if (there.size) by_console_[save_set_console(name)] += there.size;
+    Json room = Json::object();
+    room["used"] = int64_t(used_), room["most"] = int64_t(most_), room["consoles"] = Json::object();
+    for (const auto& [console, bytes] : by_console_) room["consoles"][console] = int64_t(bytes);
+    if (room.dump() != std::as_const(state_)["room"].dump()) state_["room"] = room, save_state();
+}
+
 void CloudSaves::set_state(const std::string& name, CloudSave state) { states_[name] = state, ++changes_; }
 
 CloudSaves::Gate CloudSaves::before(App& app, const Game& game) {
@@ -412,6 +432,16 @@ void CloudSaves::choose(App& app, bool cloud) {
     Json one = Json::object();
     one["version"] = two.version, one["mark"] = "", one["stamp"] = "";
     state_["sets"][two.name] = one, set_state(two.name, CloudSave::Sending), save_state(), due_ = true;
+}
+
+CloudSaves::About CloudSaves::of(const fs::path& save) const {
+    const fs::path inside = save.lexically_relative(saves_folder());
+    std::string name = save_set_of(inside);
+    if (name.empty()) name = save_set_of(inside / "file");  // A folder.
+    const auto it = states_.find(name);
+    if (it == states_.end() || it->second == CloudSave::Off) return {CloudSave::Off, tr("só aqui", "only here")};
+    if (two_.contains(name)) return {CloudSave::Sending, tr("dois saves", "two saves")};
+    return it->second == CloudSave::Saved ? About{CloudSave::Saved, tr("na nuvem", "in the cloud")} : About{CloudSave::Sending, tr("enviando", "sending")};
 }
 
 CloudSaves::About CloudSaves::of(const App& app, const Game& game) const {
