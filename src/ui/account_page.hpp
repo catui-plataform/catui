@@ -9,6 +9,7 @@
 
 #include "core/account.hpp"
 #include "ui/own_page.hpp"
+#include "ui/spots.hpp"
 
 namespace catui {
 
@@ -29,6 +30,8 @@ public:
     bool done() override { return !first_ && std::exchange(finished_, false); }
     bool takes_edit() const override { return true; }
     bool takes_pages() const override { return true; }
+    int above() const override { return scrolls() ? std::min(int(scroll_), most_) : 0; }
+    int below() const override { return scrolls() ? std::max(0, most_ - int(scroll_)) : 0; }
 
     bool on_keyboard() const { return keys_ && bound_ != None; }  // The on-screen keyboard is open.
     bool shows_code() const { return at_ == At::Recovery; }
@@ -65,6 +68,7 @@ private:
     void finish(App& app);
     bool spot(App& app, const Canvas& c, const Rect& r, Item item, Field field = None);
     void draw_form(App& app, Canvas& c, const Rect& r);
+    bool scrolls() const { return at_ == At::Form && !on_keyboard(); }
     void draw_field(App& app, Canvas& c, const Rect& r, Field field, bool on);
     void draw_discord(App& app, Canvas& c, const Rect& r);
     void draw_recovery(App& app, Canvas& c, const Rect& r);
@@ -76,6 +80,9 @@ private:
     int row_ = 0;
     float since_ = 0, wrong_t_ = 9, tab_ = 0;
     float turned_ = 9;
+    ListRoll roll_;
+    float scroll_ = 0;
+    int most_ = 0, seen_h_ = 0, top_ = 0, focus_y_ = 0;  // Set while drawing. focus_y_ is from the top of the form.
     int way_ = 0;  // Direction of the page transition: 1 forward, -1 back.
     float made(const App& app) const;
     std::array<std::string, kFields> values_;

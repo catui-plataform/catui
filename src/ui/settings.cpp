@@ -2142,7 +2142,7 @@ private:
         auto content = [&](Canvas& on, const Rect& at) {
             if (part.about) left = draw_about(app, on, at);
             else if (visuals_) draw_visuals(app, on, at);
-            else if (own_) own_->draw(app, on, at);
+            else if (own_) on.set_clip(intersect(area, on.clip())), own_->draw(app, on, at), on.reset_clip();
             else {
                 left = draw_options(app, on, {at.x, at.y, at.w - taken, at.h}, page(app));
                 if (!beside) return;

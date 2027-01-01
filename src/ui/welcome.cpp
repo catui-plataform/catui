@@ -115,6 +115,7 @@ public:
         entrance_.piece(c, body.grown(14), turn::panel, [&](Canvas& on) {
             draw_panel(app, on, body);
             const Rect inside = body.grown(-14).moved(dx, 0);
+            if (step() == Step::Account) melt_.keep(on, body.grown(-1));
             on.set_clip(body.grown(-1));
             switch (step()) {
                 case Step::Language: draw_language(app, on, inside); break;
@@ -125,6 +126,10 @@ public:
                 case Step::Done: draw_done(app, on, inside); break;
             }
             on.reset_clip();
+            if (step() == Step::Account) {
+                const int above = account_.above(), below = account_.below();
+                melt_.draw(on, above, below), draw_more_beside(app, on, body.right() - 14, body.right(), body.grown(-8), above, below);
+            }
         });
 
         if (!narrow && first_) draw_guide(app, c, side, bottom);
@@ -557,6 +562,7 @@ private:
     bool first_;
     std::vector<Step> steps_;
     AccountPage account_{AccountPage::Of::FirstSteps};
+    EdgeMelt melt_;
     int at_ = 0, dir_ = 1, row_ = 0;
     AvatarPicker cat_;
     CoverPicker covers_;

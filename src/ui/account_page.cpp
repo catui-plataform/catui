@@ -53,7 +53,7 @@ AccountPage::Row AccountPage::chosen(const App& app) const {
 void AccountPage::start(App& app) {
     link_.stop(), took_.reset(), finished_ = false, error_.clear(), recovery_.clear(), bound_ = None, keys_ = false;
     for (std::string& v : values_) v.clear();
-    at_ = At::Form, want_ = Want::Enter, tab_ = 0;
+    at_ = At::Form, want_ = Want::Enter, tab_ = 0, scroll_ = 0, roll_.reset();
     if (of_ == Of::Rename) values_[Name] = app.account.name;
     if (of_ == Of::Discord) {
         form(app, Want::Tie);
@@ -278,6 +278,7 @@ void AccountPage::update(App& app, double dt) {
         link_.forget(app.account, values_[Password]), app.mixer.sfx("ok");
     }
     tab_ = follow(tab_, want_ == Want::Make ? 1.f : 0.f, float(dt), 16);
+    scroll_ = follow(scroll_, roll_.to(row_, std::clamp(float(focus_y_ - seen_h_ / 2), 0.f, float(most_))), dt, 16);
     if (link_.waits()) {
         if (const auto a = link_.update()) return hear(app, *a);
         // Don't open the browser in tests.
@@ -292,6 +293,7 @@ bool AccountPage::spot(App& app, const Canvas& c, const Rect& r, Item item, Fiel
     const std::vector<Row> all = rows(app);
     const auto at = std::find_if(all.begin(), all.end(), [&](const Row& one) { return one.item == item && one.field == field; });
     if (link_.waits() || at == all.end()) return false;
+    if (const Row now = chosen(app); now.item == item && now.field == field) focus_y_ = r.cy() - top_;
     return app.spots.add(c, r, nullptr, [this, row = int(at - all.begin()), item](App& app) {
         eye_ = false;
         // a touch screen has no keys to type with
@@ -347,14 +349,19 @@ void AccountPage::draw_form(App& app, Canvas& c, const Rect& r) {
     const int fields = both ? 3 : int(std::count_if(all.begin(), all.end(), [](const Row& one) { return one.item == Item::Field; }));
     constexpr int kGap = 5, kTitle = 31, kTabs = kPageTabs + 9, kError = 11, kOr = 18;
     // Use the height of the tallest tab, shrinking the fields if there isn't enough room.
-    auto tall = [&](int high) { return (both ? kTabs : 0) + fields * (high + kGap) + kError + high + 2 + (both ? kOr + high : 0) + (both && first_ ? high + kGap : 0); };
+    auto tall = [&](int high) { return (both ? kTabs : 0) + fields * (high + kGap) + kError - 1 + high + (both ? kOr + high : 0) + (both && first_ ? high + kGap : 0); };
     int high = 24;
     while (high > 18 && kTitle + tall(high) > r.h) --high;
     const bool titled = kTitle + tall(high) <= r.h;
     const int w = std::min(r.w, 290), slide = both && way_ == 0 ? 0 : int(std::lround((1 - (still() ? 1.f : ease_back(std::min(1.f, since_ / 0.32f), app.look.bounce * 0.5f))) * 60 * float(way_)));
     const int x = r.x + (r.w - w) / 2 + slide, cx = r.cx() + slide;
-    int y = r.y + std::max(0, (r.h - tall(high) - (titled ? kTitle : 0)) / 2);
     const float m = both ? made(app) : 0;
+    const int all_h = tall(high) + (titled ? kTitle : 0), now_h = all_h - (both ? int(std::lround(float(high + kGap) * (1 - std::min(m, 1.f)))) : 0);
+    constexpr int kSpare = 8;  // Of the margin of the panel, used before scrolling.
+    most_ = now_h - r.h > kSpare ? now_h - r.h : 0, seen_h_ = r.h, top_ = r.y + std::max(0, (r.h - all_h) / 2) - std::min(int(scroll_), most_);
+    if (now.item == Item::Tabs) focus_y_ = 0;
+    if (most_) roll_.area(app, c, r, 1, float(most_), scroll_);
+    int y = top_;
     const Rect clip = c.clip();
     auto swap = [&](const Rect& in, const char* enter, const char* make, Color ink, bool big) {
         c.set_clip(intersect(clip, in));
