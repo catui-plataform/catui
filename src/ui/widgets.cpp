@@ -1108,14 +1108,17 @@ void draw_popup(App& app, Canvas& c, Canvas& layer, const Rect& r, float out, bo
         draw_growing_panel(app, on, r, std::max(widest, r.w), true);
         if (firm > 0 && app.look.material >= 0.5f) on.fill_round(r.grown(-1), see_through(app.theme().panel, firm), std::max(0, app.look.panel() - 1));
     };
+    const bool foot = !hints.empty();
     fit_hints(app, hints, r.w - 12);
     auto whole = [&](Canvas& on) {
-        const Rect body = popup_body(app, r);
+        const Rect body = foot ? popup_body(app, r) : r;
         const size_t before = app.spots.count();
         if (open) app.spots.over(on, r);
         inside(on, body);
-        on.fill({r.x + 10, body.bottom(), r.w - 20, 1}, app.theme().panel_light);
-        draw_hint_row(app, on, hints, r.right() - 6 - hints_width(app, hints), body.bottom() + 1, r.bottom() - body.bottom() - 1);
+        if (foot) {
+            on.fill({r.x + 10, body.bottom(), r.w - 20, 1}, app.theme().panel_light);
+            draw_hint_row(app, on, hints, r.right() - 6 - hints_width(app, hints), body.bottom() + 1, r.bottom() - body.bottom() - 1);
+        }
         if (!open) app.spots.drop(before);
     };
     if (out >= 1 && open) {

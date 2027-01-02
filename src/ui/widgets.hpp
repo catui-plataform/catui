@@ -251,7 +251,7 @@ void draw_seat(Canvas& c, int x, int y, int side, int seat, bool taken, Color ba
 int hints_width(App& app, const std::vector<Hint>& hints);
 
 // Popup window with its hints at the bottom. out: opening animation, from 0 to 1. inside: draws the
-// content (`popup_body`).
+// content (`popup_body`, or all of r without hints).
 int popup_foot(App& app);
 Rect popup_body(App& app, const Rect& r);
 // widest: maximum width, if it's animated (draw_growing_panel). firm: opacity of the glass, for

@@ -108,7 +108,8 @@ public:
     // can't be started.
     void start(App& app, const Game* game, const Rect& from, int radius, const fs::path& art = {}, const Crop& crop = {});
     // Skips the animation, for places without a suitable image.
-    static void go(App& app, const Game* game);
+    // sure: closes the game that is open without asking (SwitchGame).
+    static void go(App& app, const Game* game, bool sure = false);
     void update(App& app, double dt);
     bool running() const { return time_ >= 0; }
     float time() const { return float(time_); }

@@ -374,6 +374,7 @@ public:
 class App {
 public:
     App(bool visible);
+    ~App();
     void show(std::unique_ptr<Screen> next) { next_ = std::move(next); }
     // Only one game can be open. It stays paused while another screen is visible.
     Screen* open_game();
@@ -505,6 +506,7 @@ public:
     PlayerBubble player_bubble;
     PlayerPage player_page;
     PartyOverlay party_overlay;
+    std::unique_ptr<class SwitchGame> switch_game;  // Asks before a game closes the open one.
     PartyGrid party_grid;
     // Simulates a party event for the debug panel and the `party` command. Returns false if it's
     // unknown.

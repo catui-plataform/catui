@@ -2,6 +2,7 @@
 #include "ui/app.hpp"
 #include "ui/avatar.hpp"
 #include "ui/files.hpp"
+#include "ui/switch_game.hpp"
 
 #include <SDL3/SDL_platform.h>
 
@@ -762,7 +763,9 @@ void Settings::save() const {
     write_kept(config_dir() / "config.json", now);
 }
 
-App::App(bool visible) : guest(visible ? guest_name() : "guest4334"), visible(visible) {
+App::~App() = default;
+
+App::App(bool visible) : guest(visible ? guest_name() : "guest4334"), switch_game(std::make_unique<SwitchGame>()), visible(visible) {
     animations.make_apart(visible);
     art.read_apart(visible);
     library.read_apart(visible);
@@ -1431,6 +1434,7 @@ void App::tick(double dt) {
         if (a == Act::View && !picker_ && !player_page.is_open() && (dock.is_open() || !screen_->views())) continue;
         if (a == Act::Debug) debug_.toggle(*this);
         else if (picker_) picker_->act(*this, a);
+        else if (switch_game->is_open()) switch_game->act(*this, a);
         else if (player_page.is_open()) player_page.act(*this, a);
         else if (party_overlay.typing()) party_overlay.act(*this, a);
         else if (a == Act::Chat) party_overlay.write(*this);
@@ -1448,7 +1452,7 @@ void App::tick(double dt) {
     // Netplay games keep running while another screen is open.
     if (net && kept_ && !next_) kept_->update(*this, dt);
     if (net && !next_ && !open_game() && !on("loading")) end_net();
-    party_grid.update(*this, dt);
+    party_grid.update(*this, dt), switch_game->update(dt);
     dock.update(*this, dt);
     const float floor = float(dock.is_seen() ? std::min(dock.top(), canvas.h()) : canvas.h());
     alert_floor_ = time >= alert_until_ || alert_floor_ < 0 ? floor : follow(alert_floor_, floor, dt, 14);
@@ -1747,6 +1751,7 @@ void App::draw(int window_w, int window_h) {
         draw_closing();
         if (!player_bubble.drawn()) player_bubble.draw(*this, canvas);
         player_page.draw(*this, canvas);
+        switch_game->draw(*this, canvas);
     }
     notices.draw(*this, canvas);
     draw_cover();

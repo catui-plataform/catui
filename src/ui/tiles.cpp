@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "ui/switch_game.hpp"
+
 namespace catui {
 
 static Color light_of(const Game& g) {  // Average color of the cover, with more saturation.
@@ -377,8 +379,8 @@ static void opening_sound(App& app, const Game& game) {
     else app.mixer.bite(sound == kSilence ? "" : sound.string());
 }
 
-void Launching::go(App& app, const Game* game) {
-    if (cannot(app, game)) return;
+void Launching::go(App& app, const Game* game, bool sure) {
+    if (cannot(app, game) || (!sure && app.switch_game->asks(app, *game))) return;
     app.library.pause(), app.app_art.pause();
     opening_sound(app, *game);
     app.show(make_loading(app, *game));
@@ -386,7 +388,7 @@ void Launching::go(App& app, const Game* game) {
 
 void Launching::start(App& app, const Game* game, const Rect& from, int radius, const fs::path& art, const Crop& crop) {
     if (still()) return go(app, game);
-    if (cannot(app, game)) return;
+    if (cannot(app, game) || app.switch_game->asks(app, *game)) return;
     const int cw = app.canvas.w() > 0 ? app.canvas.w() : 640, ch = app.canvas.h() > 0 ? app.canvas.h() : 360;
     const int w = from.w, h = from.h;
     to_ = {cw / 2 - w / 2, whole(float(ch) / 2 - kUp) - h / 2, w, h};
