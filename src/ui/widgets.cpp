@@ -798,14 +798,17 @@ static int draw_hint_key(App& app, Canvas& c, const Hint& h, int x, int y) {
     return h.key && !app.input.using_gamepad() ? draw_prompt(app, c, h.key, x, y, app.input.since(h.act) < 0.14f) : draw_key(app, c, h.act, x, y);
 }
 
+constexpr int kBackApart = 10;  // Between Back and the other hints.
+static bool is_back(const Hint& h) { return h.act == Act::Back; }
+
 int hints_width(App& app, const std::vector<Hint>& hints) {
-    int width = 4;
+    int width = 4 + (hints.size() > 1 && std::any_of(hints.begin(), hints.end(), is_back) ? kBackApart : 0);
     for (const Hint& h : hints) width += (h.act == Act::Left ? sides_width(app) : hint_key_width(app, h)) + 5 + Canvas::text_width(h.text) + 12;
     return width;
 }
 
 void fit_hints(App& app, std::vector<Hint>& hints, int room) {
-    while (hints.size() > 1 && hints_width(app, hints) > room) hints.erase(hints.begin());
+    while (hints.size() > 1 && hints_width(app, hints) > room) hints.erase(std::find_if_not(hints.begin(), hints.end(), is_back));
 }
 
 Rect hints_place(App& app, const Canvas& c, std::vector<Hint>& hints, int right, int bottom, int width) {
@@ -818,16 +821,19 @@ Rect hints_place(App& app, const Canvas& c, std::vector<Hint>& hints, int right,
 void draw_hints(App& app, Canvas& c, std::vector<Hint> hints, int right, int bottom, int width) {
     const Rect r = hints_place(app, c, hints, right, bottom, width);
     draw_panel(app, c, r);
-    draw_hint_row(app, c, hints, r.x + (r.w - hints_width(app, hints)) / 2, r.y, r.h);
+    draw_hint_row(app, c, hints, r.right() - hints_width(app, hints), r.y, r.h);
 }
 
 void draw_hint_row(App& app, Canvas& c, const std::vector<Hint>& hints, int x, int y, int high) {
     x += 8;
-    for (const Hint& h : hints) {
+    std::vector<Hint> all = hints;
+    std::stable_partition(all.begin(), all.end(), [](const Hint& h) { return !is_back(h); });
+    for (const Hint& h : all) {
+        if (is_back(h) && all.size() > 1) x += kBackApart;
         const int key = h.act == Act::Left ? sides_width(app) : hint_key_width(app, h);
-        const Rect all{x - 5, y + (high - 19) / 2, key + 5 + Canvas::text_width(h.text) + 10, 19};
-        const bool under = h.act != Act::Left && app.spots.button(c, all, h.act);
-        if (under) c.fill_round(all, see_through(app.theme().text, 0.1f), app.look.key());
+        const Rect r{x - 5, y + (high - 19) / 2, key + 5 + Canvas::text_width(h.text) + 10, 19};
+        const bool under = h.act != Act::Left && app.spots.button(c, r, h.act);
+        if (under) c.fill_round(r, see_through(app.theme().text, 0.1f), app.look.key());
         if (h.act == Act::Left) draw_sides(app, c, x, y + high / 2), x += key + 5;
         else {
             const size_t spots = app.spots.count();

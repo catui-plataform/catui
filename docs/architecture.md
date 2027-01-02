@@ -362,6 +362,7 @@ The Kenney pack has no complete wide Enter key: its tile is the lower half of th
 - `draw_key` is the only function that draws a key. `Prompts` creates each picture once at its final size, so prompts have the same size everywhere.
 - Prompts are drawn slightly larger than in the pack (`Look::prompt_size`, 1.25, adjustable in F8). At 1 they were too small beside the text, and at 2 too large. This is the only place where the pixels of the art are not all whole, and it is a deliberate choice.
 - When an `Act` has just been sent to a screen (`Input::since`, 0.14 s), its key is drawn pressed: the face moves down one pixel and the bottom edge stays in place (`Prompts::glyph` with `down`). It is generated once from each picture, so it works with any pack.
+- **Back is always at the right end** of the hints, a little apart from the others, and the button of the dock alone at the left end. `draw_hint_row` puts it there wherever it is in the list, so the player finds it in the same place on every screen and popup. When there is no room the others go first.
 - The hint panel is as tall as the tallest button of the current pack and device, plus 6 pixels above and below (`hints_height`). Screens use this height for their layout, so the margins stay correct with any pack or controller.
 
 The `pad` command, and the script words `keyboard`, `xbox`, `playstation` and `nintendo`, set the type of device in use, so tests can check each one.

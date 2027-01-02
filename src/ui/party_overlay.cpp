@@ -417,7 +417,7 @@ void PartyOverlay::draw_sheet(App& app, Canvas& c) {
     entry_->draw(app, c, {r.x + 12, r.y + kSheetPad - 18, r.w - 24, r.h - foot - kSheetPad + 18}, "", empty_field(), sheet_t_);
     c.fill({r.x + 12, r.bottom() - foot - 1, r.w - 24, 1}, see_through(t.text, 0.1f));
     const std::vector<Hint> hints = entry_->hints(app, tr("voltar", "back"));
-    draw_hint_row(app, c, hints, r.cx() - (hints_width(app, hints) - 16) / 2 - 8, r.bottom() - foot, foot);
+    draw_hint_row(app, c, hints, r.right() - 6 - hints_width(app, hints), r.bottom() - foot, foot);
     if (!sheet_) app.spots.drop(spots);
 }
 

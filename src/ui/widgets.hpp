@@ -200,10 +200,11 @@ void draw_row_button(App& app, Canvas& c, const Rect& r, const char* const* icon
 // With a finger it's a mark to touch, or an arrow if it turns pages (upright: up and down).
 int draw_key(App& app, Canvas& c, Act act, int x, int y, bool upright = false);
 int draw_prompt(App& app, Canvas& c, const std::string& name, int x, int y, bool down = false);
-// Button hints in a panel. width makes the panel wider, with the hints centered.
+// Button hints in a panel. Back is always the last one, at the right end and a little apart from the others, so
+// it's found in the same place everywhere. width makes the panel wider.
 void draw_hints(App& app, Canvas& c, std::vector<Hint> hints, int right, int bottom, int width = 0);
 Rect hints_place(App& app, const Canvas& c, std::vector<Hint>& hints, int right, int bottom, int width = 0);
-// Removes hints from the front until the rest fits, since Ok is the most obvious one.
+// Removes hints from the front until the rest fits, since Ok is the most obvious one. Back stays.
 void fit_hints(App& app, std::vector<Hint>& hints, int room);
 void draw_hint_row(App& app, Canvas& c, const std::vector<Hint>& hints, int x, int y, int high);
 // The hints of a screen in its foot, r: the button that opens the dock alone at the left, always there so the

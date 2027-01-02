@@ -741,7 +741,7 @@ void GameSettings::draw(App& app, Canvas& c) {
         if (later(app)) c.text(r.x + kSide + 2, y + 1, tr("vale ao reiniciar o jogo", "applies when the game restarts"), brand::orange, Font::Thin);
     }
     c.fill({r.x + kSide, foot - 1, inner, 1}, see_through(t.text, 0.1f));
-    draw_hint_row(app, c, hints, r.cx() - (hints_width(app, hints) - 16) / 2 - 8, foot, hh);
+    draw_hint_row(app, c, hints, r.right() - 6 - hints_width(app, hints), foot, hh);
 
     if (!open_) app.spots.drop(spots);
     if (!under.empty()) c.blend(under, seen.x, seen.y, 1 - alpha);
