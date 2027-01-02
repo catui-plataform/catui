@@ -1,8 +1,9 @@
 // Game editor popup for the home and the library, based on game_settings_panel.gd. Changes the
 // images, logo, sounds and core of a game, its label on a tile, and the iiDB match (GameSearch).
 // Images are picked from a gallery with the iiDB items first, including those that still have to be
-// downloaded, and can be cropped. The preview on the left always shows the focused option.
+// downloaded, and can be cropped. The preview on the left is the tile, or the picture being chosen in the shape of its place.
 #pragma once
+#include <array>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -42,7 +43,8 @@ public:
     enum Wear { kTile, kLibrary, kLogo, kDock, kDiscord };
     struct Row {
         std::string pt, en, value;
-        bool soon = true;
+        const char* const* icon = nullptr;
+        bool soon = false;
         int gallery = -1;  // Wear value of the gallery to open.
         uint32_t tag = 0;  // Draws the value as a tag in this color.
         bool runner = false;
@@ -50,7 +52,11 @@ public:
         int sound = -1;  // SoundPlace of the list to open.
         bool iidb = false;
         bool off = false;  // Disabled. Ok explains what is missing.
-        bool cloud = false;
+        bool cloud = false, sync = false;
+        enum class Earns { None, On, Encore, Unofficial, Sets } earns = Earns::None;  // of AchievementRules
+        bool picture() const { return gallery >= 0; }
+        bool half() const { return gallery >= 0 || sound >= 0; }  // Shares its line with the next one.
+        bool opens() const { return iidb || earns == Earns::Sets; }
     };
     struct Tab {
         const char *pt, *en;
@@ -60,9 +66,22 @@ public:
 
 private:
     void draw_inside(App& app, Canvas& c, const Rect& r);
+    void draw_stage(App& app, Canvas& c, const Rect& r);
+    void draw_tabs(App& app, Canvas& c, const Rect& r);
+    void draw_rows(App& app, Canvas& c, const Rect& r);
+    void draw_light(App& app, Canvas& c, const Rect& r, int edge);
+    Still::Key rest_key(App& app, const Canvas& c) const;
+    void draw_row(App& app, Canvas& c, const Row& row, const Rect& at, bool on);
+    void draw_header(App& app, Canvas& c, const Rect& r, const char* title, const char* about, bool import = false);
+    bool footless(const App& app) const;
+    int shown_wear() const;  // The place in the preview.
+    void step_row(App& app, int dx, int dy);
+    // Positions in the list, from its top left corner.
+    std::vector<Rect> places(int w, int h) const;
     void draw_gallery(App& app, Canvas& c, const Rect& r);
     // want: aspect ratio of the area.
     void draw_adjust(App& app, Canvas& c, const Rect& r, float want);
+    void draw_zoom(App& app, Canvas& c, const Rect& r);
     void start_adjust(App& app, int wear);
     void leave_adjust(App& app, bool kept);
     void draw_leaving(App& app, Canvas& c);
@@ -73,9 +92,12 @@ private:
     void next_runner(App& app, int way);
     void next_detail(App& app, int way);
     void turn_cloud(App& app);
+    void sync_save(App& app);
+    void name_sync(App& app);
+    void turn_earns(App& app, Row::Earns what);
+    void name_sets(App& app);
     void open_sounds(App& app, int place);
     void draw_sounds(App& app, Canvas& c, const Rect& r);
-    void draw_asking(App& app, Canvas& c, int right, int cy) const;
     void choose_cell(App& app);
     bool asking_ffmpeg_ = false;  // A GIF was selected without ffmpeg, so show the install page.
     void fill_sounds(App& app);
@@ -89,6 +111,7 @@ private:
     void wear(App& app, const std::filesystem::path& art);
     void take_file(App& app, const std::filesystem::path& file);
     std::filesystem::path worn(App& app, int wear) const;
+    std::filesystem::path shown(App& app, int wear) const;  // The same, or the default one if none was chosen.
     Crop worn_crop(App& app, int wear) const;
     void put(App& app, Canvas& c, const std::filesystem::path& art, const Rect& at, int round, const Crop& crop = {});
     void put_logo(App& app, Canvas& c, const std::filesystem::path& logo, const Rect& at);
@@ -110,10 +133,14 @@ private:
     int choice_way_ = 1, runners_ = 0;
     float held_ = 0;
     int held_at_ = -1;
-    float mark_ = 0, focus_ = 0;
-    float list_scroll_ = 0;
+    float mark_ = 0;
+    std::array<float, 4> focus_{};  // Animated place of the focus in the list.
+    int focus_tab_ = -1, places_tab_ = -1;
+    std::vector<Rect> places_;
+    float list_scroll_ = 0;  // In rows, like list_most_.
     ListRoll list_roll_;
-    int shown_rows_ = 1;
+    int list_high_ = 1, list_step_ = 1;
+    float list_most_ = 0;
     EdgeMelt melt_;
     int choosing_sound_ = -1;
     // Sound list. Empty files stand for the default, kSilence for none, and id is set for items
@@ -126,7 +153,7 @@ private:
         int seconds = 0;
         const char* const* icon = nullptr;
     };
-    int sounds_ = -1, sound_at_ = 0, heard_ = -1;
+    int sounds_ = -1, sound_at_ = 0, heard_ = -1, touched_sound_ = -1;
     std::vector<Pick> picks_;
     float sound_lit_ = 0, sound_scroll_ = 0;
     ListRoll sound_roll_;
@@ -134,6 +161,8 @@ private:
     Entrance sounds_in_;
     GameSearch search_;
     bool searching_ = false;
+    bool asked_sets_ = false;  // Since it opened.
+    bool syncing_ = false;
     int64_t said_ = -1;  // iiDB id being applied, 0 to detect it again, or -1 if there is none.
     std::map<std::string, Showing> moving_;
     // iiDB item being downloaded. It's focused when done, and Ok selects it.
@@ -144,7 +173,7 @@ private:
     // The generated cover, then iiDB items in gallery order, then everything else.
     std::vector<Offer> cells_;
     void fill_gallery(App& app);
-    int gallery_count() const { return int(cells_.size()) + imports(); }
+    int gallery_count() const { return int(cells_.size()); }
     const Offer* offer_at(int i) const { return i >= 0 && i < int(cells_.size()) && cells_[size_t(i)].id && cells_[size_t(i)].file.empty() ? &cells_[size_t(i)] : nullptr; }
     std::filesystem::path cell_file(int i) const { return i >= 0 && i < int(cells_.size()) ? cells_[size_t(i)].file : std::filesystem::path(); }
     std::vector<std::filesystem::path> discord_;
@@ -152,7 +181,6 @@ private:
     bool waiting_file_ = false;
     MediaGrid grid_;
     Tiles tiles_;
-    Entrance gallery_in_;
     // Wear value being cropped, or -1.
     int adjust_ = -1;
     Crop crop_, crop_before_;
@@ -185,7 +213,10 @@ private:
     void fresh_small(App& app);
 
     Tiles preview_;
-    Canvas layer_;
+    Canvas layer_, light_;
+    Still rest_;
+    Spots::Kept rest_spots_;
+    bool slides_ = false;  // A text of the focused row doesn't fit, so it scrolls.
 };
 
 }  // namespace catui

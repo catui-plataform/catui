@@ -40,7 +40,7 @@ private:
     std::vector<Candidate> items_;  // Previous results, kept while searching.
     int64_t now_ = 0;
     bool own_ = false, taken_ = true, app_ = false;
-    int pick_ = 0;
+    int pick_ = 0, pitch_ = 27;
     float scroll_ = 0, lit_ = 0, held_ = 0, typed_ = 0;
     ListRoll roll_;
     Rect rows_;

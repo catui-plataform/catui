@@ -60,7 +60,12 @@ public:
     const std::map<std::string, uint64_t>& by_console() const { return by_console_; }  // System::id, its part of used().
     unsigned changes() const { return changes_; }
     void stop() { close(); }  // Before another profile is used, since the worker reads the folders of this one.
-    void look_again() { due_ = true, at_ = 0; }  // After changing the settings.
+    // Of one game, now: also brings back what was deleted on this device, and sends again what was deleted
+    // from the account. False if it can't be done now, like with a game open.
+    bool sync(App& app, const Game& game);
+    bool syncing() const { return !asked_.empty(); }
+    bool synced() const { return synced_; }  // Whether the last one worked.
+    void look_again() { due_ = true, at_ = 0, ++changes_; }  // After changing the settings.
 
 private:
     enum class Step { Idle, Look, Pack, Send, Take, Put };
@@ -104,6 +109,7 @@ private:
     void learn();
     bool is_free(App& app) const;
     bool wanted(const App& app, const std::string& name) const;
+    bool turned_off(const App& app, const std::string& name) const;  // In all of its games.
     std::vector<std::string> owners(const std::string& name) const;  // Games it's known to be of.
     bool belongs(const std::string& name, const Game& game) const;
     void set_state(const std::string& name, CloudSave state);
@@ -136,6 +142,8 @@ private:
     std::map<std::string, uint64_t> by_console_;
     void count_room();
     bool full_ = false;
+    std::string asked_;  // Path of the game of sync().
+    bool asking_ = false, synced_ = false;  // asking_: this look is the one of sync().
     std::string gate_, gate_console_;
     bool gate_done_ = false;
     struct Session {

@@ -71,6 +71,8 @@ void MediaGrid::draw(App& app, Canvas& c, const Rect& r, int n, int pick, Size s
         cell(i, at, i == pick ? 1.f : 0.f);
         app.spots.add(c, place, [point, i, pick](App& app) {
             if (i != pick) point(app, i), app.mixer.sfx("nav");
+        }, !looks_first ? Spots::Do() : [on = i == pick](App& app) {
+            if (on || !app.input.mouse.touch) Spots::press(app, Act::Ok);
         });
         if (held) app.spots.right([held](App& app) { Spots::press(app, *held); });
         if (m.empty()) continue;

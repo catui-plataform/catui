@@ -6,12 +6,11 @@
 namespace catui {
 namespace {
 
-constexpr int kRow = 27;
 constexpr float kPause = 0.5f;  // Delay before searching while typing.
 constexpr float kRest = 0.25f;  // Delay before downloading the box art of a result.
 constexpr Turn kFieldIn{0, 0.22f, 0.97f, 2};
 constexpr Turn row_in(int i) { return {0.03f + 0.025f * float(std::clamp(i, 0, 12)), 0.24f, 0.95f, 3}; }
-int seen_in(const Rect& rows) { return std::max(1, (rows.h + 4) / kRow); }
+int seen_in(const Rect& rows, int pitch) { return std::max(1, (rows.h + 4) / pitch); }
 
 }  // namespace
 
@@ -19,7 +18,7 @@ void GameSearch::open(App& app, const Game& game, bool of_app) {
     app_ = of_app;
     search_.clear(), search_.query = game.name, app.input.typed.clear();
     file_ = game.named, now_ = game.iidb, own_ = game.chosen;
-    items_.clear(), in_ = {}, pick_ = 0, scroll_ = lit_ = held_ = 0;
+    items_.clear(), in_ = {}, pick_ = 0, scroll_ = lit_ = held_ = 0, roll_.reset();
     ask(app);
     app.mixer.sfx("open");
 }
@@ -35,7 +34,7 @@ GameSearch::Went GameSearch::act(App& app, Act a) {
         if (search_.act(app, a)) typed_ = 0;
         return Went::Stay;
     }
-    const int last = std::max(0, count() - 1), page = seen_in(rows_);
+    const int last = std::max(0, count() - 1), page = seen_in(rows_, pitch_);
     int to = pick_;
     switch (a) {
         case Act::Back:
@@ -64,7 +63,7 @@ void GameSearch::update(App& app, double dt) {
         pick_ = it == items_.end() ? 0 : int(it - items_.begin()), lit_ = float(pick_), scroll_ = float(std::max(0, pick_ - 1));
     }
     if (const Candidate* c = focused(); c && taken_ && held_ > kRest && !search_.focused) app.library.want_box(c->id);
-    const int seen = seen_in(rows_), end = std::max(0, count() - seen), from = std::clamp(pick_ + 2 - seen, 0, end), to = std::clamp(pick_ - 1, from, end);
+    const int seen = seen_in(rows_, pitch_), end = std::max(0, count() - seen), from = std::clamp(pick_ + 2 - seen, 0, end), to = std::clamp(pick_ - 1, from, end);
     scroll_ = follow(scroll_, roll_.to(pick_, float(std::clamp(int(std::lround(scroll_)), from, to))), dt, 16);
     lit_ = follow(lit_, float(pick_), dt, 26);
 }
@@ -82,15 +81,16 @@ void GameSearch::draw(App& app, Canvas& c, const Rect& r, int margin) {
     const int key = key_width(app, Act::Edit), n = count();
     const Rect button{r.x, r.y, key, 18}, field{button.right() + 5, r.y, r.w - key - 5, 18};
     rows_ = {r.x, r.y + 24, r.w, r.h - 24};
-    rows_.h = std::min(rows_.h, seen_in(rows_) * kRow - 4);
-    if (n > seen_in(rows_)) rows_.w -= kMoreRoom;
+    const int pitch = pitch_ = rows_.h >= 110 ? 32 : 27;  // Taller rows are easier to touch.
+    rows_.h = std::min(rows_.h, seen_in(rows_, pitch_) * pitch - 4);
+    if (n > seen_in(rows_, pitch_)) rows_.w -= kMoreRoom;
     in_.piece(c, {r.x - 4, r.y - 4, r.w + 8, 26}, kFieldIn, [&](Canvas& on) { search_.draw(app, on, button, field, items_.size()); });
     melt_.keep(c, rows_.grown(2));
     const Rect was = c.clip();
     c.set_clip(intersect(was, rows_.grown(2)));
-    roll_.area(app, c, rows_, kRow, float(n * kRow - 4 - rows_.h) / kRow, scroll_);
+    roll_.area(app, c, rows_, pitch, float(n * pitch - 4 - rows_.h) / pitch, scroll_);
     for (int i = std::max(0, int(scroll_)); i < n; ++i) {
-        const Rect row{rows_.x, rows_.y + int(std::lround((float(i) - scroll_) * kRow)), rows_.w, kRow - 4};
+        const Rect row{rows_.x, rows_.y + int(std::lround((float(i) - scroll_) * pitch)), rows_.w, pitch - 4};
         if (row.y > rows_.bottom() + 4) break;
         search_.pick(app, c, row, pick_, i, [this](App&) { held_ = 0; });
         in_.piece(c, row.grown(4), row_in(i - int(scroll_)), [&](Canvas& on) {
@@ -114,17 +114,17 @@ void GameSearch::draw(App& app, Canvas& c, const Rect& r, int margin) {
             }
             const float held = on_it && !search_.focused ? held_ : -1;
             const std::initializer_list<int> overs = {Canvas::text_width(name) - w, Canvas::text_width(about, Font::Thin) - w};
-            draw_fitted(app, on, x, row.y + 5, w, name, on_it ? t.text : mix(t.text, t.dim, 0.35f), held < 0 ? -1 : fitted_turn(held, overs, 0));
-            draw_fitted(app, on, x, row.y + 14, w, about, t.dim, held < 0 ? -1 : fitted_turn(held, overs, 1), Font::Thin);
+            draw_fitted(app, on, x, row.cy() - 7, w, name, on_it ? t.text : mix(t.text, t.dim, 0.35f), held < 0 ? -1 : fitted_turn(held, overs, 0));
+            draw_fitted(app, on, x, row.cy() + 2, w, about, t.dim, held < 0 ? -1 : fitted_turn(held, overs, 1), Font::Thin);
         });
     }
     if (n && !search_.focused)
-        draw_focus(app, c, {rows_.x, rows_.y + int(std::lround((lit_ - scroll_) * kRow)), rows_.w, kRow - 4}, 5, in_.seen(row_in(pick_ - int(scroll_))));
+        draw_focus(app, c, {rows_.x, rows_.y + int(std::lround((lit_ - scroll_) * pitch)), rows_.w, pitch - 4}, 5, in_.seen(row_in(pick_ - int(scroll_))));
     c.set_clip(was);
-    const int above = int(scroll_ * kRow), below = std::max(0, n * kRow - 4 - rows_.h - above);
+    const int above = int(scroll_ * pitch), below = std::max(0, n * pitch - 4 - rows_.h - above);
     melt_.draw(c, above, below), draw_more_beside(app, c, rows_.right(), r.right() + margin, rows_, above, below);
     if (!items_.empty()) return;
-    const int y = rows_.y + own_ * kRow + (rows_.h - own_ * kRow) / 2 - 6;
+    const int y = rows_.y + own_ * pitch + (rows_.h - own_ * pitch) / 2 - 6;
     auto say = [&](const char* first, const char* second = "") {
         c.text_center(rows_.cx(), y, first, t.dim), c.text_center(rows_.cx(), y + 11, second, t.dim, Font::Thin);
     };

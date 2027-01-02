@@ -21,6 +21,7 @@ public:
     using Point = std::function<void(App&, int)>;
     void start(int pick);
     void enter() { in_ = 0; }
+    bool looks_first = false;  // A finger only focuses an item, and the next touch on it is Ok.
     void marked() { put_ = 0; }
     void light(int pick);  // Moves the focus without an animation.
     // Next item in a direction out of n, or the same one at the edges.

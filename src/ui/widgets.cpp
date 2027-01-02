@@ -43,6 +43,7 @@ const char* const wave[7] = {"..#......", ".###.....", "##.##...#", "#...#...#",
 const char* const guitar[7] = {".......##", "......#..", ".##..#...", "#####....", "##.##....", "#####....", ".###....."};
 const char* const fast[7] = {"#...#....", "##..##...", "###.###..", "########.", "###.###..", "##..##...", "#...#...."};
 const char* const undo[7] = {"..#......", ".##......", "#######..", ".##....#.", "..#....#.", ".......#.", "..#####.."};
+const char* const sync[7] = {"..#####.#", ".#.....##", "......###", ".........", "###......", "##.....#.", "#.#####.."};
 const char* const copy[7] = {"..######.", "..#....#.", "####...#.", "#..#...#.", "#..#####.", "#..#.....", "####....."};
 const char* const paste[7] = {"..###..", "#######", "#.....#", "#.###.#", "#.....#", "#.###.#", "#######"};
 const char* const send[7] = {"......###", "...####.#", "####...##", ".##...##.", "...#.##..", "...###...", "....#...."};
@@ -157,13 +158,14 @@ bool head(float x, float y) {
 }
 }  // namespace icon
 
-void draw_switch(App& app, Canvas& c, int right, int mid, bool on, float since, bool quiet) {
+void draw_switch(App& app, Canvas& c, int right, int mid, bool on, float since, bool quiet, int high) {
     const Theme& t = app.theme();
     const float change = ease_out(std::min(1.f, since / 0.16f));
-    const Rect pill{right - 22, mid - 6, 22, 12};
-    c.fill_round(pill, on ? (quiet ? t.dim : app.look.accent) : t.panel_light, 6);
-    const int from = on ? pill.x + 6 : pill.right() - 6, to = on ? pill.right() - 6 : pill.x + 6;
-    c.circle(from + int(std::lround(float(to - from) * change)), mid, 4, on ? brand::cream : t.dim);
+    const int w = high * 11 / 6, half = high / 2;
+    const Rect pill{right - w, mid - half, w, high};
+    c.fill_round(pill, on ? (quiet ? t.dim : app.look.accent) : t.panel_light, half);
+    const int from = on ? pill.x + half : pill.right() - half, to = on ? pill.right() - half : pill.x + half;
+    c.circle(from + int(std::lround(float(to - from) * change)), mid, half - 2, on ? brand::cream : t.dim);
 }
 
 // Seconds at each end, and scroll speed in pixels per second.
@@ -406,20 +408,30 @@ void draw_more_beside(App& app, Canvas& c, int from, int to, const Rect& seen, i
     arrow(seen.y + kInset, Toward::Up, above, -kPress), arrow(seen.bottom() - kInset, Toward::Down, below, kPress);
 }
 
-void draw_choice(App& app, Canvas& c, int right, int mid, int w, std::string_view text, bool focused, float since, int way, bool quiet, float held) {
+void draw_choice(App& app, Canvas& c, int right, int mid, int w, std::string_view text, bool focused, float since, int way, bool quiet, float held, int high) {
     const Theme& t = app.theme();
     const float change = ease_out(std::min(1.f, since / 0.16f));
-    const Rect b{right - w, mid - 8, w, 16};
-    draw_panel(app, c, b);
+    const bool buttons = high > 16;
+    const Rect b{right - w, mid - high / 2, w, high};
+    if (!buttons) draw_panel(app, c, b);
     const int slide = int(std::lround((1 - change) * 8 * float(way)));
     const Rect was = c.clip();
-    constexpr int kArrows = 15;  // Width of an arrow and its gap.
-    c.set_clip(intersect({b.x + kArrows, b.y, b.w - 2 * kArrows, b.h}, was));
-    if (const int tw = Canvas::text_width(text); tw <= b.w - 2 * kArrows) c.text_center(b.cx() + slide, b.y + (b.h - 5) / 2, text, quiet ? t.dim : t.text);
-    else draw_fitted(app, c, b.x + kArrows + slide, b.y + (b.h - 5) / 2, b.w - 2 * kArrows, text, quiet ? t.dim : t.text, focused ? held : -1);
+    const int arrows = buttons ? 34 : 15;  // Width of an arrow and its gap.
+    c.set_clip(intersect({b.x + arrows, b.y, b.w - 2 * arrows, b.h}, was));
+    if (const int tw = Canvas::text_width(text); text.empty()) {
+    } else if (tw <= b.w - 2 * arrows) c.text_center(b.cx() + slide, b.y + (b.h - 5) / 2, text, quiet ? t.dim : t.text);
+    else draw_fitted(app, c, b.x + arrows + slide, b.y + (b.h - 5) / 2, b.w - 2 * arrows, text, quiet ? t.dim : t.text, focused ? held : -1);
     c.set_clip(was);
     const bool lit = focused && since < 0.14f;
-    const bool less = app.spots.button(c, {b.x, b.y, kArrows + 3, b.h}, Act::Left), more = app.spots.button(c, {b.right() - kArrows - 3, b.y, kArrows + 3, b.h}, Act::Right);
+    const bool less = app.spots.button(c, {b.x, b.y, arrows + 3, b.h}, Act::Left), more = app.spots.button(c, {b.right() - arrows - 3, b.y, arrows + 3, b.h}, Act::Right);
+    if (buttons) {
+        const Color ink = quiet ? t.dim : t.text;
+        const int side = arrows - 4;
+        c.fill_round({b.x, b.y, side, b.h}, t.panel_light, app.look.key()), c.fill_round({b.right() - side, b.y, side, b.h}, t.panel_light, app.look.key());
+        c.text_center(b.x + side / 2, mid - 2, "<", less || (lit && way < 0) ? app.look.accent : ink);
+        c.text_center(b.right() - side / 2, mid - 2, ">", more || (lit && way > 0) ? app.look.accent : ink);
+        return;
+    }
     c.text(b.x + 6, b.y + 6, "<", less || (lit && way < 0) ? app.look.accent : focused ? t.text : t.dim);
     c.text(b.right() - 10, b.y + 6, ">", more || (lit && way > 0) ? app.look.accent : focused ? t.text : t.dim);
 }

@@ -81,6 +81,7 @@ extern const char* const wave[7];
 extern const char* const guitar[7];
 extern const char* const fast[7];
 extern const char* const undo[7];
+extern const char* const sync[7];
 extern const char* const copy[7];
 extern const char* const paste[7];
 extern const char* const send[7];
@@ -161,7 +162,8 @@ private:
 
 // Controls of the settings rows, centered at `mid`. since: seconds since the value changed, for the
 // animation. way: direction of the last change. quiet: disabled.
-void draw_switch(App& app, Canvas& c, int right, int mid, bool on, float since, bool quiet = false);
+// high: taller ones are easier to touch.
+void draw_switch(App& app, Canvas& c, int right, int mid, bool on, float since, bool quiet = false, int high = 12);
 // Download icon for items that aren't downloaded yet, or a ring while downloading.
 void draw_download(App& app, Canvas& c, const Rect& r, bool coming);
 // Page shown when something needs ffmpeg (Animations::NoTool). bring_ffmpeg installs it, or
@@ -179,7 +181,8 @@ void draw_more(App& app, Canvas& c, int tip_x, int tip_y, Toward way, int hidden
 constexpr int kMoreRoom = 8;
 // roll: a press on an arrow scrolls it, for lists where up and down change a value.
 void draw_more_beside(App& app, Canvas& c, int from, int to, const Rect& seen, int above, int below, ListRoll* roll = nullptr);
-void draw_choice(App& app, Canvas& c, int right, int mid, int w, std::string_view text, bool focused, float since, int way, bool quiet = false, float held = -1);
+// high: above 16 its arrows are buttons, easy to touch.
+void draw_choice(App& app, Canvas& c, int right, int mid, int w, std::string_view text, bool focused, float since, int way, bool quiet = false, float held = -1, int high = 16);
 void draw_slider(App& app, Canvas& c, int right, int mid, float value, std::string_view text, bool quiet = false);
 
 // Text that scrolls horizontally if it doesn't fit. held is the time since it was focused, or

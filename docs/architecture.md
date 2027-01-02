@@ -482,9 +482,14 @@ The options of a tile appear in a bubble beside it (`Menu::draw_beside`), which 
 
 The first option, Edit, opens the game editor (`GameEdit`, from `game_settings_panel.gd`). It is a popup over the home, which remains visible and dimmed behind it, not a separate screen.
 
-- The tile is at the left, large and floating, in its own shape, with its name and labels. On narrow screens it is at the top.
-- The parts are icon tabs: game, saves, achievements, look and about. The rows of the selected one are below them. Features that do not exist yet are shown in place and marked as coming soon.
-- The popup is as tall as its largest part.
+- The tile is at the left, large and floating, in its own shape, with its labels. On narrow screens it is at the top.
+- The parts are icon tabs: settings, look, achievements and about. The rows of the selected one are below them. Features that do not exist yet are shown in place and marked as coming soon.
+- Everything is easy to touch: what can be pressed is around 30 canvas pixels tall, the least that is comfortable with a finger on a phone. Less room shows fewer rows, not smaller ones.
+- The preview is always the tile. It only changes while a picture is chosen or framed, to that picture in the shape of its place.
+- The pages of a row (pictures, framing, sounds, the game in iiDB) have a header with their name and a button to go back, in the place of the tabs, so nothing else moves. Their actions are buttons below the preview. With a finger, the hints of those pages are hidden, since they would repeat the buttons.
+- In the gallery, the first touch on a picture only previews it. Touching it again, or the button, uses it. The list of sounds is the same: the first touch plays it.
+- "Sync save" (`CloudSaves::sync`) looks at the account now and sends or brings the save of that game. Since the player asked, it also brings back one that was deleted here.
+- The cloud save and the achievements are of the game, so they are the same from a tile and from the library.
 - Icons shared with the settings are in `mask::` (widgets).
 - The library opens the same editor, with the game shown as an orb.
 
@@ -492,11 +497,11 @@ The editor and the options bubble grow slightly as they open, without a bounce, 
 
 ### Pictures
 
-In the look tab, "this icon" opens a gallery of the pictures the game can use (`library/art`): its cover, its iiDB media and files imported by the player, which are copied to `art/` in the data folder. The gallery shows only the pictures, and the tile at the left previews the focused one.
+In the look tab, "this icon" opens a gallery of the pictures the game can use (`library/art`): its cover, its iiDB media and files imported by the player, which are copied to `art/` in the data folder. The gallery shows only the pictures, and the preview at the left shows the focused one. Importing is a button in its header (Edit).
 
 If nothing is chosen, a game uses its first picture from iiDB or LaunchBox (`Game::art`), and otherwise its cover. A PC game with none of them shows the icon of its program, read from the `.exe` itself (`program_icon`, no Windows needed; `core/windows_program` also reads the shaders of Lossless Scaling). `Game::art` is read during the scan and again when media arrives, and the screens are then redrawn. During a download (`Library::fetching`), an arc spins on the tile (`draw_loading`), and the old picture then fades into the new one (`Arrival`, which only needs the canvas of the last waiting frame).
 
-**Framing.** The View button, from the row or the gallery, adjusts the picture. The whole picture is shown faded, with the visible part in a frame. It can be zoomed up to 4x and moved while the directions are held (`Input::holding`), smoothly and at a speed that follows the stick, instead of with repeated presses. The result is a `Crop`: a zoom and a position from -1 to 1 of the remaining area, so any tile shape stays covered. `cover_fit` and `Canvas::fine` both accept it.
+**Framing.** The View button, from the row or the gallery, adjusts the picture. The whole picture is shown faded, with the visible part in a frame. It can be zoomed up to 4x and moved while the directions are held (`Input::holding`), smoothly and at a speed that follows the stick, instead of with repeated presses. Its zoom is also a bar, for the mouse and a finger. The result is a `Crop`: a zoom and a position from -1 to 1 of the remaining area, so any tile shape stays covered. `cover_fit` and `Canvas::fine` both accept it.
 
 **Where the choice applies.** Each place has its own choice, and editors show only the choice of the place they were opened from:
 
@@ -678,7 +683,7 @@ The last two share `CoverRow` (`ui/cover_row`), which only draws the pictures. L
 
 The view button (`Act::View`: Space, or the View, Share or Minus button) switches between them. It does nothing on screens with a single view, so that only Ok opens a game. Every game moves and changes shape to its place in the other view in 0.64 s.
 
-Both show the time played, the last time and whether the save is in the cloud: beside the title in the honeycomb, on each card in the list. Narrow windows leave out what doesn't fit. There is no cloud for saves yet, so `kCloud` is always off.
+Both show the time played, the last time and whether the save is in the cloud: beside the title in the honeycomb, on each card in the list. Narrow windows leave out what doesn't fit.
 
 **Time played.** `PlayLog` (`library/play_log`, `played.json` per profile) counts the time a game is running, not the time it is paused behind the dock. It is saved every minute, so a crash loses little. A game that opens in another app (Android) is counted from when the player leaves until they return, up to 6 hours, because CATui can't see when that app was closed. Games from Steam show its own count if it is higher. The log starts with the dates of the existing saves, read once per profile.
 

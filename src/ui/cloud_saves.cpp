@@ -73,9 +73,16 @@ void CloudSaves::close() {
     step_ = Step::Idle, due_ = fresh_ = connected_ = full_ = false, of_.clear(), state_ = {};
     local_.clear(), marks_.clear(), theirs_.clear(), states_.clear(), times_.clear(), by_game_.clear(), two_.clear(), told_.clear(), waits_.clear();
     gate_.clear(), gate_done_ = false, playing_.reset(), played_.reset(), used_ = most_ = 0, by_console_.clear(), ++changes_;
+    asked_.clear(), asking_ = synced_ = false;
 }
 
 bool CloudSaves::is_free(App& app) const { return !app.open_game() && *app.closings.left() == 0 && (!app.on("loading") || (!gate_.empty() && !gate_done_)); }
+
+bool CloudSaves::sync(App& app, const Game& game) {
+    if (!on(app) || !is_free(app)) return false;
+    asked_ = game.path.string(), asking_ = false, due_ = true, at_ = 0, ++changes_;
+    return true;
+}
 
 void CloudSaves::watch(App& app) {
     for (const auto& [name, version] : app.friends.take_new_saves())
@@ -185,6 +192,7 @@ void CloudSaves::hear() {
 }
 
 void CloudSaves::begin(App& app) {
+    asking_ = !asked_.empty();
     due_ = full_ = false, step_ = Step::Look, since_ = SDL_GetTicks(), reply_.reset(), tasks_.clear();
     Json list = Json::object();
     list["do"] = "list";
@@ -253,6 +261,11 @@ bool CloudSaves::wanted(const App& app, const std::string& name) const {
     return std::any_of(games.begin(), games.end(), [&](const std::string& g) { return app.settings.cloud_save(g); });
 }
 
+bool CloudSaves::turned_off(const App& app, const std::string& name) const {
+    const std::vector<std::string> games = owners(name);
+    return !games.empty() && std::none_of(games.begin(), games.end(), [&](const std::string& g) { return app.settings.cloud_save(g); });
+}
+
 void CloudSaves::plan(App& app) {
     local_.clear(), marks_ = std::move(work_->marks), numbers_ = std::move(work_->numbers);
     for (SaveSet& set : work_->sets) {
@@ -282,10 +295,10 @@ void CloudSaves::plan(App& app) {
         const auto there = theirs_.find(name);
         const bool here = mine != local_.end();
         if (here) times_[name] = mine->second.time;
-        const bool off = !games.empty() && std::none_of(games.begin(), games.end(), [&](const std::string& g) { return app.settings.cloud_save(g); });
+        const bool asked = asking_ && std::find(games.begin(), games.end(), asked_) != games.end();
         const std::string mark = here ? marks_[name] : "";
         int version = int(had["version"].as_int());
-        if (off || (here && mark.empty())) {
+        if (turned_off(app, name) || (here && mark.empty())) {
             if (here) states_[name] = CloudSave::Off;
             continue;
         }
@@ -300,15 +313,16 @@ void CloudSaves::plan(App& app) {
         if (in_cloud && !here) states_[name] = CloudSave::Saved;
         if (!here) {
             // One that was deleted here isn't brought back until another device changes it.
-            if (in_cloud && version != last && wanted(app, name) && !waits_.contains(name)) tasks_.push_back({Task::Down, name});
+            if (in_cloud && (asked || (version != last && wanted(app, name) && !waits_.contains(name)))) tasks_.push_back({Task::Down, name});
             continue;
         }
         const bool changed = !version || had["mark"].str_or("") != mark;
         states_[name] = CloudSave::Saved;
         if (!changed && (last == version || !in_cloud)) {
-            if (!in_cloud) states_[name] = CloudSave::Off;  // Deleted from the account.
+            if (!in_cloud && asked) states_[name] = CloudSave::Sending, ups.push_back({Task::Up, name, last});
+            else if (!in_cloud) states_[name] = CloudSave::Off;  // Deleted from the account.
         } else if (!changed) states_[name] = CloudSave::Sending, tasks_.push_back({Task::Down, name});
-        else if (had["refused"].str_or("") == mark) states_[name] = CloudSave::Off;
+        else if (had["refused"].str_or("") == mark && !asked) states_[name] = CloudSave::Off;
         else if (states_[name] = CloudSave::Sending; last == version || !in_cloud) ups.push_back({Task::Up, name, last});
         else tasks_.push_back({Task::Same, name});
     }
@@ -318,6 +332,7 @@ void CloudSaves::plan(App& app) {
     // The newest first, or the one just played would wait for all of them the first time.
     std::stable_sort(ups.begin(), ups.end(), [&](const Task& a, const Task& b) { return local_[a.name].time > local_[b.name].time; });
     tasks_.insert(tasks_.end(), ups.begin(), ups.end());
+    if (asking_) std::stable_partition(tasks_.begin(), tasks_.end(), [&](const Task& t) { const auto games = this->owners(t.name); return std::find(games.begin(), games.end(), asked_) != games.end(); });
     if (!gate_.empty()) {  // A game waits, so only what it may use.
         const size_t all = tasks_.size();
         std::erase_if(tasks_, [&](const Task& t) { return t.kind == Task::Up || !same_console(save_set_console(t.name), gate_console_); });
@@ -330,7 +345,11 @@ void CloudSaves::plan(App& app) {
 
 void CloudSaves::next(App& app) {
     reply_.reset(), ++changes_;
-    while (!tasks_.empty() && full_ && tasks_.front().kind == Task::Up) tasks_.pop_front();
+    std::erase_if(tasks_, [&](const Task& t) {
+        const bool off = turned_off(app, t.name);  // Since it was planned.
+        if (off) states_[t.name] = CloudSave::Off;
+        return off || (full_ && t.kind == Task::Up);
+    });
     if (tasks_.empty()) return finish(true);
     if (!is_free(app)) return due_ = true, finish(false);
     task_ = tasks_.front(), tasks_.pop_front();
@@ -349,6 +368,7 @@ void CloudSaves::next(App& app) {
 }
 
 void CloudSaves::finish(bool good) {
+    if (std::exchange(asking_, false)) asked_.clear(), synced_ = good;
     link_.stop(), reply_.reset(), work_.reset(), tasks_.clear();
     step_ = Step::Idle, fresh_ = good && connected_ && !due_, gate_done_ = !gate_.empty(), ++changes_;
     worker_.add([] {
