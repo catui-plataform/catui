@@ -1,6 +1,8 @@
 // Tiles on the home: pages of 9 x 3 cells, like the Godot version. Filled automatically with every
 // game until the player changes something, then stored in home.json.
 #pragma once
+#include <optional>
+#include <array>
 #include <vector>
 
 #include "core/profiles.hpp"
@@ -124,9 +126,11 @@ public:
     // Tiles in the way swap places or move to the nearest free space.
     bool move(int tile, int dx, int dy);
     bool to_page(int tile, int way);
-    // Switches to the next size that fits in the free space around the tile. `before` is its
-    // position when editing started.
-    bool resize(int tile, int way, const std::vector<Tile>& before);
+    // Sizes a tile can have, and the place it would take with one of them in the free space around it. Nothing if it
+    // doesn't fit. `before` is its position when editing started.
+    std::vector<std::array<int, 2>> sizes(int tile) const;
+    std::optional<Cells> fitting(int tile, std::array<int, 2> size, const std::vector<Tile>& before) const;
+    bool resize_to(int tile, std::array<int, 2> size, const std::vector<Tile>& before);
 
 private:
     bool place(int tile, const Cells& at);

@@ -66,6 +66,7 @@ public:
                 if (edit_.index() != kRemoveItem) removing_ = false;
                 return;
             }
+            if (a == Act::Back && open->back()) return app.mixer.sfx("back");
             open->close();
             if (open == &edit_) layout_.save();
             if (a != Act::Menu || open != &edit_) return app.mixer.sfx("back");
@@ -109,7 +110,9 @@ public:
             if (tile < int(layout_.tiles().size()) && is_collection(tile)) open_shelf(app, tile, collection_edit_.disc(), true);
         }
         if (game_edit_.take_changed()) tiles_.clear(), scene_.drop();
-        if (edit_.is_seen()) edit_.aim(glided(focused(), focus_rect()).moved(slid(page_), 0), app.canvas.w(), app.canvas.h(), dt);
+        // Keep it clear of the button hints.
+        const int floor = hints_bottom_ > 0 ? hints_bottom_ - hints_height(app) : app.canvas.h();
+        if (edit_.is_seen()) edit_.aim(glided(focused(), focus_rect()).moved(slid(page_), 0), app.canvas.w(), floor, dt, clock_rect(app, app.canvas.w() - margin(app.canvas)).bottom() + 2);
         if (app.visible && !launching_.running() && app.library.make_covers()) tiles_.clear(), scene_.drop();
         if (art_changes_ != app.library.art_changes()) art_changes_ = app.library.art_changes(), tiles_.clear(), scene_.drop();
         if (arrived_ != app.art.arrived()) arrived_ = app.art.arrived(), scene_.drop();
@@ -399,7 +402,6 @@ protected:
         const int tile = focused();
         before_ = layout_.tiles();
         removing_ = false;
-        edit_.title = tr("opções", "options");
         edit_.items = {
             {tr("editar", "edit"), [this, a, tile] {
                 edit_.close(), layout_.save();
@@ -412,12 +414,10 @@ protected:
                 game_edit_.open(*a, t.game, t.path, name_of(*a, t), t.at.w, t.at.h, [this, tile](const fs::path& art, const Crop& crop) {
                     layout_.set_art(tile, art, crop), layout_.save();
                 }, t.art, t.crop, t.detail, [this, tile](Detail d) { layout_.set_detail(tile, d), layout_.save(), still(); });
-            }, nullptr, nullptr, mask::pencil},
-            {tr("mover", "move"), [this] { edit_.close(), moving_ = true; }, nullptr, nullptr, mask::move},
+            }, nullptr, mask::pencil},
+            {tr("mover", "move"), [this] { edit_.close(), moving_ = true; }, nullptr, mask::move},
             {tr("tamanho", "size"), nullptr, [this] { Cells c = focus_cells(); return std::to_string(c.w) + "x" + std::to_string(c.h); },
-                [this, a, tile](int way) {
-                    if (!arranged(*a, tile, [&] { return layout_.resize(tile, way, before_); })) a->alert(tr("não há espaço", "there is no room"));
-                }, mask::resize},
+                mask::resize},
             {tr("remover", "remove"), [this, tile] {
                 if (!removing_) return void(removing_ = true);
                 edit_.close();
@@ -425,11 +425,32 @@ protected:
                 glide_.erase(glide_.begin() + tile), near_.erase(near_.begin() + tile), showing_.erase(showing_.begin() + tile);
                 casinos_.erase(casinos_.begin() + tile);
                 layout_.save();
-            }, [this] { return std::string(removing_ ? tr("certeza?", "sure?") : ""); }, nullptr, mask::trash, true},
+            }, [this] { return std::string(removing_ ? tr("certeza?", "sure?") : ""); }, mask::trash, true},
         };
-        if (is_divider(tile))
-            edit_.items[0] = {tr("linha", "line"), nullptr, [this, tile] { return std::string(layout_.tiles()[size_t(tile)].upright ? "vertical" : "horizontal"); },
-                              [this, a, tile](int) { arranged(*a, tile, [&] { return layout_.turn(tile); }), layout_.save(); }, mask::layers};
+        const Tile& chosen = layout_.tiles()[size_t(tile)];
+        const bool counted = chosen.is_divider();
+        Menu::Sizes sizes;
+        if (chosen.is_words()) sizes.columns = 4;
+        sizes.counted = counted;
+        // A cell of the grid as a size. Read each time, since a divider can be turned.
+        auto size_of = [this, tile, counted](std::array<int, 2> cell) {
+            const int length = (cell[1] - 1) * 3 + cell[0];
+            return !counted ? cell : layout_.tiles()[size_t(tile)].upright ? std::array{1, length} : std::array{length, 1};
+        };
+        sizes.now = [this, counted] {
+            const Cells c = focus_cells();
+            const int last = std::max(c.w, c.h) - 1;
+            return counted ? std::array{last % 3 + 1, last / 3 + 1} : std::array{c.w, c.h};
+        };
+        sizes.state = [this, tile, size_of](std::array<int, 2> cell) {
+            const auto all = layout_.sizes(tile);
+            if (std::find(all.begin(), all.end(), size_of(cell)) == all.end()) return Menu::Sizes::None;
+            return layout_.fitting(tile, size_of(cell), before_) ? Menu::Sizes::Free : Menu::Sizes::NoRoom;
+        };
+        sizes.set = [this, a, tile, size_of](std::array<int, 2> cell) { arranged(*a, tile, [&] { return layout_.resize_to(tile, size_of(cell), before_); }); };
+        edit_.items[2].sizes = std::make_shared<const Menu::Sizes>(std::move(sizes));
+        if (counted)
+            edit_.items[0] = {tr("virar", "turn"), [this, a, tile] { arranged(*a, tile, [&] { return layout_.turn(tile); }), layout_.save(); }, nullptr, mask::undo};
         app.mixer.sfx("open");
         edit_.open();
     }

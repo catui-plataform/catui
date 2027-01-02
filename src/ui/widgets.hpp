@@ -42,6 +42,7 @@ bool robot(float x, float y);
 // 9 x 7 icons, where '#' is a filled pixel.
 namespace mask {
 extern const char* const trash[7];
+extern const char* const leave[7];
 extern const char* const warning[8];  // 9 x 8
 extern const char* const pencil[7];
 extern const char* const plug[7];

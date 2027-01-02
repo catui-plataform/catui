@@ -474,9 +474,9 @@ The popup shares its frame with the game editor (`draw_popup`). Once a popup is 
 
 ### Resizing and options
 
-A tile that changes size (`HomeLayout::resize`) stays as close as possible to its position, using only free cells. It never pushes other tiles. A size that does not fit is skipped, and if none fits the player sees "there is no room". New collections and casinos are placed the same way, at 2x2. The tile glides to its new position and size (`Glide`): the growing tile is drawn at its final size and stretched, so no intermediate covers are created.
+A tile that changes size (`HomeLayout::resize_to`) stays as close as possible to its position, using only free cells. It never pushes other tiles. Touching a size that does not fit tells the player "there is no room", and the arrows skip it. New collections and casinos are placed the same way, at 2x2. The tile glides to its new position and size (`Glide`): the growing tile is drawn at its final size and stretched, so no intermediate covers are created.
 
-The options of a tile appear in a bubble beside it (`Menu::draw_beside`), which follows the tile and stays on the same side while it fits. The menu key closes the options and opens the main menu.
+The options of a tile appear in a bubble beside it (`Menu::draw_beside`), which follows the tile and stays on the same side while it fits. Without room at the sides, as on an upright phone, it goes below or above. The options are large squares, easy to touch. They are one component (`blocks`, in `ui/menu.hpp`): its looks, its size and the way the focus moves are the same here, in the menu of a friend, in the quick menu of the dock and in the actions of a file. Size opens a grid in the same bubble (`Menu::Sizes`), where the last cell of the new size is chosen (for a divider, its length). Sizes that do not fit are faded. Back returns to the squares. The menu key closes the options and opens the main menu.
 
 ### Editing a game
 
@@ -591,7 +591,7 @@ The icon in focus grows and the others move aside for it, so the gap between the
 
 In a game, the dock works as the pause menu. The game stops and stays in place on the window. It is the real game, not a screenshot: for a core or a standalone program, its last frame remains below the canvas, with its screen filter, so changes made in the panel are visible immediately. The dock blurs the area around the game, opens the hole over it again (`Canvas::reopen`) and darkens it like the rest.
 
-The picture of the open game is the first place on the dock (`Screen::open_game`). Ok returns to the game. Edit opens its quick menu above it (from `quick_menu.gd`): load, save, restart, settings and close. Left and right do not close it, only Back does. The menu is made of glass, rises 9 pixels in 0.2 s and highlights the selected button. The game provides the buttons (`Screen::game_menu`).
+The picture of the open game is the first place on the dock (`Screen::open_game`). Ok returns to the game. Edit opens its quick menu above it (from `quick_menu.gd`): load, save, restart, settings and close. Left and right do not close it, only Back does. The menu is made of glass, rises 9 pixels in 0.2 s and shows its actions as squares (`blocks`). The game provides them (`Screen::game_menu`).
 
 Going to another place keeps the game paused in the background (`App::leave_game`, `back_to_game`). Only one game can be open, so starting another closes it (`drop_kept_game`). The player is asked first (`SwitchGame`, `ui/switch_game`, by `Launching`, so from any screen). Starting the one that is open goes back to it. A game of the party doesn't ask.
 
@@ -655,7 +655,7 @@ One screen for every size (`ui/files`), used in two ways: from the settings (sys
 - **Layout.** The places on the left (with their icons alone under `kNames` pixels, and nothing under `kSlim`), the path above, and a list or a grid. The rows are tall enough for a finger. The shoulder buttons change the place, X opens the actions, Y marks, and the triggers paste and undo. In the list, left and right move by a page.
 - **Reading.** A folder is read by a thread (`load`), with what each file is, because identifying a disc reads it. Leaving a folder that is still being read doesn't wait for it. Without a window it's read at once, so scripts always give the same image. The open folder and the drives are checked every 2 seconds.
 - **Games** are recognized in any folder, not only in the ones of the library: `Library::meet` gives the `Game` of a file, with its name, its console, what runs it and its media, built the same way as those of the library (`made`, `learn`). It can be opened from there, and closing it returns to the folder (`Screen::place`). Media are stored by console and file name, so a copy elsewhere has the same ones. Those of the games on screen are downloaded before the rest (`want_media`).
-- **Actions** are a popup in the middle (`FileActions`), with the picture of the file over a grid of two columns, because a menu beside the row was too small for a finger.
+- **Actions** are a popup in the middle (`FileActions`), with the picture of the file over the same squares as the other menus (`blocks`), four per row, or two on a narrow screen.
 - **Jobs** (`FileJob` in `core/files`): copying, moving, zipping, extracting and deleting for good run one at a time on a thread that belongs to `App`, so leaving the screen doesn't stop them. Files are written as `.catui-part` and renamed at the end, and zips are extracted to a folder apart.
 - **Trash.** On Linux it's the one of the desktop (freedesktop.org), shared with every other program. Windows and Android have none that a program can restore from in the same way, so each drive has a folder with the same layout (`.Trash-...`). The library skips them.
 - **Undo** keeps the last action only: files go back to where they were, and what was made goes to the trash. Deleting for good and replacing can't be undone.

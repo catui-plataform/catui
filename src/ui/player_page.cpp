@@ -23,7 +23,6 @@ static constexpr float kGone = 0.32f;
 static constexpr float kOpened = 0.6f;  // Light of the row whose content has the focus.
 static constexpr int kOptionsHead = 90, kOptionsGap = 3;  // The options after the status, below kOptionsHead.
 static constexpr int kWritten = 11, kSong = 54, kSongWide = 226, kSongRim = 4;
-static const char* const kOut[7] = {"####.....", "#.....#..", "#......#.", "#..######", "#......#.", "#.....#..", "####....."};
 
 static constexpr const char* kHost = "host";
 
@@ -388,22 +387,22 @@ void PlayerPage::open_menu(App& app) {
     // Copy it, the lists may change while the menu is open.
     const Friend who = l.who ? *l.who : l.letter && l.letter->from ? *l.letter->from : Friend{};
     const Notice told = l.letter ? *l.letter : Notice{};
-    menu_->title = !who.name.empty() && all.front() != Choice::Clear ? who.name : l.kind == Line::Letter ? tr("avisos", "news") : tr("sair da party?", "leave the party?"), menu_->items.clear();
+    menu_->items.clear();
     auto add = [&](const char* text, const char* const* icon, bool danger, std::function<void()> run) {
-        menu_->items.push_back({text, [this, run] { menu_->close(), run(); }, nullptr, nullptr, icon, danger});
+        menu_->items.push_back({text, [this, run] { menu_->close(), run(); }, nullptr, icon, danger});
     };
     for (const Choice one : all) switch (one) {
             case Choice::Page: add(tr("ver perfil", "see profile"), mask::eye, false, [this, &app] { to_page(app); }); break;
             case Choice::Talk: add(tr("conversar", "talk"), mask::chat, false, [this, &app] { to_chat(app); }); break;
-            case Choice::Call: add(app.called(who) ? tr("chamar de novo", "call again") : tr("chamar pra party", "call to the party"), mask::people, false, [&app, who] { app.invite(who); }); break;
-            case Choice::Befriend: add(tr("adicionar amigo", "add as a friend"), mask::people, false, [&app, who] { app.friends.befriend_address(who.address); }); break;
+            case Choice::Call: add(app.called(who) ? tr("chamar de novo", "call again") : tr("chamar", "call"), mask::people, false, [&app, who] { app.invite(who); }); break;
+            case Choice::Befriend: add(tr("adicionar amigo", "add friend"), mask::people, false, [&app, who] { app.friends.befriend_address(who.address); }); break;
             case Choice::Remove: add(tr("remover amigo", "remove friend"), mask::trash, true, [this, &app, who] { leaving_ = who.address, ask_->open(app); }); break;
             case Choice::Accept: add(tr("aceitar", "accept"), mask::people, false, [this, &app, who] { answer(app, who, true); }); break;
             case Choice::Refuse: add(tr("recusar", "refuse"), mask::trash, true, [this, &app, who] { answer(app, who, false); }); break;
-            case Choice::Join: add(tr("entrar na party", "join the party"), mask::people, false, [this, &app, told] { take_invite(app, told); }); break;
+            case Choice::Join: add(tr("entrar", "join"), mask::people, false, [this, &app, told] { take_invite(app, told); }); break;
             case Choice::Dismiss: add(tr("recusar", "refuse"), mask::trash, true, [&app, told] { app.notices.take(told.id), app.mixer.sfx("back"); }); break;
             case Choice::Clear: add(tr("limpar avisos", "clear the news"), mask::trash, true, [this, &app] { gone_ = 0, app.mixer.sfx("page"); }); break;
-            case Choice::Leave: add(tr("sair", "leave"), kOut, true, [this, &app] { app.leave_party(), choose(app, "tools"); }); break;
+            case Choice::Leave: add(tr("sair da party", "leave the party"), mask::leave, true, [this, &app] { app.leave_party(), choose(app, "tools"); }); break;
         }
     menu_->open(), app.mixer.sfx("open");
 }
@@ -1049,7 +1048,7 @@ void PlayerPage::draw_line(App& app, Canvas& c, const Line& l, const Rect& r, bo
     if (l.kind == Line::Leave) {
         const Color ink = chosen ? notice_color(NoticeKind::Alert) : detail(t);
         if (chosen) c.fill_round({r.x + 3, r.y, r.w - 6, r.h}, surface(t, 0.1f, notice_color(NoticeKind::Alert), 0.2f), std::max(2, app.look.tile() - 2));
-        c.mask(kOut, 7, r.x + 15, r.cy() - 3, ink);
+        c.mask(mask::leave, 7, r.x + 15, r.cy() - 3, ink);
         return c.text(x, r.cy() - 2, tr("sair da party", "leave the party"), chosen ? t.text : ink);
     }
     if (l.kind == Line::Friend) {

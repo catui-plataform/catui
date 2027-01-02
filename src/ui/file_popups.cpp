@@ -9,7 +9,7 @@
 namespace catui {
 namespace {
 
-constexpr int kAction = 25, kActionHead = 62, kButton = 22, kFile = 13, kLine = 12;
+constexpr int kAction = blocks::kHigh + blocks::kGap, kActionHead = 60, kButton = 22, kFile = 13, kLine = 12;
 constexpr size_t kShown = 3, kTextMost = 256 * 1024;
 
 bool one_of(const fs::path& file, std::initializer_list<const char*> extensions) {
@@ -28,7 +28,7 @@ std::vector<FileActions::Cell> FileActions::cells() const {
     int row = 0, column = 0;
     for (const Item& item : items) {
         if (item.danger && column) ++row, column = 0;
-        all.push_back({row, item.danger || columns_ == 1 ? -1 : column});
+        all.push_back({row, item.danger ? -1 : column});
         if (item.danger || ++column >= columns_) ++row, column = 0;
     }
     return all;
@@ -68,7 +68,7 @@ void FileActions::draw(App& app, Canvas& c) {
     if (out_ <= 0 || items.empty()) return;
     const Theme& t = app.theme();
     const int w = std::min(400, c.w() - 16);
-    columns_ = w >= 300 ? 2 : 1;
+    columns_ = w >= 300 ? 4 : 2;
     const std::vector<Cell> all = cells();
     const int rows = all.back().row + 1, foot = popup_foot(app), h = std::min(kActionHead + rows * kAction + 8 + foot, c.h() - 12);
     draw_popup(app, c, layer_, {(c.w() - w) / 2, (c.h() - h) / 2, w, h}, out_, open_, {{Act::Ok, tr("escolher", "choose")}, {Act::Back, tr("fechar", "close")}}, [&](Canvas& on, const Rect& r) {
@@ -83,26 +83,13 @@ void FileActions::draw(App& app, Canvas& c) {
         melt_.keep(on, list);
         const Rect was = on.clip();
         on.set_clip(intersect(was, list));
-        const Color danger = notice_color(NoticeKind::Alert);
         for (int i = 0; i < int(items.size()); ++i) {
-            const Item& item = items[size_t(i)];
             const Cell at = all[size_t(i)];
-            const int cw = at.column < 0 ? list.w : (list.w - (columns_ - 1) * 4) / columns_;
-            const Rect cell{list.x + std::max(0, at.column) * (cw + 4), list.y + at.row * kAction - above, cw, kAction - 3};
+            const int room = list.w - 4, cw = at.column < 0 ? room : (room - (columns_ - 1) * blocks::kGap) / columns_;
+            const Rect cell{list.x + 2 + std::max(0, at.column) * (cw + blocks::kGap), list.y + 2 + at.row * kAction - above, cw, blocks::kHigh};
             if (cell.bottom() < list.y || cell.y > list.bottom()) continue;
-            const bool lit = i == at_;
             app.spots.pick(on, cell, at_, i);
-            on.fill_round(cell, mix(t.panel, t.panel_light, lit ? 1.f : 0.45f), app.look.key());
-            const Rect box{cell.x + 4, cell.y + 3, 18, 16};
-            on.fill_round(box, item.danger ? see_through(danger, 0.18f) : mix(t.panel, t.text, 0.1f), 4);
-            on.mask(item.icon, 7, box.x + 5, box.y + 5, item.danger ? danger : lit ? app.look.accent : t.dim);
-            int right = cell.right() - 8;
-            if (item.value) {
-                const std::string value = item.value();
-                right -= Canvas::text_width(value), on.text(right, cell.y + 9, value, app.look.accent), right -= 6;
-            }
-            on.text(box.right() + 7, cell.y + 9, ellipsis(item.text, right - box.right() - 7), item.danger ? danger : t.text);
-            if (lit) draw_focus(app, on, cell, app.look.key());
+            blocks::draw(app, on, cell, items[size_t(i)], i == at_);
         }
         on.set_clip(was);
         melt_.draw(on, above, below);

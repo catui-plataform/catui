@@ -16,6 +16,7 @@ namespace catui {
 
 namespace mask {
 const char* const warning[8] = {"....#....", "...###...", "...#.#...", "..##.##..", "..##.##..", ".#######.", ".###.###.", "#########"};
+const char* const leave[7] = {"####.....", "#.....#..", "#......#.", "#..######", "#......#.", "#.....#..", "####....."};
 const char* const trash[7] = {"...###...", "#########", ".#.....#.", ".#.#.#.#.", ".#.#.#.#.", ".#.....#.", "..#####.."};
 const char* const plug[7] = {"..#...#..", "..#...#..", ".#######.", ".#.....#.", "..#...#..", "...###...", "....#...."};
 const char* const pencil[7] = {"......##.", ".....#..#", "....#..#.", "...#..#..", "..#..#...", ".###.#...", ".##......"};
@@ -859,67 +860,79 @@ void draw_foot(App& app, Canvas& c, std::vector<Hint> hints, const Rect& r, bool
     if (const int w = hints_width(app, hints); !hints.empty() && w <= room) draw_hint_row(app, c, hints, r.right() - w, r.y, r.h);
 }
 
+static int step_x(Act a) { return a == Act::Right ? 1 : a == Act::Left ? -1 : 0; }
+static int step_y(Act a) { return a == Act::Down ? 1 : a == Act::Up ? -1 : 0; }
+
 void Menu::act(App& app, Act a) {
     if (items.empty()) return;
-    auto& item = items[size_t(index_)];
-    switch (a) {
-        case Act::Up:
-        case Act::Down:
-            index_ = (index_ + (a == Act::Down ? 1 : int(items.size()) - 1)) % int(items.size());
-            app.mixer.sfx("nav");
-            break;
-        case Act::PrevPage:
-        case Act::NextPage:  // Moves by a whole page, only in long lists.
-            if (items.size() <= 8) break;
-            index_ = std::clamp(index_ + (a == Act::NextPage ? 8 : -8), 0, int(items.size()) - 1);
-            app.mixer.sfx("nav");
-            break;
-        case Act::Left:
-        case Act::Right:
-            if (item.change) {
-                auto change = item.change;  // Copy it, since it may rebuild the menu.
-                change(a == Act::Right ? 1 : -1);
-                app.mixer.sfx("nav");
-            }
-            break;
-        case Act::Ok:
-            app.mixer.sfx("ok");
-            if (item.run) {
-                auto run = item.run;  // Copy it, since it may replace the menu.
-                run();
-            } else if (item.change) {
-                auto change = item.change;
-                change(1);
-            }
-            break;
-        default: break;
+    const Item item = items[size_t(index_)];  // Copy it, since running it may replace the menu.
+    const int dx = step_x(a), dy = step_y(a);
+    if (sizing_ && (dx || dy)) {
+        for (std::array<int, 2> to = item.sizes->now();;) {
+            to[0] += dx, to[1] += dy;
+            if (to[0] < 1 || to[1] < 1 || to[0] > item.sizes->columns || to[1] > item.sizes->rows) return;
+            if (item.sizes->state(to) == Sizes::Free) return item.sizes->set(to);
+        }
+    }
+    if (dx || dy) {
+        if (const int to = blocks::step(index_, int(items.size()), a); to != index_) index_ = to, app.mixer.sfx("nav");
+    } else if (a == Act::Ok) {
+        app.mixer.sfx("ok");
+        if (item.sizes) sizing_ = !sizing_;
+        else if (item.run) item.run();
     }
 }
 
 void Menu::update(double dt) {
-    shown_ = std::min(1.f, shown_ + float(dt) * 5);
     out_ = std::clamp(out_ + float(dt) / (open_ ? 0.3f : -0.2f), 0.f, 1.f);
     alive_ = out_ > 0 ? alive_ + float(dt) : 0;
-    cursor_ = follow(cursor_, float(index_) * 18, dt, 24);
 }
 
-void Menu::draw(App& app, Canvas& c) {
-    const int w = std::min(214, c.w() - 16), cat = c.w() > 300 ? app.guide.w + 8 : 0;
-    const int h = std::min(int(items.size()), std::max(1, (c.h() - 80) / 18)) * 18 + 38;
-    int x = (c.w() - w - cat) / 2 + cat, y = (c.h() - h) / 2 + int((1 - ease_out(shown_)) * 24);
-    if (cat) c.frame(app.guide, int(app.time * 12.5) % std::max(1, app.guide.count() / 2), x - cat, y + h - app.guide.h + 2);
-    draw_list(app, c, {x, y, w, h});
+static constexpr int kBesideGap = 19;
+static constexpr int kBlockW = 58, kBlockPad = 8;
+
+namespace blocks {
+
+std::array<int, 2> size(int count) { return {2 * kBlockW + kGap + 2 * kBlockPad, (count + 1) / 2 * (kHigh + kGap) - kGap + 2 * kBlockPad}; }
+
+Rect place(const Rect& panel, int i, int count) {
+    const bool whole = i == count - 1 && count % 2;
+    return {panel.x + kBlockPad + i % 2 * (kBlockW + kGap), panel.y + kBlockPad + i / 2 * (kHigh + kGap), whole ? 2 * kBlockW + kGap : kBlockW, kHigh};
 }
 
-static constexpr int kBesideW = 162, kBesideGap = 19;
+int step(int at, int count, Act a) {
+    if (const int dx = step_x(a)) return at % 2 + dx < 0 || at % 2 + dx > 1 || at + dx >= count ? at : at + dx;
+    const int rows = (count + 1) / 2, row = (at / 2 + step_y(a) + rows) % rows;
+    return std::min(row * 2 + at % 2, count - 1);
+}
 
-void Menu::aim(const Rect& what, int width, int height, double dt) {
-    const int w = kBesideW, h = int(items.size()) * 18 + 34;
+void draw(App& app, Canvas& c, const Rect& r, const Menu::Item& item, bool on) {
+    const Theme& t = app.theme();
+    const Color danger = notice_color(NoticeKind::Alert);
+    const std::string value = item.value ? item.value() : "";
+    const bool asks = item.danger && !value.empty(), corner = !item.danger && !value.empty();
+    const Color ink = on || asks ? brand::ink : item.danger ? danger : t.text;
+    c.fill_round(r, asks ? danger : on ? app.look.accent : item.danger ? see_through(danger, 0.16f) : t.panel_light, app.look.key());
+    if (on) draw_focus(app, c, r.grown(2), app.look.key() + 2);
+    const std::vector<std::string> lines = wrap(asks ? value : item.text, r.w - 6);
+    const bool two = lines.size() > 1, wide = std::any_of(lines.begin(), lines.end(), [&](const std::string& line) { return Canvas::text_width(line) > r.w - 3; });
+    if (item.icon) draw_mask(c, item.icon, r.cx(), r.cy() - (two ? 9 : 6), 2, ink);
+    for (int i = 0; i <= two; ++i) c.text_center(r.cx(), r.bottom() - (two ? 16 - i * 8 : 11), lines[size_t(i)], ink, wide ? Font::Thin : Font::Small);
+    if (corner) c.text(r.right() - 5 - Canvas::text_width(value), r.y + 5, value, on ? brand::ink : t.dim);
+}
+
+}  // namespace blocks
+
+void Menu::aim(const Rect& what, int width, int height, double dt, int top) {
+    const auto [w, h] = blocks::size(int(items.size()));
     const bool fits_right = what.right() + kBesideGap + w <= width - 4, fits_left = what.x - kBesideGap - w >= 4;
     if (!placed_) right_ = fits_right || !fits_left;
     else if (right_ ? !fits_right && fits_left : !fits_left && fits_right) right_ = !right_;
-    const float x = float(std::clamp(right_ ? what.right() + kBesideGap : what.x - kBesideGap - w, 4, std::max(4, width - w - 4)));
-    const float y = float(std::clamp(what.cy() - h / 2, 4, std::max(4, height - h - 6)));
+    const bool no_side = !fits_right && !fits_left;
+    const float x = float(std::clamp(no_side ? what.cx() - w / 2 : right_ ? what.right() + kBesideGap : what.x - kBesideGap - w, 4, std::max(4, width - w - 4)));
+    const int above = what.y - kBesideGap - h, below = what.bottom() + kBesideGap;
+    under_ = no_side && (below + h <= height - 6 || what.y - top < height - what.bottom()), over_ = no_side && !under_;
+    const float y = float(std::clamp(under_ ? below : over_ ? above : what.cy() - h / 2, no_side ? top : 4, std::max(no_side ? top : 4, height - h - 6)));
     if (!placed_ || !open_) {
         if (!placed_) x_ = x, y_ = y, placed_ = true;
         return;
@@ -930,16 +943,18 @@ void Menu::aim(const Rect& what, int width, int height, double dt) {
 void Menu::draw_beside(App& app, Canvas& c, const Rect& what) {
     if (out_ <= 0 || !placed_) return;
     const Theme& t = app.theme();
-    const int w = kBesideW, h = int(items.size()) * 18 + 34;
-    const bool right = right_;
+    const auto [w, h] = blocks::size(int(items.size()));
+    const bool right = right_, upright = over_ || under_;
     auto bob = [&](float phase) { return int(std::lround(std::sin(alive_ * 2.2f + phase) * 1.2f)); };
     const Rect r{int(std::lround(x_)), int(std::lround(y_)) + bob(0), w, h};
-    const int edge = right ? what.right() : what.x, side = right ? 1 : -1, cy = std::clamp(what.cy(), r.y + 14, r.bottom() - 14);
+    const int edge = under_ ? what.bottom() : over_ ? what.y : right ? what.right() : what.x, side = under_ || (right && !over_) ? 1 : -1;
+    const int across = upright ? std::clamp(what.cx(), r.x + 14, r.right() - 14) : std::clamp(what.cy(), r.y + 14, r.bottom() - 14);
     auto dot = [&](int along, int size, float there, float phase) {
         const float s = ease_out(std::clamp(there, 0.f, 1.f));
         const int d = int(std::lround(float(size) * s));
         if (d < 2) return;
-        const Rect at{edge + side * along - d / 2, cy + bob(phase) - d / 2, d, d};
+        const int out = edge + side * along - d / 2, off = across + bob(phase) - d / 2;
+        const Rect at{upright ? off : out, upright ? out : off, d, d};
         c.fill_round(at, t.edge, d / 2);
         c.fill_round(at.grown(-1), t.panel, d / 2 - 1);
     };
@@ -948,79 +963,46 @@ void Menu::draw_beside(App& app, Canvas& c, const Rect& what) {
     // Scale it only during the animation, so the text stays sharp.
     const float there = std::clamp((out_ - 0.25f) / 0.75f, 0.f, 1.f), k = ease_out(there), size = 0.9f + 0.1f * k, wide = size, tall = size;
     if (there <= 0) return;
-    if (there >= 1 && open_) return draw_list(app, c, r, true);
+    if (there >= 1 && open_) return draw_inside(app, c, r);
     const Rect room = r.grown(14);
     layer_.layer_of(c, room);
-    draw_list(app, layer_, r, true);
+    draw_inside(app, layer_, r);
     const int fw = int(float(r.w) * wide), fh = int(float(r.h) * tall);
     c.frost({r.cx() - fw / 2, r.cy() - fh / 2, fw, fh}, int(float(app.look.panel()) * size), k);
     c.stretch(layer_, room, wide, tall, 0, k);
 }
 
-void Menu::draw_list(App& app, Canvas& c, const Rect& r, bool beside) {
-    const Theme& t = app.theme();
-    const int head = beside ? 25 : 29, rows = int(items.size()), view = r.h - head - 9, top = r.y + head, cursor = int(std::lround(cursor_));
-    const int scroll = std::clamp(cursor - (view / 18 - 1) / 2 * 18, 0, std::max(0, rows * 18 - view));
+void Menu::draw_inside(App& app, Canvas& c, const Rect& r) {
     if (open_) app.spots.over(c, r);
     const size_t spots = app.spots.count();
     draw_panel(app, c, r, true);
-    if (beside) {
-        c.text(r.x + 12, r.y + 9, title, t.dim);
-        c.fill({r.x + 10, r.y + 19, r.w - 20, 1}, t.panel_light);
-    } else c.text(r.x + 13, r.y + 10, title, t.text, Font::Big);
-    if (rows * 18 > view) {
-        std::string where = std::to_string(index_ + 1) + "/" + std::to_string(rows);
-        c.text(r.right() - 14 - Canvas::text_width(where), r.y + (beside ? 9 : 14), where, t.dim);
+    if (sizing_) draw_sizes(app, c, r.grown(-kBlockPad), *items[size_t(index_)].sizes);
+    else for (int i = 0, n = int(items.size()); i < n; ++i) {
+        const Rect b = blocks::place(r, i, n);
+        blocks::draw(app, c, b, items[size_t(i)], i == index_);
+        app.spots.pick(c, b.grown(2), index_, i);
     }
-    c.set_clip({r.x, top, r.w, view});
-    const int round = app.look.key();
-    const Image& bar = kept(app.look, r.w - 14, 16, round, -1, [&] {
-        Canvas one;
-        one.resize(r.w - 14, 16), one.clear(0), one.fill_round(one.bounds(), brand::cream, round);
-        return one.image();
-    });
-    draw_accent(app, c, bar, r.x + 7, top + cursor - scroll);
-    const Color danger = notice_color(NoticeKind::Alert);
-    for (int i = scroll / 18; i < std::min(rows, (scroll + view) / 18 + 1); ++i) {
-        const Item& item = items[size_t(i)];
-        const bool on = i == index_;
-        const int row = top + i * 18 - scroll, y = row + 6;
-        app.spots.pick(c, {r.x + 7, row, r.w - 14, 18}, index_, i);
-        int left = r.x + 14, room = r.w - 28;
-        const Color ink = on ? brand::ink : item.danger ? danger : t.text;
-        if (beside && item.icon) {
-            const Rect box{r.x + 10, row + 2, 13, 12};
-            c.fill_round(box, on ? see_through(brand::cream, 0.55f) : item.danger ? see_through(danger, 0.16f) : t.panel_light, 3);
-            c.mask(item.icon, 7, box.x + 2, box.y + 3, on ? brand::ink : item.danger ? danger : t.dim);
-            left = box.right() + 6, room -= box.w + 2;
-        }
-        if (item.value) {
-            const std::string v = item.value();
-            const int w = Canvas::text_width(v);
-            if (beside && item.change && !v.empty()) {
-                const Rect chip{r.right() - 14 - w - 14, row + 3, w + 14, 10};
-                c.fill_round(chip, on ? see_through(brand::cream, 0.55f) : t.panel_light, 4);
-                static const char* const kLess[] = {"..#", ".#.", "#..", ".#.", "..#"};
-                static const char* const kMore[] = {"#..", ".#.", "..#", ".#.", "#.."};
-                c.mask(kLess, 5, chip.x + 3, chip.y + 3, on ? brand::ink : t.dim);
-                c.mask(kMore, 5, chip.right() - 6, chip.y + 3, on ? brand::ink : t.dim);
-                c.text(chip.x + 7, chip.y + 3, v, on ? brand::ink : t.text);
-                app.spots.button(c, {chip.x - 3, row, 11, 18}, Act::Left), app.spots.button(c, {chip.right() - 8, row, 11, 18}, Act::Right);
-                room -= chip.w + 6;
-            } else if (beside && item.danger && !v.empty()) {
-                const Rect chip{r.right() - 14 - w - 8, row + 3, w + 8, 10};
-                c.fill_round(chip, danger, 4);
-                c.text(chip.x + 4, chip.y + 3, v, brand::ink);
-                room -= chip.w + 6;
-            } else {
-                c.text(r.right() - 14 - w, y, v, on ? brand::ink : t.dim);
-                room -= w + 8;
-            }
-        }
-        c.text(left, y, ellipsis(item.text, room), ink);
-    }
-    c.reset_clip();
     if (!open_) app.spots.drop(spots);
+}
+
+void Menu::draw_sizes(App& app, Canvas& c, const Rect& r, const Sizes& sizes) {
+    const Theme& t = app.theme();
+    const auto [w, h] = sizes.now();
+    const int gap = 4, cw = (r.w - (sizes.columns - 1) * gap) / sizes.columns, ch = (r.h - (sizes.rows - 1) * gap) / sizes.rows;
+    for (int y = 1; y <= sizes.rows; ++y)
+        for (int x = 1; x <= sizes.columns; ++x) {
+            const Rect b{r.x + (x - 1) * (cw + gap), r.y + (y - 1) * (ch + gap), cw, ch};
+            const bool here = x == w && y == h, in = sizes.counted ? y < h || (y == h && x <= w) : x <= w && y <= h;
+            const Sizes::State state = sizes.state({x, y});
+            c.fill_round(b, in ? see_through(app.look.accent, here ? 1 : 0.55f) : see_through(t.panel_light, state == Sizes::Free ? 1 : 0.3f), app.look.key());
+            if (here) draw_focus(app, c, b.grown(2), app.look.key() + 2);
+            if (here || (!in && state == Sizes::Free)) c.text_center(b.cx(), b.cy() - 2, sizes.counted ? std::to_string((y - 1) * sizes.columns + x) : std::to_string(x) + "x" + std::to_string(y), here ? brand::ink : t.dim);
+            app.spots.add(c, b.grown(gap / 2), nullptr, [set = sizes.set, state, here, x, y](App& app) {
+                if (here || state == Sizes::None) return;
+                if (state == Sizes::NoRoom) return app.mixer.sfx("back"), app.alert(tr("não há espaço", "there is no room"));
+                set({x, y});
+            });
+        }
 }
 
 const Image& flag(std::string_view code) {

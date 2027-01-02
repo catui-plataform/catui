@@ -508,7 +508,7 @@ private:
         describe(app, files);
         std::vector<FileActions::Item>& all = actions_.items;
         all.clear();
-        auto add = [&](const char* const* icon, const char* text, std::function<void()> run, bool danger = false) { all.push_back({icon, text, std::move(run), nullptr, danger}); };
+        auto add = [&](const char* const* icon, const char* text, std::function<void()> run, bool danger = false) { all.push_back({text, std::move(run), nullptr, icon, danger}); };
         if (in_trash()) {
             if (n) {
                 add(mask::undo, tr("restaurar", "restore"), [=, this, &app] { restore(app, files); });
@@ -523,23 +523,23 @@ private:
             }
             if (!app.file_hand.files.empty()) add(mask::paste, tr("colar aqui", "paste here"), [this, &app] { paste(app); });
             if (listed >= 0 && !wanted_) add(mask::sliders, tr("editar jogo", "edit game"), [=, this, &app] { edit_.open(app, listed, files[0], app.library.games()[size_t(listed)].name, 1, 1), app.mixer.sfx("open"); });
-            if (game && listed < 0 && !wanted_) add(mask::store, tr("pôr na biblioteca", "add to the library"), [=, this, &app] { add_to_library(app, files); });
+            if (game && listed < 0 && !wanted_) add(mask::store, tr("pôr na biblioteca", "add to library"), [=, this, &app] { add_to_library(app, files); });
             if (n == 1 && r->e.folder && !wanted_ && !game_folder(app, r->e.path)) add(mask::pad, tr("usar pra jogos", "use for games"), [=, this, &app] { use_for_games(app, files[0]); });
             if (n) {
                 add(mask::layers, tr("duplicar", "duplicate"), [=, this, &app] { start(app, {FileTask::Copy, FileTask::KeepBoth, files, folder_}); });
                 add(kZip, tr("juntar num zip", "make a zip"), [=, this, &app] { ask_zip(app, files); });
-                add(mask::info, tr("propriedades", "properties"), [=, this, &app] { facts(app, files); });
+                add(mask::info, tr("detalhes", "details"), [=, this, &app] { facts(app, files); });
                 add(kCheck, tr("marcar tudo", "select all"), [this, &app] { mark_all(app); });
             }
             add(kNewFolder, tr("nova pasta", "new folder"), [this, &app] { new_folder(app); });
             add(kSearch, tr("buscar aqui", "search here"), [this, &app] { search(app); });
-            if (!only_games_) add(mask::pad, tr("só os jogos daqui", "only the games here"), [this, &app] { query_.clear(), only_games_ = true, fresh(), read(app); });
+            if (!only_games_) add(mask::pad, tr("só jogos", "only games"), [this, &app] { query_.clear(), only_games_ = true, fresh(), read(app); });
         }
         if (!undo_.empty()) add(mask::undo, tr("desfazer", "undo"), [this, &app] { undo(app); });
-        all.push_back({kSort, tr("ordem", "order"), [this, &app] { app.settings.files_order = (app.settings.files_order + 1) % kOrders, keep(app), arrange(app, {}); }, [&app] { return std::string(order_name(app.settings.files_order)); }});
-        all.push_back({mask::eye, tr("ocultos", "hidden"), [this, &app] { app.settings.files_hidden = !app.settings.files_hidden, keep(app), arrange(app, {}); }, [&app] { return std::string(app.settings.files_hidden ? tr("sim", "yes") : tr("não", "no")); }});
+        all.push_back({tr("ordem", "order"), [this, &app] { app.settings.files_order = (app.settings.files_order + 1) % kOrders, keep(app), arrange(app, {}); }, [&app] { return std::string(order_name(app.settings.files_order)); }, kSort});
+        all.push_back({tr("ocultos", "hidden"), [this, &app] { app.settings.files_hidden = !app.settings.files_hidden, keep(app), arrange(app, {}); }, [&app] { return std::string(app.settings.files_hidden ? tr("sim", "yes") : tr("não", "no")); }, mask::eye});
         if (wanted_ && !wanted_->folder && !extensions_.count(".*"))
-            all.push_back({mask::layers, tr("todos os tipos", "all types"), [this, &app] { all_kinds_ = !all_kinds_, arrange(app, {}); }, [this] { return std::string(all_kinds_ ? tr("sim", "yes") : tr("não", "no")); }});
+            all.push_back({tr("todos os tipos", "all types"), [this, &app] { all_kinds_ = !all_kinds_, arrange(app, {}); }, [this] { return std::string(all_kinds_ ? tr("sim", "yes") : tr("não", "no")); }, mask::layers});
         if (app.file_job.running()) add(mask::fast, tr("parar o que está fazendo", "stop what is running"), [&app] { app.file_job.stop(); }, true);
         if (n && !in_trash()) add(mask::trash, tr("apagar", "delete"), [=, this, &app] { ask_delete(app, files); }, true);
         if (n && in_trash()) {

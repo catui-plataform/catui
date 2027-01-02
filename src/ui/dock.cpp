@@ -98,11 +98,8 @@ void Dock::quick_act(App& app, Act a) {
     else if (!quick_under_.empty() && a != Act::Ok) {
         const int way = a == Act::Left || a == Act::Up || a == Act::PrevPage ? -1 : a == Act::Right || a == Act::Down || a == Act::NextPage ? 1 : 0;
         if (const int to = std::clamp(pick_ + way, 0, n - 1); to != pick_) pick_ = to, app.mixer.sfx("nav");
-    } else if (a == Act::Up || a == Act::Down) pick_ = (pick_ + (a == Act::Up ? -1 : 1) + n) % n, app.mixer.sfx("nav");
-    else if (a == Act::Ok && quick_[size_t(pick_)].change) {
-        quick_[size_t(pick_)].change(1);
-        rest_.drop();
-        app.mixer.sfx("nav");
+    } else if (a >= Act::Up && a <= Act::Right) {
+        if (const int to = blocks::step(pick_, n, a); to != pick_) pick_ = to, app.mixer.sfx("nav");
     } else if (a == Act::Ok && quick_[size_t(pick_)].inside) {
         int first = 0;
         std::vector<Menu::Item> inside = quick_[size_t(pick_)].inside(first);
@@ -250,18 +247,15 @@ void Dock::draw_quick(App& app, Canvas& c) {
         }
         return;
     }
-    int w = 66;
-    auto label = [](const Menu::Item& item) { return item.value ? item.text + ": " + item.value() : item.text; };
-    for (const auto& item : quick_) w = std::max(w, Canvas::text_width(label(item)) + 28);
-    const int row = 20, h = int(quick_.size()) * row + 8;
-    const Rect r{std::clamp(game_at_.cx() - w / 2, 4, c.w() - w - 4), game_at_.y - 10 - h + slide, w, h};
+    const int n = int(quick_.size());
+    const auto [w, h] = blocks::size(n);
+    const Rect r{std::clamp(game_at_.cx() - w / 2, 4, c.w() - w - 4), std::max(4, game_at_.y - 10 - h) + slide, w, h};
     draw_panel(app, c, r, true);
     if (quick_open_) app.spots.over(c, r);
-    for (int i = 0; i < int(quick_.size()); ++i) {
-        const Rect b{r.x + 4, r.y + 4 + i * row + 1, r.w - 8, row - 2};
-        if (quick_open_) app.spots.pick(c, b.grown(1), pick_, i);
-        if (i == pick_) draw_button(app, c, b, label(quick_[size_t(i)]), true);
-        else c.text_center(b.cx(), b.y + (b.h - 5) / 2, label(quick_[size_t(i)]), app.theme().text);
+    for (int i = 0; i < n; ++i) {
+        const Rect b = blocks::place(r, i, n);
+        blocks::draw(app, c, b, quick_[size_t(i)], i == pick_);
+        if (quick_open_) app.spots.pick(c, b.grown(2), pick_, i);
     }
     if (alpha < 1) {
         const Image over = c.image();

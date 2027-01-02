@@ -7,19 +7,14 @@
 #include <vector>
 
 #include "ui/app.hpp"
+#include "ui/menu.hpp"
 #include "ui/widgets.hpp"
 
 namespace catui {
 
 class FileActions {
 public:
-    struct Item {
-        const char* const* icon;  // 9 x 7
-        std::string text;
-        std::function<void()> run;
-        std::function<std::string()> value = nullptr;  // For settings, which stay open when changed.
-        bool danger = false;  // In a row of its own.
-    };
+    using Item = Menu::Item;  // Those with a value are settings, and stay open when changed.
     // The files they are for. picture draws them in a 44 x 44 square.
     std::string name, about;
     std::function<void(Canvas&, const Rect&)> picture;
@@ -35,7 +30,7 @@ private:
         int row, column;  // column: -1 for the whole row.
     };
     std::vector<Cell> cells() const;
-    int at_ = 0, columns_ = 2, seen_ = 1;
+    int at_ = 0, columns_ = 4, seen_ = 1;
     bool open_ = false;
     float out_ = 0, scroll_ = 0;
     Canvas layer_;

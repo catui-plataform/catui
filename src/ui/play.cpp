@@ -145,7 +145,7 @@ public:
         if (session_->can_save_state() && !guest) {
             for (const bool saving : {false, true}) {
                 Menu::Item item;
-                item.text = saving ? tr("salvar", "save") : tr("carregar", "load");
+                item.text = saving ? tr("salvar", "save") : tr("carregar", "load"), item.icon = saving ? mask::save : mask::import;
                 if (!saving && achievements_.hardcore()) item.run = [a] { no_states(*a); };
                 else item.inside = [this, a, saving](int& first) { return slots(*a, saving, first); };
                 items.push_back(std::move(item));
@@ -155,14 +155,14 @@ public:
             session_->reset(), achievements_.reset();
             if (a->net) a->net->again();
             a->back_to_game();
-        }});
-        items.push_back({tr("configurações", "settings"), [a] { a->dock.open_game_settings(*a); }});
-        items.push_back({guest ? tr("sair do jogo", "leave the game") : tr("fechar", "close"), [this, a] {
+        }, nullptr, mask::undo});
+        items.push_back({tr("ajustes", "settings"), [a] { a->dock.open_game_settings(*a); }, nullptr, mask::sliders});
+        items.push_back({guest ? tr("sair", "leave") : tr("fechar", "close"), [this, a] {
             a->dock.close();
             if (a->on("play")) return leave(*a);
             // This also destroys the screen if the game is paused behind another one.
             a->drop_kept_game();
-        }});
+        }, nullptr, mask::leave});
     }
 
     void rest(App&) override { count(), session_->flush(), session_->pause(true); }  // step() resumes it

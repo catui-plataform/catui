@@ -10,7 +10,6 @@
 
 namespace catui {
 
-static const char* const kDoor[7] = {"####.....", "#.....#..", "#......#.", "#..######", "#......#.", "#.....#..", "####....."};
 static const char* const kAsk[7] = {"...###...", "..#...#..", "......#..", "....##...", "....#....", ".........", "....#...."};
 static bool is_secret(int field) { return field >= 2; }
 static constexpr float kTurn = 0.36f;
@@ -401,7 +400,7 @@ void AccountPage::draw_form(App& app, Canvas& c, const Rect& r) {
     const int step = high + kGap;
     if (both) {
         const Rect at{x, y, w, kPageTabs};
-        draw_page_tabs(app, c, at, {{kDoor, tr("entrar", "sign in")}, {mask::people, tr("criar conta", "new account")}}, want_ == Want::Make, tab_, bound_ == None && !waits);
+        draw_page_tabs(app, c, at, {{mask::leave, tr("entrar", "sign in")}, {mask::people, tr("criar conta", "new account")}}, want_ == Want::Make, tab_, bound_ == None && !waits);
         for (int i = 0; i < 2 && !waits; ++i)
             app.spots.add(c, {at.x + i * (at.w / 2), at.y, at.w / 2, at.h}, nullptr, [this, i](App& app) { turn(app, i ? Want::Make : Want::Enter); });
         if (is(Item::Tabs)) draw_focus(app, c, at.grown(2), app.look.panel());
@@ -435,7 +434,7 @@ void AccountPage::draw_form(App& app, Canvas& c, const Rect& r) {
         c.set_clip(intersect(clip, send.grown(-2)));
         for (const bool of_make : {false, true}) {
             const float there = std::clamp(of_make ? m : 1 - m, 0.f, 1.f);
-            if (there > 0.04f) label(send, of_make ? mask::people : kDoor, of_make ? tr("criar conta", "make the account") : tr("entrar", "sign in"), see_through(brand::ink, there), int(std::lround((1 - there) * float(high))) * (of_make ? 1 : -1));
+            if (there > 0.04f) label(send, of_make ? mask::people : mask::leave, of_make ? tr("criar conta", "make the account") : tr("entrar", "sign in"), see_through(brand::ink, there), int(std::lround((1 - there) * float(high))) * (of_make ? 1 : -1));
         }
         c.set_clip(clip);
     } else if (want_ == Want::Delete) label(send, mask::trash, tr("apagar a conta", "delete the account"), brand::cream);

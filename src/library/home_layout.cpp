@@ -22,8 +22,8 @@ static const Cells kMosaic[2][10] = {
 };
 static constexpr int kPerPage = 10;
 
-// Order in which sizes are offered, same as the Godot version. The longest ones are only for text.
-static const int kSizes[][2] = {{1, 1}, {2, 1}, {1, 2}, {2, 2}, {2, 3}, {1, 3}, {3, 1}, {4, 1}, {3, 2}};
+// The longest one is only for text.
+static const int kSizes[][2] = {{1, 1}, {2, 1}, {1, 2}, {2, 2}, {2, 3}, {1, 3}, {3, 1}, {4, 1}, {3, 2}, {3, 3}};
 
 static bool inside(const Cells& c) { return Cells{0, 0, HomeLayout::kColumns, HomeLayout::kRows}.holds(c); }
 static unsigned g_changes = 0;
@@ -348,38 +348,41 @@ bool HomeLayout::to_page(int tile, int way) {
     return true;
 }
 
-bool HomeLayout::resize(int tile, int way, const std::vector<Tile>& before) {
-    const Cells size = tiles_[size_t(tile)].at, from = before[size_t(tile)].at;
+std::vector<std::array<int, 2>> HomeLayout::sizes(int tile) const {
     const Tile& t = tiles_[size_t(tile)];
-    std::vector<std::array<int, 2>> sizes;
+    std::vector<std::array<int, 2>> out;
     if (t.is_divider())
-        for (int n = 1; n <= (t.upright ? kRows : kColumns); ++n) sizes.push_back(t.upright ? std::array{1, n} : std::array{n, 1});
+        for (int n = 1; n <= (t.upright ? kRows : kColumns); ++n) out.push_back(t.upright ? std::array{1, n} : std::array{n, 1});
     else
         for (const auto& s : kSizes)
             // Collections and slot machines need at least 2x2.
-            if ((s[0] <= 3 || t.is_words()) && (!t.big() || (s[0] > 1 && s[1] > 1))) sizes.push_back({s[0], s[1]});
-    const int count = int(sizes.size());
-    const int k = int(std::find(sizes.begin(), sizes.end(), std::array{size.w, size.h}) - sizes.begin()) % count;
-    const int page = t.page;
-    for (int n = 1; n < count; ++n) {
-        const std::array<int, 2>& s = sizes[size_t((k + way * n + count) % count)];
-        // Range of positions that still overlaps the original one. Sizes that don't fit without
-        // moving other tiles are skipped.
-        auto span = [](int at, int was, int will, int room) {
-            const int a = std::clamp(at, 0, room - will), b = std::clamp(at + was - will, 0, room - will);
-            return std::pair{std::min(a, b), std::max(a, b)};
-        };
-        const auto [x0, x1] = span(from.x, from.w, s[0], kColumns);
-        const auto [y0, y1] = span(from.y, from.h, s[1], kRows);
-        std::optional<Cells> best;
-        int moved = 1 << 30;
-        for (int y = y0; y <= y1; ++y)
-            for (int x = x0; x <= x1; ++x)
-                if (const Cells at{x, y, s[0], s[1]}; free(page, at, tile) && std::abs(x - from.x) + std::abs(y - from.y) < moved)
-                    best = at, moved = std::abs(x - from.x) + std::abs(y - from.y);
-        if (best) return tiles_[size_t(tile)].at = *best, true;
-    }
-    return false;
+            if ((s[0] <= 3 || t.is_words()) && (!t.big() || (s[0] > 1 && s[1] > 1))) out.push_back({s[0], s[1]});
+    return out;
+}
+
+std::optional<Cells> HomeLayout::fitting(int tile, std::array<int, 2> size, const std::vector<Tile>& before) const {
+    const Cells from = before[size_t(tile)].at;
+    // Range of positions that still overlaps the original one. Sizes that don't fit without
+    // moving other tiles are skipped.
+    auto span = [](int at, int was, int will, int room) {
+        const int a = std::clamp(at, 0, room - will), b = std::clamp(at + was - will, 0, room - will);
+        return std::pair{std::min(a, b), std::max(a, b)};
+    };
+    const auto [x0, x1] = span(from.x, from.w, size[0], kColumns);
+    const auto [y0, y1] = span(from.y, from.h, size[1], kRows);
+    std::optional<Cells> best;
+    int moved = 1 << 30;
+    for (int y = y0; y <= y1; ++y)
+        for (int x = x0; x <= x1; ++x)
+            if (const Cells at{x, y, size[0], size[1]}; free(tiles_[size_t(tile)].page, at, tile) && std::abs(x - from.x) + std::abs(y - from.y) < moved)
+                best = at, moved = std::abs(x - from.x) + std::abs(y - from.y);
+    return best;
+}
+
+bool HomeLayout::resize_to(int tile, std::array<int, 2> size, const std::vector<Tile>& before) {
+    const std::optional<Cells> at = fitting(tile, size, before);
+    if (at) tiles_[size_t(tile)].at = *at;
+    return at.has_value();
 }
 
 }  // namespace catui
