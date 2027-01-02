@@ -2,8 +2,10 @@
 // a core runs. Uses rcheevos, whose requests go through catui_party (core/achievements_net), so nothing
 // waits on the network. The password is only used to sign in, the token is what is kept.
 // What is earned is written to disk before it's sent, so it isn't lost if the connection or CATui goes away.
-// Everything runs on the main thread except for what goes to worker_.
+// Everything runs on the main thread except for what goes to worker_, and the frames of a core that emulates in a
+// thread of its own (Session::on_frame): what happens in them waits for update() in done_.
 #pragma once
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -165,7 +167,7 @@ private:
     void send_waiting();
     void save_account() const;
     void save_progress() const;
-    void put_parts(uint32_t game);
+    void put_kept(uint32_t game);
     void save_known() const;
     void forget();
     void send(const rc_api_request_t& request, Done done);
@@ -183,7 +185,18 @@ private:
     void begin(const std::string& hash);
     void opened(int result, const char* error);
     void sync();
-    void happened(const rc_client_event_t& event);
+    // rc_client_event_t, whose pointers are only good during its call.
+    struct Told {
+        uint32_t type = 0;
+        Achievement what;  // Or the leaderboard.
+        AchievementCount place;
+        std::string text;
+    };
+    static Told told_of(const rc_client_event_t& event);
+    void happened(const Told& event);
+    void frame_apart();
+    void later(std::function<void()> job);  // For update().
+    void catch_up();
     void keep_user();
     std::string agent() const;
 
@@ -197,6 +210,7 @@ private:
     std::map<uint32_t, AchievementCount> counts_;
     std::map<uint32_t, AchievementSet> sets_;
     std::map<uint32_t, std::map<uint32_t, std::pair<int, int>>> parts_;  // Progress of those not earned yet, by game.
+    std::map<uint32_t, std::map<uint32_t, bool>> won_;  // The ones earned, by game. True in hardcore.
     std::set<uint32_t> asked_sets_;
     std::set<unsigned> asked_progress_, asked_library_;
     std::map<std::string, bool> pictures_;  // False while it's being downloaded.
@@ -221,7 +235,10 @@ private:
     const std::vector<uint8_t>* memory_ = nullptr;  // Only during frame().
     unsigned console_ = 0;
     uint32_t game_ = 0;  // Id of the open game, once it's loaded.
-    bool mapped_ = false, ran_ = false, signing_ = false, hardcore_ = false, wanted_ = false;  // wanted_: last asked for by follow().
+    std::atomic<bool> ran_ = false;
+    bool apart_ = false;  // The frames come from the thread of the core.
+    mutable std::recursive_mutex engine_;  // client_, game_, session_ and mapped_ while apart_.
+    bool mapped_ = false, signing_ = false, hardcore_ = false, wanted_ = false;  // wanted_: last asked for by follow().
     std::vector<Event> events_;
 
     std::mutex lock_;

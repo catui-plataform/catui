@@ -824,10 +824,11 @@ In the list of saves of a game, each one shows its own picture: the screenshot o
 - **The password is used once.** Only the token is kept, in `retroachievements.json` of the profile, which only the player can read. It is never sent to the account of CATui.
 - **Identifying the library.** A game is a hash of its file (of the main program in it, for a disc), made in a worker and kept with the size and time of the file (`achievements/games.json`). The list of hashes of a console is asked for once a week, and how many were earned each time CATui opens. This only happens without a game open.
 - **Memory.** The core gives its memory to `Session::share_memory` and `Session::peek`. rcheevos knows how each console is laid out, and only `libretro.cpp` knows about cores. Some cores only share it after their first frame, so it is tried again once the game is loaded.
-- **Which cores.** `runs_on` is the list that RetroAchievements accepts. gpSP, Snes9x 2010, PCSX ReARMed, and the Dolphin and Citra cores are refused there. Their achievements would fail or never unlock, so these games show none.
+- **Which cores.** `runs_on` is the list that RetroAchievements accepts. gpSP, Snes9x 2010, PCSX ReARMed, and the Dolphin and Citra cores are refused there. ARMSX2 is in it as an app, and our core is the same emulator. The 3DS has no achievements yet. Their achievements would fail or never unlock, so these games show none.
 - **Save states** keep the progress of each achievement in a file beside them (`.achievements`), so the state itself is still the one of the core.
 - **Compressed discs.** rcheevos only reads plain images, so `hash_of` gives it the sectors of a `.chd` or `.cso` through `DiscImage` (`library/disc`), the same reader that finds the console and the saves of a disc. The CHD part is [libchdr](https://github.com/rtissera/libchdr): a reader of our own was enough for the first sectors, but here the whole program has to be read, in any of the compressions chdman has.
 - **PCSX2 earns them by itself**, since it is a program of its own and RetroAchievements accepts it. Before it opens, `Achievements::lend` writes the account of the profile in its settings, and takes it out again if the profile has none. An account the player entered in PCSX2 is left alone (`FromCATui`). What it earned is asked for when it closes.
+- **Cores with threads of their own.** ARMSX2 emulates at its own pace, and `step` only takes its last picture, so its memory can't be read from there: it would be in the middle of a frame, and frames would be missed or seen twice. The core calls back at the end of each frame of the game (`CATUI_ENVIRONMENT_FRAMES`, `Session::on_frame`) and waits, and rcheevos looks at the memory right there, in the thread of the emulation (`frame_apart`). What happens in it, events and requests, waits for `update`, so the rest of the class stays in the main thread. `engine_` keeps the two apart. It is only played in casual, since rcheevos doesn't know which of its options make a game easier.
 - **In a party each one earns theirs**, in casual. The frames of a guest can be guesses that are taken back, and an achievement could not be, so `Netplay` only tells about a frame once it is confirmed (`Netplay::Watch`), with a copy of the memory it left.
 - **What is earned is written down before it is sent** (`achievements-waiting.json`, in the profile), and removed when the server answers. rcheevos tries again by itself while CATui is open. What was left from the last time is sent at the next start, with how long ago it was (`send_waiting`). The file has a seal made with the token, so a line added by hand is not sent. This is not for starting a game offline: its achievements come from the server each time.
 
@@ -848,7 +849,7 @@ Leaderboards only count in hardcore. In a game they come out of the player bubbl
 
 In a game, only an achievement that was earned is a notification. Its progress, a challenge that starts and the count of the game come out of the player bubble (`News::what`, `News::count`), after the notification is gone. They were drawn on the corners of the game at first, and it was too much.
 
-The screen (`ui/achievements`) has the games on one side and the achievements of the focused one on the other. On a narrow window each is a page. The picture of an achievement is only downloaded in colour (`draw_badge` makes the grey one): gold rim for hardcore, silver for casual.
+The screen (`ui/achievements`) has two pages: the games, then the achievements of the chosen one on the whole screen. They were side by side at first, under a large banner, and with a larger interface on a phone only one row of achievements was left. Opened from a game or from its tile, it starts on the page of that game. Which ones were earned is kept in the profile, so they are right from the first moment, also without a connection. The picture of an achievement is only downloaded in colour (`draw_badge` makes the grey one): gold rim for hardcore, silver for casual.
 
 On the home it is a tile (`ui/achievements_tile`) of the last game played that has any: how many, and the pictures, those earned first. It opens the screen on that game.
 
@@ -1743,9 +1744,9 @@ It uses the same Discord application as the Godot version (`kApplication` in `co
 
 `App::presence` rebuilds the activity only when the open game changes, when its name or picture does because the player chose another match, or when the size of the party changes. Each frame only compares numbers, and the elapsed time continues.
 
-Without a window (tests, `shot`), CATui never connects to Discord.
-
 On Android the same messages go to a service of the app of Discord (`DiscordLink.java`), the one its Social SDK uses for an activity without signing in. The SDK itself isn't used, since it's closed and large. The differences: the name of the application has to be sent, its pictures are known only by their id, and times are in milliseconds. The link is closed when CATui leaves the screen, because it keeps the app of Discord awake and nothing is being played. If Discord refuses, it's tried again after a minute, since each try can start its app.
+
+Without a window (tests, `shot`), CATui never connects to Discord.
 
 ## Android
 

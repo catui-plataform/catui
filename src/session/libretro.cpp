@@ -197,6 +197,9 @@ class Libretro;
 std::atomic<int> g_open{0};
 // Libretro callbacks have no user data, so only one session can run at a time.
 Libretro* g_active = nullptr;
+// See Session::on_frame. Apart from the session, since the core can still be running while that one goes away.
+std::mutex g_frame_lock;
+std::function<void()> g_frame;
 std::atomic<Shaders> g_shaders;
 
 struct Api {
@@ -415,7 +418,10 @@ public:
         if (!sound_.empty()) audio.play(sound_.data(), sound_.size() / 2);
         // Save the battery memory every 10 seconds, in case we crash.
         if (++steps_ % 600 == 0) flush(false);
-        if (moved_ && console_) share_memory(console_);
+        if (moved_ && console_) {
+            const std::lock_guard hold(g_frame_lock);  // The emulation may be reading it.
+            share_memory(console_);
+        }
     }
 
     // Cores that emulate in their own threads go on between frames, unless they are told to stop.
@@ -522,6 +528,11 @@ public:
         const std::vector<uint8_t> all = snapshot();
         return fingerprint(all.data(), all.size());
     }
+    bool on_frame(std::function<void()> each) override {
+        if (!tells_frames_) return false;
+        const std::lock_guard hold(g_frame_lock);
+        return g_frame = std::move(each), true;
+    }
     bool share_memory(unsigned console) override {
         if (no_achievements_) return false;
         console_ = console, moved_ = false;
@@ -533,6 +544,8 @@ public:
     std::string refuses_hardcore(unsigned console, const std::string& key, const std::string& value) const override {
         const std::string name = kind_.substr(0, kind_.find('/'));
         if (!rc_libretro_is_system_allowed(name.c_str(), console)) return "core";
+        // Its settings that make a game easier aren't in the list of rcheevos.
+        if (tells_frames_) return "core";
         for (const rc_disallowed_setting_t* all : {rc_libretro_get_disallowed_settings(name.c_str()), rc_libretro_get_disallowed_settings_for_system(name.c_str(), console)})
             for (const GameOption& o : options_.all)
                 if (all && (key.empty() || o.key == key) && !rc_libretro_is_setting_allowed(all, o.key.c_str(), (key.empty() ? o.value : value).c_str())) return o.label;
@@ -611,6 +624,12 @@ private:
             }
             case RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS: no_achievements_ = !*static_cast<const bool*>(data); return true;
             case RETRO_ENVIRONMENT_SET_AUDIO_CALLBACK: own_audio_ = data ? *static_cast<const retro_audio_callback*>(data) : retro_audio_callback{}; return true;
+            case CATUI_ENVIRONMENT_FRAMES:
+                static_cast<catui_frames*>(data)->frame = [] {
+                    const std::lock_guard hold(g_frame_lock);
+                    if (g_frame) g_frame();
+                };
+                return tells_frames_ = true;
             case CATUI_ENVIRONMENT_SHADERS: {
                 const auto* now = static_cast<const catui_shaders*>(data);
                 return g_shaders = Shaders{now->count, now->total}, true;
@@ -754,7 +773,7 @@ private:
     std::vector<retro_memory_descriptor> maps_;
     rc_libretro_memory_regions_t regions_{};
     unsigned console_ = 0;
-    bool moved_ = false, no_achievements_ = false;
+    bool moved_ = false, no_achievements_ = false, tells_frames_ = false;
     std::vector<uint8_t> rom_, saved_, clock_;
     std::atomic<bool> unwritten_ = false;
     Worker writer_;

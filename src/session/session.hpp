@@ -182,6 +182,10 @@ public:
     // the core shares none, or not yet. peek returns how many bytes it could read.
     virtual bool share_memory([[maybe_unused]] unsigned console) { return false; }
     virtual uint32_t peek([[maybe_unused]] uint32_t address, [[maybe_unused]] uint8_t* to, [[maybe_unused]] uint32_t size) const { return 0; }
+    // For cores that emulate in a thread of their own: calls `each` from it after every frame of the game, while the
+    // memory can be read. Returns false if the frames are the ones of step(). Without `each` it stops, and once it
+    // returns nothing is called any more.
+    virtual bool on_frame(std::function<void()> /*each*/) { return false; }
     // Copies all of it, in the order of its addresses.
     virtual void keep_memory(std::vector<uint8_t>& to) const { to.clear(); }
     // What hardcore doesn't allow in this core: the label of one of its options, or "core" for the whole core

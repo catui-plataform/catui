@@ -234,7 +234,8 @@ void PlayerBubble::draw_news(App& app, Canvas& c, const News& n, int x, int y, i
     if (n.count.of) {
         draw_place_icon(app, c, {cx - 9, y - 9, 19, 19}, rgb(0xffc61a), icon::cup);
         c.text(words, y - 8, ellipsis(count_text(n.count), width), t.text);
-        return c.text(words, y + 3, n.hardcore ? tr("modo hardcore", "hardcore mode") : tr("modo casual", "casual mode"), t.dim, Font::Thin);
+        if (n.hardcore) return c.text(words, y + 3, tr("modo hardcore", "hardcore mode"), t.dim, Font::Thin);
+        return draw_bar(app, c, {words, y + 2, width, 5}, float(n.count.won) / float(n.count.of), trophy_color(app));
     }
     draw_place_icon(app, c, {cx - 9, y - 9, 19, 19}, n.level ? brand::orange : app.look.accent, up_sign);
     if (n.level) {

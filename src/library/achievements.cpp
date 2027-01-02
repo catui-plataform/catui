@@ -38,6 +38,8 @@ constexpr uint32_t kNotes = 101000000;  // Ids from here on are messages from th
 constexpr int kOk = 200;
 constexpr uint64_t kAgain = 60000;  // ms before sending again what could not be sent.
 
+thread_local bool t_apart = false;  // In a frame, in the thread of the core.
+
 const char* server() { return std::getenv("CATUI_ACHIEVEMENTS_SERVER"); }  // for the tests
 
 fs::path account_file() { return profile_config_dir() / "retroachievements.json"; }
@@ -206,10 +208,10 @@ Achievements::~Achievements() {
 }
 
 // From the emulator support page of RetroAchievements. gpSP, Snes9x 2010, PCSX ReARMed and the cores of
-// Dolphin and Citra are refused there. PCSX2 earns them by itself, see lend().
+// Dolphin and Citra are refused there. ARMSX2 is there as an app, and our core is the same emulator. PCSX2 earns them by itself, see lend().
 bool Achievements::runs_on(const std::string& core) {
     static const std::set<std::string> all = {"snes9x", "mgba", "mesen", "fceumm", "genesis_plus_gx", "picodrive", "mupen64plus_next", "mupen64plus_next_gles3", "parallel_n64",
-                                              "melonds", "melondsds", "swanstation", "mednafen_psx_hw", "ppsspp", "flycast", "pcsx2_standalone"};
+                                              "melonds", "melondsds", "swanstation", "mednafen_psx_hw", "ppsspp", "flycast", "armsx2", "pcsx2_standalone"};
     return all.count(core) > 0;
 }
 
@@ -222,7 +224,7 @@ void Achievements::forget() {
     if (client_) rc_client_destroy(client_), client_ = nullptr;
     waiting_.clear(), net_.stop();
     name_.clear(), token_.clear(), points_ = 0, entering_ = false, trouble.clear();
-    counts_.clear(), sets_.clear(), parts_.clear(), events_.clear(), earned_.clear(), signing_ = sending_ = sent_ = false, again_at_ = 0, refresh();
+    counts_.clear(), sets_.clear(), parts_.clear(), won_.clear(), events_.clear(), earned_.clear(), signing_ = sending_ = sent_ = false, again_at_ = 0, refresh();
     ++changes_;
 }
 
@@ -240,6 +242,10 @@ void Achievements::load() {
         for (const auto& [id, all] : progress["parts"].obj())
             if (all.is_object())
                 for (const auto& [what, one] : all.obj()) parts_[uint32_t(std::strtoul(id.c_str(), nullptr, 10))][uint32_t(std::strtoul(what.c_str(), nullptr, 10))] = {int(one["now"].as_int()), int(one["of"].as_int())};
+    if (progress["won"].is_object())
+        for (const auto& [id, all] : progress["won"].obj())
+            if (all.is_object())
+                for (const auto& [what, hard] : all.obj()) won_[uint32_t(std::strtoul(id.c_str(), nullptr, 10))][uint32_t(std::strtoul(what.c_str(), nullptr, 10))] = hard.as_bool();
     if (!files_.empty() || !consoles_.empty()) return;
     const Json known = read_json(folder() / "games.json");
     if (known["files"].is_object())
@@ -345,14 +351,19 @@ void Achievements::save_progress() const {
             one["now"] = part.first, one["of"] = part.second;
             all["parts"][std::to_string(id)][std::to_string(what)] = std::move(one);
         }
+    all["won"] = Json::object();
+    for (const auto& [id, won] : won_)
+        for (const auto& [what, hard] : won) all["won"][std::to_string(id)][std::to_string(what)] = hard;
     write_later(progress_file(), all.dump());
 }
 
-void Achievements::put_parts(uint32_t game) {
-    const auto parts = parts_.find(game);
-    if (parts == parts_.end()) return;
-    for (Achievement& a : sets_[game].all)
-        if (const auto it = parts->second.find(a.id); it != parts->second.end() && !a.won) a.now = it->second.first, a.of = it->second.second;
+void Achievements::put_kept(uint32_t game) {
+    const auto& parts = parts_[game];
+    const auto& won = won_[game];
+    for (Achievement& a : sets_[game].all) {
+        if (const auto it = won.find(a.id); it != won.end()) a.won = true, a.hardcore |= it->second;
+        if (const auto it = parts.find(a.id); it != parts.end() && !a.won) a.now = it->second.first, a.of = it->second.second;
+    }
 }
 
 void Achievements::save_known() const {
@@ -400,14 +411,27 @@ void Achievements::start() {
             return std::memcpy(to, self.memory_->data() + address, most), most;
         },
         [](const rc_api_request_t* request, rc_client_server_callback_t callback, void* data, rc_client_t* client) {
-            static_cast<Achievements*>(rc_client_get_userdata(client))->send(*request, [callback, data](int status, const std::string& body) {
+            auto& self = *static_cast<Achievements*>(rc_client_get_userdata(client));
+            const Done done = [&self, callback, data](int status, const std::string& body) {
+                const std::lock_guard hold(self.engine_);
                 const rc_api_server_response_t response = response_of(status, body);
                 callback(&response, data);
+            };
+            if (!t_apart) return self.send(*request, done);
+            self.later([&self, done, url = std::string(request->url), post = std::string(request->post_data ? request->post_data : "")] {
+                rc_api_request_t again{};
+                again.url = url.c_str(), again.post_data = post.empty() ? nullptr : post.c_str();
+                self.send(again, done);
             });
         });
     rc_client_set_userdata(client_, this);
     if (server()) rc_client_set_host(client_, server());
-    rc_client_set_event_handler(client_, [](const rc_client_event_t* event, rc_client_t* client) { static_cast<Achievements*>(rc_client_get_userdata(client))->happened(*event); });
+    rc_client_set_event_handler(client_, [](const rc_client_event_t* event, rc_client_t* client) {
+        auto& self = *static_cast<Achievements*>(rc_client_get_userdata(client));
+        const Told told = told_of(*event);
+        if (t_apart) self.later([&self, told] { self.happened(told); });
+        else self.happened(told);
+    });
     rc_client_enable_logging(client_, RC_CLIENT_LOG_LEVEL_WARN, [](const char* message, const rc_client_t*) { log("achievements: %s", message); });
     rc_client_set_hardcore_enabled(client_, 0);
 }
@@ -451,8 +475,7 @@ std::string Achievements::agent() const {
 void Achievements::send(Json request, Done done) {
     if (!net_.runs() && !net_.start("achievements", "")) {
         // Not from inside of the call, the client isn't ready for it.
-        const std::lock_guard hold(lock_);
-        return done_.push_back([done] { done(RC_API_SERVER_RESPONSE_RETRYABLE_CLIENT_ERROR, ""); });
+        return later([done] { done(RC_API_SERVER_RESPONSE_RETRYABLE_CLIENT_ERROR, ""); });
     }
     request["id"] = ++next_, request["agent"] = agent();
     waiting_[next_] = std::move(done), quiet_ = 0;
@@ -486,10 +509,22 @@ void Achievements::hear() {
 
 void Achievements::work(std::function<std::function<void()>()> job) {
     worker_.add([this, job = std::move(job)] {
-        std::function<void()> then = job();
-        const std::lock_guard hold(lock_);
-        done_.push_back(std::move(then));
+        later(job());
     });
+}
+
+void Achievements::later(std::function<void()> job) {
+    const std::lock_guard hold(lock_);
+    done_.push_back(std::move(job));
+}
+
+void Achievements::catch_up() {
+    std::vector<std::function<void()>> done;
+    {
+        const std::lock_guard hold(lock_);
+        done.swap(done_);
+    }
+    for (const auto& one : done) one();
 }
 
 // The games of the library
@@ -613,7 +648,7 @@ void Achievements::want(const Game& game) {
         AchievementSet kept = set_from(read_json(file));
         return [this, id, of, kept = std::move(kept)]() mutable {
             if (of != of_ || !in()) return;
-            if (!kept.all.empty() && !sets_.count(id)) sets_[id] = std::move(kept), put_parts(id), ++changes_;
+            if (!kept.all.empty() && !sets_.count(id)) sets_[id] = std::move(kept), put_kept(id), ++changes_;
             ask_set(id);
         };
     });
@@ -639,7 +674,7 @@ void Achievements::ask_set(uint32_t id) {
                 const std::string text = to_json(set).dump();
                 write_later(folder() / "sets" / (std::to_string(id) + ".json"), text);
                 keep_won(sets_[id], set);
-                sets_[id] = std::move(set), put_parts(id), ++changes_;
+                sets_[id] = std::move(set), put_kept(id), ++changes_;
                 ask_won(id, false), ask_won(id, true);
             }
             rc_api_destroy_fetch_game_sets_response(&all);
@@ -657,8 +692,8 @@ void Achievements::ask_won(uint32_t id, bool hardcore) {
             if (rc_api_process_fetch_user_unlocks_server_response(&all, &response) == RC_OK && all.response.succeeded && game_ != id) {
                 const std::set<uint32_t> won(all.achievement_ids, all.achievement_ids + all.num_achievement_ids);
                 for (Achievement& a : sets_[id].all)
-                    if (won.count(a.id)) a.won = true, a.hardcore |= hardcore;
-                ++changes_;
+                    if (won.count(a.id)) a.won = true, won_[id][a.id] = a.hardcore |= hardcore;
+                save_progress(), ++changes_;
             }
             rc_api_destroy_fetch_user_unlocks_response(&all);
         });
@@ -750,6 +785,7 @@ void Achievements::open(const Game& game, Session& session, const AchievementRul
     identify(playing_, console_, [this, path = playing_] {
         if (playing_ == path && session_) begin(files_[path].hash);
     });
+    apart_ = session.on_frame([this] { frame_apart(); });
 }
 
 void Achievements::lend(const Game& game, const AchievementRules& rules) {
@@ -767,6 +803,7 @@ void Achievements::begin(const std::string& hash) {
 
 void Achievements::opened(int result, const char* error) {
     if (!session_) return;
+    const std::lock_guard hold(engine_);
     const rc_client_game_t* game = rc_client_get_game_info(client_);
     if (result != RC_OK || !game) return hardcore_ = false, log("achievements: %s", error ? error : "no game");
     if (!mapped_ && !(mapped_ = session_->share_memory(game->console_id))) return hardcore_ = false, log("achievements: the core does not share its memory"), rc_client_unload_game(client_);
@@ -782,6 +819,7 @@ void Achievements::opened(int result, const char* error) {
 
 // Takes what the client knows of the open game.
 void Achievements::sync() {
+    const std::lock_guard hold(engine_);
     if (!game_ || !client_) return;
     rc_client_achievement_list_t* list = rc_client_create_achievement_list(client_, RC_CLIENT_ACHIEVEMENT_CATEGORY_CORE, RC_CLIENT_ACHIEVEMENT_LIST_GROUPING_LOCK_STATE);
     std::map<uint32_t, Achievement> now;
@@ -797,63 +835,87 @@ void Achievements::sync() {
     set.all = std::move(all);
     AchievementCount count{0, int(set.all.size())};
     auto& parts = parts_[game_];
-    parts.clear();
+    auto& won = won_[game_];
+    parts.clear(), won.clear();
     for (const Achievement& a : set.all) {
         count.won += a.won;
+        if (a.won) won[a.id] = a.hardcore;
         if (!a.won && a.of && a.now) parts[a.id] = {a.now, a.of};
     }
     if (count.of) counts_[game_] = count, save_progress();
     ++changes_;
 }
 
-void Achievements::happened(const rc_client_event_t& event) {
-    const Achievement what = event.achievement ? from_client(*event.achievement) : Achievement{};
-    if (event.achievement && what.id >= kNotes) return;
-    const auto count = [this] { return counts_[game_]; };
-    const auto board = [](const rc_client_leaderboard_t& b) { return Achievement{b.id, b.title ? b.title : "", b.description ? b.description : ""}; };
+Achievements::Told Achievements::told_of(const rc_client_event_t& event) {
+    Told told{event.type};
+    if (event.achievement) told.what = from_client(*event.achievement);
+    if (const rc_client_leaderboard_t* b = event.leaderboard) {
+        told.what = {b->id, b->title ? b->title : "", b->description ? b->description : ""};
+        if (event.type == RC_CLIENT_EVENT_LEADERBOARD_SUBMITTED) told.text = b->tracker_value ? b->tracker_value : "0";
+    }
+    if (const auto* s = event.leaderboard_scoreboard) told.place = {int(s->new_rank), int(s->num_entries)}, told.text = s->submitted_score;
+    if (const auto* e = event.server_error) told.text = std::string(e->api) + ": " + e->error_message;
+    return told;
+}
+
+void Achievements::happened(const Told& event) {
+    const Achievement& what = event.what;
+    if (what.id >= kNotes) return;
     switch (event.type) {
-        case RC_CLIENT_EVENT_ACHIEVEMENT_TRIGGERED: sync(), events_.push_back({Event::Won, what, count()}); break;
-        case RC_CLIENT_EVENT_GAME_COMPLETED: events_.push_back({Event::Complete, {}, count()}); break;
+        case RC_CLIENT_EVENT_ACHIEVEMENT_TRIGGERED: sync(), events_.push_back({Event::Won, what, counts_[game_]}); break;
+        case RC_CLIENT_EVENT_GAME_COMPLETED: events_.push_back({Event::Complete, {}, counts_[game_]}); break;
         case RC_CLIENT_EVENT_ACHIEVEMENT_CHALLENGE_INDICATOR_SHOW: events_.push_back({Event::Challenge, what, {}}); break;
         case RC_CLIENT_EVENT_ACHIEVEMENT_PROGRESS_INDICATOR_SHOW:
         case RC_CLIENT_EVENT_ACHIEVEMENT_PROGRESS_INDICATOR_UPDATE:
             if (what.of) events_.push_back({Event::Progress, what, {}});
             break;
-        case RC_CLIENT_EVENT_LEADERBOARD_STARTED: events_.push_back({Event::Board, board(*event.leaderboard), {}}); break;
-        case RC_CLIENT_EVENT_LEADERBOARD_SUBMITTED: events_.push_back({Event::Board, board(*event.leaderboard), {}, event.leaderboard->tracker_value ? event.leaderboard->tracker_value : "0"}); break;
-        case RC_CLIENT_EVENT_LEADERBOARD_SCOREBOARD: {
-            const auto& s = *event.leaderboard_scoreboard;
-            boards_.erase(s.leaderboard_id);
-            events_.push_back({Event::Board, board(*event.leaderboard), {int(s.new_rank), int(s.num_entries)}, s.submitted_score});
+        case RC_CLIENT_EVENT_LEADERBOARD_STARTED:
+        case RC_CLIENT_EVENT_LEADERBOARD_SUBMITTED: events_.push_back({Event::Board, what, {}, event.text}); break;
+        case RC_CLIENT_EVENT_LEADERBOARD_SCOREBOARD:
+            boards_.erase(what.id);
+            events_.push_back({Event::Board, what, event.place, event.text});
             break;
-        }
         case RC_CLIENT_EVENT_RESET: events_.push_back({Event::Restart, {}, {}}); break;
         case RC_CLIENT_EVENT_DISCONNECTED: events_.push_back({Event::Offline, {}, {}}); break;
         case RC_CLIENT_EVENT_RECONNECTED: events_.push_back({Event::Online, {}, {}}); break;
-        case RC_CLIENT_EVENT_SERVER_ERROR: log("achievements: %s: %s", event.server_error->api, event.server_error->error_message); break;
+        case RC_CLIENT_EVENT_SERVER_ERROR: log("achievements: %s", event.text.c_str()); break;
         default: break;
     }
 }
 
 void Achievements::close(const Session* of) {
     if (!session_ || (of && of != session_)) return;
+    // Without engine_, a frame that is running may be waiting for it.
+    if (std::exchange(apart_, false)) session_->on_frame({}), catch_up();
+    if (!session_) return;
+    const std::lock_guard hold(engine_);
     sync();
     rc_client_unload_game(client_);
     session_ = nullptr, mapped_ = false, game_ = 0, playing_.clear(), core_.clear(), console_ = 0, hardcore_ = wanted_ = false;
 }
 
 void Achievements::frame(const std::vector<uint8_t>* memory) {
-    if (!game_) return;
+    if (!game_ || apart_) return;
     ran_ = true, memory_ = memory;
     rc_client_do_frame(client_);
     memory_ = nullptr;
 }
 
+void Achievements::frame_apart() {
+    const std::lock_guard hold(engine_);
+    if (!game_) return;
+    ran_ = t_apart = true;
+    rc_client_do_frame(client_);
+    t_apart = false;
+}
+
 void Achievements::reset() {
+    const std::lock_guard hold(engine_);
     if (game_) rc_client_reset(client_);
 }
 
 void Achievements::follow(const AchievementRules& rules) {
+    const std::lock_guard hold(engine_);
     if (!session_ || rules.hardcore == std::exchange(wanted_, rules.hardcore) || rules.hardcore == hardcore_) return;
     if (const std::string why = rules.hardcore ? session_->refuses_hardcore(console_) : ""; !why.empty()) return events_.push_back({Event::Refused, {}, {}, why});
     hardcore_ = rules.hardcore;
@@ -861,32 +923,32 @@ void Achievements::follow(const AchievementRules& rules) {
     if (hardcore_ && !game_) events_.push_back({Event::Restart, {}, {}});
 }
 
-bool Achievements::can_pause() { return !hardcore() || !game_ || rc_client_can_pause(client_, nullptr); }
+bool Achievements::can_pause() {
+    const std::lock_guard hold(engine_);
+    return !hardcore() || !game_ || rc_client_can_pause(client_, nullptr);
+}
 
 std::string Achievements::refuses(const std::string& key, const std::string& value) const { return hardcore() ? session_->refuses_hardcore(console_, key, value) : ""; }
 
 std::vector<uint8_t> Achievements::state() const {
+    const std::lock_guard hold(engine_);
     std::vector<uint8_t> out(game_ ? rc_client_progress_size(client_) : 0);
     if (!out.empty() && rc_client_serialize_progress_sized(client_, out.data(), out.size()) != RC_OK) out.clear();
     return out;
 }
 
 void Achievements::restore(const std::vector<uint8_t>& state) {
+    const std::lock_guard hold(engine_);
     if (game_) rc_client_deserialize_progress_sized(client_, state.empty() ? nullptr : state.data(), state.size());
 }
 
 void Achievements::update(const std::vector<Game>& games, unsigned library_changes, bool idle) {
     if (of_ != profile_config_dir().string()) load();
-    hear();
-    std::vector<std::function<void()>> done;
-    {
-        const std::lock_guard hold(lock_);
-        done.swap(done_);
-    }
-    for (const auto& one : done) one();
+    hear(), catch_up();
     if (client_) {
+        const std::lock_guard hold(engine_);
         // Sends the pings and what is pending while no frames run.
-        if (!std::exchange(ran_, false)) rc_client_idle(client_);
+        if (!ran_.exchange(false)) rc_client_idle(client_);
         if (in()) keep_user();
     }
     if (busy()) quiet_ = 0;

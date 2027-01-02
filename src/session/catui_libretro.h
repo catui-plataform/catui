@@ -20,3 +20,11 @@ struct catui_shaders {
     unsigned count;
     unsigned total;  // While a game opens, count of them are ready. 0 if unknown, and count is how many there are to build.
 };
+
+// Called once the game is loaded, by cores that emulate in threads of their own (ARMSX2, core/frames.cpp there). The
+// frontend gives frame, and the core calls it from the emulation after each frame of the game, which waits for it, so
+// the memory of SET_MEMORY_MAPS can be read.
+#define CATUI_ENVIRONMENT_FRAMES (RETRO_ENVIRONMENT_PRIVATE | 0xC2)
+struct catui_frames {
+    void (*frame)(void);
+};
