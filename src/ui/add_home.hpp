@@ -17,10 +17,10 @@
 namespace catui {
 
 // Cards for each tile type, cached by size. Also used for collections and media tiles without an
-// image, and for achievements without a game.
+// image.
 class KindCards {
 public:
-    static constexpr int kCollection = 1, kMedia = 3, kAchievements = 4;
+    static constexpr int kCollection = 1, kMedia = 3;
     const Image& card(App& app, int kind, int w, int h, int radius);
     const Image& glyph(int kind, int w, int h, Color ink);
     void draw(App& app, Canvas& c, int kind, const Rect& r, int radius, int lift = 0, bool named = true, float alpha = 1);

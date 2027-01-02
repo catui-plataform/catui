@@ -854,9 +854,7 @@ Leaderboards only count in hardcore. In a game they come out of the player bubbl
 
 In a game, only an achievement that was earned is a notification. Its progress, a challenge that starts and the count of the game come out of the player bubble (`News::what`, `News::count`), after the notification is gone. They were drawn on the corners of the game at first, and it was too much.
 
-The screen (`ui/achievements`) has two pages: the games, then the achievements of the chosen one on the whole screen. They were side by side at first, under a large banner, and with a larger interface on a phone only one row of achievements was left. Opened from a game or from its tile, it starts on the page of that game. Which ones were earned is kept in the profile, so they are right from the first moment, also without a connection. The picture of an achievement is only downloaded in colour (`draw_badge` makes the grey one): gold rim for hardcore, silver for casual.
-
-On the home it is a tile (`ui/achievements_tile`) of the last game played that has any: how many, and the pictures, those earned first. It opens the screen on that game.
+The screen (`ui/achievements`) has two pages: the games, then the achievements of the chosen one on the whole screen. They were side by side at first, under a large banner, and with a larger interface on a phone only one row of achievements was left. Opened from a game, it starts on the page of that game. Which ones were earned is kept in the profile, so they are right from the first moment, also without a connection. The picture of an achievement is only downloaded in colour (`draw_badge` makes the grey one): gold rim for hardcore, silver for casual.
 
 `tests/achievements.py` and `tests/achievements_more.py` play all of it with a made-up server (`CATUI_ACHIEVEMENTS_SERVER`).
 
