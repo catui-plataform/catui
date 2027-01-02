@@ -154,7 +154,8 @@ class ListRoll {
 public:
     // step: pixels in 1 of the position of the list. most: its last position.
     void area(App& app, const Canvas& c, const Rect& r, float step, float most, float now);
-    // Where the list should go: `otherwise` unless it was scrolled.
+    // Where the list should go: `otherwise` unless it was scrolled. Never past its end, or choosing one of the last
+    // items would move it.
     float to(int focus, float otherwise);
     void move(float pixels);
     void reset() { on_ = false; }
@@ -162,7 +163,7 @@ public:
 private:
     bool on_ = false;
     int focus_ = -1;
-    float to_ = 0, most_ = 0, step_ = 1, now_ = 0;
+    float to_ = 0, most_ = 1e9f, step_ = 1, now_ = 0;  // most_: until area() is called.
 };
 
 template <class Draw>

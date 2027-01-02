@@ -104,7 +104,7 @@ void ListRoll::move(float pixels) {
 
 float ListRoll::to(int focus, float otherwise) {
     if (focus != focus_) focus_ = focus, on_ = false;
-    return on_ ? std::clamp(to_, 0.f, most_) : otherwise;
+    return on_ ? std::clamp(to_, 0.f, most_) : std::min(otherwise, most_);
 }
 
 void Spots::over(const Canvas& c, const Rect& r, bool back) {
