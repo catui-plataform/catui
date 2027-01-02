@@ -51,15 +51,18 @@ public:
 private:
     static constexpr float kSceneFade = 0.4f;
     struct Item {
-        // Low resolution copies, see Canvas::fine. half: the cover in the shape of a card that is half open.
-        Image cover, half, wide;
+        // Low resolution copies, see Canvas::fine. art: the whole cover, to cut it in the shape of a card that is opening.
+        Image cover, art, wide;
         bool fine = false, banner = false;  // What they were made from.
         Rect made;
+        float came = 1;  // How much of the banner came in, if the card was already open when it was read.
     };
     bool loops() const { return games_.size() >= 9; }  // With fewer there would be gaps, or the same one twice.
     int wrapped(int i) const { return (i % int(games_.size()) + int(games_.size())) % int(games_.size()); }
     bool floats() const { return mode_ == LibraryMode::Horizontal; }  // The picture of the focused one is never still.
-    void draw_item(App& app, Canvas& c, int game, const Rect& r, float open, float alpha);
+    // after: it's at the right of the focused one.
+    void draw_item(App& app, Canvas& c, int game, const Rect& r, float open, bool after, float alpha);
+    void draw_opening(App& app, Canvas& c, int game, Item& item, const std::shared_ptr<const Image>& fine, const Rect& r, float open, bool after, float alpha);
     LibraryMode mode_;
     std::vector<int> games_;
     std::map<int, Item> items_;

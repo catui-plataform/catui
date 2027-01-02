@@ -25,6 +25,17 @@ static Image soft(Image image) {
     return image;
 }
 
+// The part of src seen in a shape, without scaling it.
+static Image cut(const Image& src, int w, int h, const Crop& crop = {}) {
+    if (src.empty()) return {};
+    float u0, v0, u1, v1;
+    crop_part(crop, float(w) / float(h), float(src.w) / float(src.h), u0, v0, u1, v1);
+    const int x = std::min(src.w - 1, whole(u0 * float(src.w))), y = std::min(src.h - 1, whole(v0 * float(src.h)));
+    Image out(std::clamp(whole((u1 - u0) * float(src.w)), 1, src.w - x), std::clamp(whole((v1 - v0) * float(src.h)), 1, src.h - y));
+    for (int j = 0; j < out.h; ++j) std::copy_n(&src.px[size_t(y + j) * size_t(src.w) + size_t(x)], out.w, &out.px[size_t(j) * size_t(out.w)]);
+    return out;
+}
+
 void CoverRow::show(std::vector<int> games, int at) {
     if (games != games_) items_.clear();
     games_ = std::move(games), to_ = at, pos_ = float(at), held_ = 0;
@@ -47,12 +58,16 @@ bool CoverRow::drag(float pixels) {
     if (games_.empty()) return false;
     held_ = 0.05f, pos_ -= pixels / pitch_;
     if (!loops()) pos_ = std::clamp(pos_, -0.3f, float(games_.size()) - 0.7f);
+    // A little past the middle, or a finger resting there would change it back and forth.
+    if (std::fabs(pos_ - float(to_)) < 0.58f) return false;
     const int near = whole(pos_);
     return near != to_ && (to_ = near, since_ = 0, true);
 }
 
 void CoverRow::update(double dt) {
     since_ += float(dt), scene_t_ += float(dt);
+    for (auto& [game, item] : items_)
+        if (item.banner) item.came = still() ? 1 : std::min(1.f, item.came + float(dt) * 5);
     if ((held_ -= float(dt)) > 0) return;
     pos_ = still() ? float(to_) : follow(pos_, float(to_), dt, 14);
     if (std::fabs(pos_ - float(to_)) < 0.002f) pos_ = float(to_);
@@ -86,8 +101,10 @@ void CoverRow::draw_row(App& app, Canvas& c, const Rect& seen, const Rect& band,
     for (const Shown& s : shown) {
         const float far = std::fabs(s.off), part = std::max(0.f, 1 - far);
         const float x = float(band.cx()) + (s.off < 0 ? -1.f : 1.f) * (far <= 1 ? far * first : first + (far - 1) * next);
-        const int w = whole(lerp(float(shut.w), float(open.w), part)), h = whole(lerp(float(shut.h) - (accordion ? std::min(4.f, std::max(0.f, far - 1)) * 8 : 0), float(open.h), part));
-        const Rect r{whole(x - float(w) / 2), band.cy() - h / 2, w, h};
+        const float w = lerp(float(shut.w), float(open.w), part), h = lerp(float(shut.h) - (accordion ? std::min(4.f, std::max(0.f, far - 1)) * 8 : 0), float(open.h), part);
+        // Each edge by itself, so the gaps stay the same while it moves slowly.
+        const int left = whole(x - w / 2), top = whole(float(band.cy()) - h / 2);
+        const Rect r{left, top, whole(x + w / 2) - left, whole(float(band.cy()) + h / 2) - top};
         const bool chosen = s.i == to_;
         if (chosen) place_ = r;
         if (r.right() <= ends.x || r.x >= ends.right()) continue;
@@ -97,35 +114,35 @@ void CoverRow::draw_row(App& app, Canvas& c, const Rect& seen, const Rect& band,
             app.spots.right([pick, i](App& app) { pick(app, i), Spots::press(app, Act::Edit); });
         }
         // Those further away blend into the background.
-        const float alpha = (part > 0 ? lerp(0.8f, 1, part) : std::max(0.4f, 0.8f - 0.18f * (far - 1))) * (1 - gone);
-        if (alpha > 0 && !(chosen && floats())) draw_item(app, c, games_[size_t(i)], r, part, alpha);
+        const float alpha = (part > 0 ? lerp(0.8f, 1, std::min(1.f, part * 4)) : std::max(0.4f, 0.8f - 0.18f * (far - 1))) * (1 - gone);
+        // Read before it opens.
+        if (const int game = games_[size_t(i)]; accordion && game >= 0 && far < 1.6f)
+            if (const fs::path& banner = app.library.games()[size_t(game)].banner; !banner.empty()) app.art.image(banner, kBannerPicture);
+        if (alpha > 0 && !(chosen && floats())) draw_item(app, c, games_[size_t(i)], r, part, s.off > 0, alpha);
     }
     c.set_clip(clip);
     constexpr int kAll = 99;
-    const bool left = loops() || pos_ > 0.5f, right = loops() || pos_ < float(games_.size()) - 1.5f;
-    melt_.draw(c, left ? kAll : 0, right ? kAll : 0, true, seen.w / 6);
+    const auto past = [&](float games) { return loops() ? kAll : std::max(0, whole(games * 6)); };
+    melt_.draw(c, past(pos_), past(float(games_.size()) - 1 - pos_), true, seen.w / 6);
 }
 
 void CoverRow::draw_focused(App& app, Canvas& c, float gone) {
     if (games_.empty() || gone >= 1) return;
     const float part = open();
-    if (floats()) draw_item(app, c, games_[size_t(at())], place_, part, (0.8f + 0.2f * part) * (1 - gone));
+    if (floats()) draw_item(app, c, games_[size_t(at())], place_, part, false, (0.8f + 0.2f * part) * (1 - gone));
     // Once it's in its place, or there would be one of each size.
     if (gone <= 0 && part > 0.95f) draw_focus(app, c, opened().grown(2), kRound + 2, (part - 0.95f) / 0.05f);
 }
 
-void CoverRow::draw_item(App& app, Canvas& c, int game, const Rect& r, float open, float alpha) {
+void CoverRow::draw_item(App& app, Canvas& c, int game, const Rect& r, float open, bool after, float alpha) {
     const Rect strip = shut_, whole{0, 0, open_w_, open_h_};
     static const Game kNone;
     const Game& g = game < 0 ? kNone : app.library.games()[size_t(game)];
     const fs::path chosen = game < 0 ? fs::path() : app.art.worn(ArtPlace::Library, g.path);
     const Crop crop = game < 0 ? Crop{} : app.art.crop(ArtPlace::Library, g.path);
     const fs::path& art = g.wears(chosen);
-    const bool accordion = mode_ == LibraryMode::Accordion, opens = accordion && open > 0;
+    const bool opens = mode_ == LibraryMode::Accordion && open > 0;
     std::shared_ptr<const Image> fine = art.empty() ? nullptr : app.art.image(art);
-    // The large one only for the game that is opening.
-    std::shared_ptr<const Image> banner = !opens || g.banner.empty() ? nullptr : app.art.image(g.banner, kBannerPicture);
-    if (opens && !banner && !g.banner.empty()) banner = app.art.image(g.banner);
 
     Item& item = items_[game];
     if (game < 0) {
@@ -133,41 +150,60 @@ void CoverRow::draw_item(App& app, Canvas& c, int game, const Rect& r, float ope
         float zoom = 1, dx = 0, dy = 0;
         if (open > 0 && floats()) tile_float(app, r, open, zoom, dx, dy);
         // The wide one from the start, so the landscape opens with the card.
-        return c.picture(accordion && open > 0.02f ? cover_fit(item.wide, r.w, r.h) : item.cover, r, kRound, zoom, dx, dy, alpha);
+        return c.picture(opens ? cut(item.wide, r.w, r.h) : item.cover, r, kRound, zoom, dx, dy, alpha);
     }
     const Rect size{0, 0, strip.w, whole.w};
     if (item.cover.empty() || item.fine != (fine != nullptr) || item.made.w != size.w || item.made.h != size.h)
-        item.cover = game_picture(app, game, g.name, strip.w, strip.h, chosen, crop), item.wide = item.half = {}, item.fine = fine != nullptr, item.made = size;
-    if (opens && (item.wide.empty() || item.banner != (banner != nullptr))) {
-        item.banner = banner != nullptr;
-        const Image* from = banner ? banner.get() : fine ? fine.get() : &g.cover;
-        // Without a banner, the cover out of focus.
-        item.wide = from->empty() ? item.cover : banner ? cover_fit(*from, whole.w / 2, whole.h / 2, kBannerCrop) : cover_fit(*from, 20, 12);
-    }
-    const bool halfway = opens && open > 0.15f;
-    if (halfway && item.half.empty()) item.half = game_picture(app, game, g.name, whole.h, whole.h, chosen, crop);
-    const Image& cover = halfway ? item.half : item.cover;
+        item.cover = game_picture(app, game, g.name, strip.w, strip.h, chosen, crop), item.wide = item.art = {}, item.fine = fine != nullptr, item.made = size;
     if (fine)
         if (auto frame = moving_frame(app, moving_, art)) fine = std::move(frame), animated_ = true;
 
     float zoom = 1, dx = 0, dy = 0;
     if (open > 0 && floats()) tile_float(app, r, open, zoom, dx, dy);
-    const float covers = accordion ? 1 - std::clamp((open - 0.3f) / 0.35f, 0.f, 1.f) : 1;
-    if (covers > 0) {
-        if (fine) c.fine(fine, cover, r, kRound, accordion ? 1 : zoom, accordion ? 0 : dx, accordion ? 0 : dy, alpha, crop);
-        else c.picture(cover, r, kRound, 1, 0, 0, alpha);
-    }
-    if (covers < 1) {
-        if (banner) c.fine(banner, item.wide, r, kRound, zoom, dx, dy, alpha * (1 - covers), kBannerCrop);
-        else {
-            c.picture(item.wide, r, kRound, 1.1f, 0, 0, alpha * (1 - covers));
-            const int side = r.h * 3 / 5;
-            const Rect box{r.right() - side - r.h / 5, r.cy() - side / 2, side, side};
-            if (fine) c.fine(fine, cover, box, 4, 1, 0, 0, alpha * (1 - covers), crop);
-        }
-    }
+    if (opens) draw_opening(app, c, game, item, fine, r, open, after, alpha);
+    else if (fine) c.fine(fine, item.cover, r, kRound, zoom, dx, dy, alpha, crop);
+    else c.picture(item.cover, r, kRound, 1, 0, 0, alpha);
     const Game* fetched = app.library.fetching();
     if (fetched && game >= 0 && fetched->path == g.path && !fine) draw_loading(app, c, r.cx(), r.cy(), std::clamp(r.w / 5, 5, 12));
+}
+
+// A card of the accordion between its strip and its banner. The banner pushes the cover to the side, so they are never
+// one over the other, however slowly it moves.
+void CoverRow::draw_opening(App& app, Canvas& c, int game, Item& item, const std::shared_ptr<const Image>& fine, const Rect& r, float open, bool after, float alpha) {
+    const Game& g = app.library.games()[size_t(game)];
+    const fs::path chosen = app.art.worn(ArtPlace::Library, g.path);
+    const Crop crop = app.art.crop(ArtPlace::Library, g.path);
+    std::shared_ptr<const Image> banner = g.banner.empty() ? nullptr : app.art.image(g.banner, kBannerPicture);
+    if (!banner && !g.banner.empty()) banner = app.art.image(g.banner);
+    if (item.wide.empty() || item.banner != (banner != nullptr)) {
+        item.banner = banner != nullptr;
+        const Image* from = banner ? banner.get() : fine ? fine.get() : &g.cover;
+        // Without a banner, the cover out of focus.
+        item.wide = from->empty() ? item.cover : banner ? cover_fit(*from, open_w_ / 2, open_h_ / 2, kBannerCrop) : cover_fit(*from, 20, 12);
+    }
+    if (item.art.empty()) item.art = fine ? fit_inside(*fine, open_w_, 2 * open_h_) : g.cover;
+
+    if (!banner && !g.banner.empty()) item.came = 0;  // Still being read, so the cover fills the card.
+    if (item.came < 1) animated_ |= banner != nullptr;
+    const float came = item.came * item.came * (3 - 2 * item.came);
+    const int wide = std::min(r.w, whole(lerp(float(r.w), float(shut_.w) * (1 - std::min(1.f, open / 0.8f)), came)));
+    const Rect pane{after ? r.right() - wide : r.x, r.y, wide, r.h}, clip = c.clip();
+    if (wide < r.w) {
+        const int under = std::max(0, wide - kRound);  // Seen around the corners of the cover.
+        c.set_clip(intersect(clip, {after ? r.x : r.x + under, r.y, r.w - under, r.h}));
+        if (banner) c.fine(banner, cut(item.wide, r.w, r.h), r, kRound, 1, 0, 0, alpha, kBannerCrop);
+        else {
+            c.picture(item.wide, r, kRound, 1.1f, 0, 0, alpha);
+            const int side = r.h * 3 / 5;
+            const float seen = std::clamp((open - 0.5f) / 0.3f, 0.f, 1.f);
+            if (fine) c.fine(fine, cut(item.art, 1, 1, crop), {r.right() - side - r.h / 5, r.cy() - side / 2, side, side}, 4, 1, 0, 0, alpha * seen, crop);
+        }
+        c.set_clip(clip);
+    }
+    if (wide < 1) return;
+    const Image cover = item.art.empty() ? game_picture(app, game, g.name, pane.w, pane.h, chosen, crop) : cut(item.art, pane.w, pane.h, crop);
+    if (fine) c.fine(fine, cover, pane, kRound, 1, 0, 0, alpha, crop);
+    else c.picture(cover, pane, kRound, 1, 0, 0, alpha);
 }
 
 Backdrop CoverRow::scene(App& app, int w, int h) {

@@ -673,7 +673,7 @@ One screen for every size (`ui/files`), used in two ways: from the settings (sys
 The library (`ui/library`) has three modes (`LibraryMode`, per profile), chosen in settings > interface > catui customs > library (`ui/library_page`), over a preview that moves by itself. It has drawings instead of games (`placeholder`), to show the shape of each mode:
 
 - **Classic**, the default: the two views below, which follow the Godot version (`library_surface.gd`), with its measurements halved for the canvas.
-- **Accordion**: the focused game is open, with its banner, logo and facts, and the others are strips of their covers.
+- **Accordion**: the focused game is open, with its banner, logo and facts, and the others are strips of their covers. As a card opens, its banner pushes the cover to the side. They are never blended, because a finger can stop halfway.
 - **Horizontal**: a row of square covers over the art of the focused game, which takes the place of the wallpaper (`CoverRow::scene`, a `Backdrop`), so it's sharp and the glass of the panels shows it. A game without a banner has its cover there, out of focus. Its name and facts are below it, without a box.
 
 The last two share `CoverRow` (`ui/cover_row`), which only draws the pictures. Left and right move and the row goes round, except when there are too few games to fill it. They have a search but no second view. At rest the row is kept with the background (`Still`), because drawing it again every frame cost three times the limit; only the focused cover of the horizontal mode floats. Classic shows the games in one of two views:

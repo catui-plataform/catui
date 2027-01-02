@@ -927,7 +927,9 @@ private:
         if (alpha <= 0) return;
         const Theme& t = app.theme();
         const Game& g = game_at(app, at_);
-        const Rect r = row_.opened();
+        // Goes with the card while it closes, without leaving it.
+        const Rect card = row_.place(), was = c.clip();
+        const Rect r{card.x, row_.opened().y, row_.opened().w, row_.opened().h};
         Logo* logo = nullptr;
         if (const auto it = logos_.find(list_[size_t(at_)]); it != logos_.end() && !it->second.file.empty()) logo = &it->second;
         const bool waits = !logos_.count(list_[size_t(at_)]), wears = logo != nullptr;
@@ -955,12 +957,13 @@ private:
             const int after = x + draw_tag(on, x, tag, g.system->tag, rgb(g.system->color)) + 6;
             if (!draw_facts(app, on, x, bottom, room, facts)) draw_cloud(on, after, tag, facts.save.state);
         });
+        c.set_clip(intersect(was, card));
         c.blend(face, r.x - kPad, r.y - kPad, alpha);
-        if (!logo) return;
-        const auto fine = app.art.image(logo->file);
-        if (!fine) return;
-        if (logo->small.empty() || logo->high != r.h) logo->small = fit_inside(*fine, std::max(24, r.w * 4 / 9), std::max(16, (r.h - 76) * 9 / 10)), logo->high = r.h;
-        c.fine_clear(fine, logo->small, {r.x + 14, r.y + 12, logo->small.w, logo->small.h}, alpha);
+        if (const auto fine = logo ? app.art.image(logo->file) : nullptr) {
+            if (logo->small.empty() || logo->high != r.h) logo->small = fit_inside(*fine, std::max(24, r.w * 4 / 9), std::max(16, (r.h - 76) * 9 / 10)), logo->high = r.h;
+            c.fine_clear(fine, logo->small, {r.x + 14, r.y + 12, logo->small.w, logo->small.h}, alpha);
+        }
+        c.set_clip(was);
     }
 
     // exact: use an orb image generated for this size, for cached drawings. Otherwise a single
