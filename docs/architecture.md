@@ -123,6 +123,8 @@ Without a window, animations are read immediately, so scripts always produce the
 
 `Library::scan` waits for the game folders for up to 1.5 s (`patience`). A larger one, like a whole drive, is read in the background, and `Library::update` adds its games when it ends. Any folder can be chosen, so nothing in it may stop CATui from opening: files with names that Windows can't convert to text are skipped, broken links are ignored and each folder is read once, even through a junction. Without a window it always waits.
 
+While CATui is open, games that other programs add or remove are found too (`Library::folders_changed`, `App::find_new_games`). Every 5 s a thread compares the time of each folder with the one it had when it was read, which is cheap and works on every system, Android included. Coming back to the window looks at once and also counts what is in each folder, because some drives don't change that time. A change only counts when what is in the folder is the same twice, so a game being copied waits for its end. Then the folders are read again in the background, and the list changes only without a popup, which would hold places in the old one. A new game is a notification. Nothing looks while a game is open.
+
 A scan asks the disk as little as possible, since some dumped games are folders with more than a hundred thousand files:
 
 - `list_folder` gives the names and types a folder already has, instead of asking about each file.

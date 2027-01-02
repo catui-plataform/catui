@@ -493,7 +493,7 @@ static std::string pc_name(const fs::path& exe) {
     return clean_name(exe.stem().string());
 }
 
-Library::~Library() { core_stop_ = true, stop_walk(), pause(); }
+Library::~Library() { core_stop_ = look_stop_ = true, stop_walk(), pause(); }
 
 static Json json_of(const fs::path& file) {  // Returns null if it's missing or invalid.
     try {
@@ -691,7 +691,13 @@ static bool too_small(const fs::directory_entry& file) {
     return lower(file.path().extension().string()) == ".bin" && file.file_size(ec) < 17 * 2048 && !ec && lower(file.path().filename().string()) != "eboot.bin";
 }
 
-std::vector<Library::Found> Library::walk(const fs::path& folder, NotDiscs& not_discs, const std::atomic<bool>& stop, const std::atomic<bool>& rest) {
+static int64_t time_of(const fs::path& folder) {
+    std::error_code ec;
+    const auto time = fs::last_write_time(folder, ec);
+    return ec ? 0 : int64_t(time.time_since_epoch().count());
+}
+
+std::vector<Library::Found> Library::walk(const fs::path& folder, NotDiscs& not_discs, std::map<fs::path, Watched>& watched, const std::atomic<bool>& stop, const std::atomic<bool>& rest) {
     std::vector<Found> out;
     std::error_code ec;
     int unreadable = 0;
@@ -707,7 +713,10 @@ std::vector<Library::Found> Library::walk(const fs::path& folder, NotDiscs& not_
         const fs::path real = fs::canonical(dir, ec);
         if (!seen.insert(ec ? dir : real).second) continue;
 #endif
+        Watched& now = watched[dir];
+        now = {time_of(dir), 0};
         list_folder(dir, [&](const fs::path::value_type* name, Inside what) {
+            ++now.count;
             while (rest && !stop) SDL_Delay(50);
             if (stop) return;
             // string() throws for some names on Windows
@@ -742,22 +751,80 @@ void Library::stop_walk() {
 
 void Library::scan(const std::vector<fs::path>& folders, const std::vector<Core>& installed, const std::vector<fs::path>& pc_games, const fs::path& proton,
                    const std::map<std::string, std::string>& chosen) {
-    stop_walk();
     wanted_ = {folders, installed, pc_games, proton, chosen};
-    std::vector<fs::path> places = folders;
-    for (const Core& c : installed)
+    start_walk();
+    if (walk_.wait_for(patience) == std::future_status::ready) found_ = walk_.get();
+    list_games();
+}
+
+void Library::look_again() { start_walk(); }
+
+void Library::start_walk() {
+    stop_walk();
+    std::vector<fs::path> places = wanted_.folders;
+    for (const Core& c : wanted_.installed)
         if (!c.games.empty()) places.push_back(c.games);
     walk_rest_ = false;
     walk_ = std::async(std::launch::async, [this, places] {
         Folders out;
         NotDiscs not_discs;
         for (const fs::path& folder : places)
-            if (!out.count(folder)) out[folder] = walk(folder, not_discs, walk_stop_, walk_rest_);
+            if (!out.found.count(folder)) out.found[folder] = walk(folder, not_discs, out.watched, walk_stop_, walk_rest_);
         if (!walk_stop_) not_discs.save();
         return out;
     });
-    if (walk_.wait_for(patience) == std::future_status::ready) found_ = walk_.get();
-    list_games();
+}
+
+Library::Look Library::look(const std::map<fs::path, Watched>& watched, bool deep, const std::atomic<bool>& stop) {
+    const uint64_t from = SDL_GetTicks();
+    Look out;
+    uint64_t h = 0xcbf29ce484222325;
+    auto add = [&](const void* data, size_t size) {
+        for (size_t i = 0; i < size; ++i) h = (h ^ static_cast<const uint8_t*>(data)[i]) * 0x100000001b3;
+    };
+    int most = 20000;
+    const std::function<void(const fs::path&)> print = [&](const fs::path& dir) {
+        list_folder(dir, [&](const fs::path::value_type* name, Inside what) {
+            if (stop || --most < 0) return;
+            add(name, std::char_traits<fs::path::value_type>::length(name) * sizeof *name);
+            if (what == Inside::Folder) return watched.count(dir / name) ? void() : print(dir / name);
+            if (!may_be_game(name)) return;
+            std::error_code ec;
+            const uint64_t size = fs::file_size(dir / name, ec);
+            const int64_t time = time_of(dir / name);
+            add(&size, sizeof size), add(&time, sizeof time);
+        });
+    };
+    for (const auto& [dir, was] : watched) {
+        if (stop) return {};
+        bool changed = time_of(dir) != was.time;
+        if (!changed && deep) {
+            size_t count = 0;
+            list_folder(dir, [&](const fs::path::value_type*, Inside) { ++count; });
+            changed = count != was.count;
+        }
+        if (changed) out.changed = true, print(dir);
+    }
+    return out.print = h, out.took = SDL_GetTicks() - from, out;
+}
+
+bool Library::folders_changed() {
+    constexpr uint64_t kEvery = 5000, kCopying = 2000, kShare = 50;  // kShare: a slow drive is asked less often.
+    if (walk_.valid()) return false;
+    if (!look_.valid()) {
+        if (SDL_GetTicks() < look_at_) return false;
+        look_stop_ = false;
+        look_ = std::async(std::launch::async, [this, watched = found_.watched, deep = std::exchange(look_deep_, false)] { return look(watched, deep, look_stop_); });
+        return false;
+    }
+    if (look_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
+    const Look got = look_.get();
+    look_at_ = SDL_GetTicks() + std::max(got.changed ? kCopying : kEvery, got.took * kShare);
+    // The same twice: nobody is writing there.
+    const bool ends = got.changed && got.print == print_;
+    print_ = got.changed && !ends ? got.print : 0;
+    look_deep_ |= got.changed && !ends;
+    return ends;
 }
 
 bool Library::update() {
@@ -819,7 +886,7 @@ void Library::list_games() {
     programs_ = installed_programs();
     std::unordered_set<std::string> seen;
     for (const auto& [folder, own] : places)
-        for (const auto& [file, s] : found_[folder]) {
+        for (const auto& [file, s] : found_.found[folder]) {
             const int core = core_of_[size_t(s - systems().data())];
             if (own >= 0 ? core != own : core >= 0 && !cores_[size_t(core)].games.empty()) continue;
             if (!seen.insert(file.string()).second) continue;
@@ -1144,7 +1211,7 @@ MediaState Library::media() const {
 }
 
 void Library::pause() {
-    walk_rest_ = true;
+    walk_rest_ = look_stop_ = true;
     covers_.stop();
     media_.stop();
     get_.stop();  // Interrupted downloads are started again later.

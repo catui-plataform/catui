@@ -877,6 +877,32 @@ void App::rescan() {
     if (screen_) screen_->reload(*this);
 }
 
+void App::find_new_games() {
+    static const bool tested = std::getenv("CATUI_LOOKS_FOR_GAMES");
+    if ((!visible && !tested) || !settings.inside || open_game() || on("loading") || on("files") || screen_->outside()) return;
+    if (!looking_again_) {
+        if (library.folders_changed()) looking_again_ = true, library.look_again();
+        return;
+    }
+    // Popups hold places in the list of games.
+    if (screen_->busy() || screen_->goes_back() || screen_->typing() || dock.is_open() || switch_game->is_open() || picker_) return;
+    std::set<fs::path> had;
+    for (const std::vector<Game>* all : {&std::as_const(library).games(), &library.waiting()})
+        for (const Game& g : *all) had.insert(g.path);
+    if (!library.scanning()) return void(looking_again_ = false);  // Something else read them.
+    if (!library.update()) return;
+    looking_again_ = false, screen_->reload(*this);
+    std::vector<const Game*> fresh;
+    for (const std::vector<Game>* all : {&std::as_const(library).games(), &library.waiting()})
+        for (const Game& g : *all)
+            if (!had.count(g.path)) fresh.push_back(&g);
+    if (fresh.empty()) return;
+    const bool one = fresh.size() == 1;
+    const std::string missing = one ? fresh[0]->missing() : "";
+    notices.push(*this, NoticeKind::Download, one ? fresh[0]->name : std::to_string(fresh.size()) + tr(" jogos novos", " new games"),
+                 !missing.empty() ? missing : one ? tr("entrou na biblioteca", "is in the library") : tr("entraram na biblioteca", "are in the library"));
+}
+
 void App::alert(std::string text) {
     alert_ = std::move(text);
     alert_from_ = time, alert_until_ = time + double(look.alert_time);
@@ -1461,7 +1487,8 @@ void App::tick(double dt) {
         notices.push(*this, NoticeKind::Update, "GE-Proton", tr("instalado: ", "installed: ") + std::exchange(proton_store.installed, ""));
         rescan();
     }
-    if (!open_game() && !on("loading") && library.update()) {
+    find_new_games();
+    if (!open_game() && !on("loading") && !looking_again_ && library.update()) {
         screen_->reload(*this);
         const size_t n = library.games().size() + library.waiting().size();
         alert(tr("pastas lidas: ", "folders read: ") + std::to_string(n) + (n == 1 ? tr(" jogo", " game") : tr(" jogos", " games")));

@@ -166,6 +166,7 @@ static int run(First first, std::vector<std::string> script = {}, const std::str
                             app.settings.fullscreen = fullscreen = entered;
                             app.settings.save();
                         }
+                        if (e.type == SDL_EVENT_WINDOW_FOCUS_GAINED) app.library.look_soon();
                         if (e.type == SDL_EVENT_WINDOW_FOCUS_GAINED && fullscreen && !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN))
                             SDL_SetWindowFullscreen(window, true);
                         app.input.event(e);

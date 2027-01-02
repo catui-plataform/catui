@@ -397,6 +397,7 @@ public:
     // Short reply to something the player did. For anything else use `notices`.
     void alert(std::string text);
     void rescan();
+    void find_new_games();  // Added to the folders by other programs.
     void uninstall_steam(int64_t id, const std::string& game);
     void follow_steam();  // Call after changing its settings.
     void list_steam();  // Lists its installed games in the library again.
@@ -487,6 +488,7 @@ public:
         bool cut = false;
     } file_hand;
     bool files_changed = false;  // The library is read again once the file manager closes.
+    bool looking_again_ = false;  // For find_new_games.
     Processors processors;
     void play_party();
     void say_net(const std::string& line);

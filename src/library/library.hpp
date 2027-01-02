@@ -159,6 +159,12 @@ public:
     // true when the scan ended, call every frame outside games
     bool update();
     bool scanning() const { return walk_.valid(); }
+    // True once a game was added to the folders or taken out of them by another program, and nothing is being
+    // copied there anymore. Call every frame outside games, then look_again(). soon: looks now and more
+    // carefully, for when the player comes back to CATui.
+    bool folders_changed();
+    void look_soon() { look_at_ = 0, look_deep_ = true; }
+    void look_again();  // Reads the folders in the background, the games stay until update().
     // Ids of everything installed that can run the game, cores first. run_with() selects one, but
     // doesn't save it (see Settings::game_cores).
     std::vector<std::string> runners(const Game& game) const;
@@ -232,8 +238,22 @@ private:
         fs::path file;
         const System* system;
     };
-    using Folders = std::map<fs::path, std::vector<Found>>;
-    static std::vector<Found> walk(const fs::path& folder, class NotDiscs& not_discs, const std::atomic<bool>& stop, const std::atomic<bool>& rest);
+    struct Watched {
+        int64_t time = 0;
+        size_t count = 0;  // Some drives don't change the time of a folder.
+    };
+    struct Folders {
+        std::map<fs::path, std::vector<Found>> found;
+        std::map<fs::path, Watched> watched;  // All the folders that were read.
+    };
+    struct Look {
+        bool changed = false;
+        uint64_t print = 0;  // Of what is in the changed folders, which changes while something is copied.
+        uint64_t took = 0;  // ms
+    };
+    static std::vector<Found> walk(const fs::path& folder, class NotDiscs& not_discs, std::map<fs::path, Watched>& watched, const std::atomic<bool>& stop, const std::atomic<bool>& rest);
+    static Look look(const std::map<fs::path, Watched>& watched, bool deep, const std::atomic<bool>& stop);
+    void start_walk();
     void stop_walk();
     void list_games();
     Game made(const fs::path& file, const System& system) const;
@@ -241,6 +261,10 @@ private:
     std::future<Folders> walk_;
     std::atomic<bool> walk_stop_{false}, walk_rest_{false};
     Folders found_;
+    std::atomic<bool> look_stop_{false};
+    std::future<Look> look_;
+    uint64_t look_at_ = 0, print_ = 0;  // look_at_: SDL_GetTicks
+    bool look_deep_ = false;
     struct Wanted {
         std::vector<fs::path> folders;
         std::vector<Core> installed;
