@@ -55,6 +55,7 @@ const char* const chat[7] = {".#######.", "#########", "##.#.#.##", "#########",
 const char* const eye[7] = {"..#####..", ".#.....#.", "#..###..#", "#..###..#", "#..###..#", ".#.....#.", "..#####.."};
 const char* const no_eye[7] = {"#.#####..", ".##....#.", "#.####..#", "#..##...#", "#..#.##.#", ".#....##.", "..#####.#"};
 const char* const people[7] = {"..##.....", ".####.##.", ".####.##.", "..##.....", ".####.##.", "########.", "########."};
+const char* const person_off[7] = {"..##.....", ".####....", ".####....", "..##..###", ".####....", "######...", "######..."};
 const char* const bell[7] = {"....#....", "..#####..", "..#####..", "..#####..", ".#######.", ".........", "...###..."};
 const char* const play[7] = {"##.....", "####...", "######.", "#######", "######.", "####...", "##....."};
 const char* const clock[7] = {"..###..", ".#...#.", "#..#..#", "#..##.#", "#.....#", ".#...#.", "..###.."};
@@ -335,7 +336,7 @@ bool HoldAsk::update(App& app, double dt) {
     return open_ = false, true;
 }
 
-void HoldAsk::draw(App& app, Canvas& c, const std::string& ask, const std::string& gone, const std::string& stays, const std::function<void(Canvas&, const Rect&)>& face) {
+void HoldAsk::draw(App& app, Canvas& c, const std::string& ask, const std::string& gone, const std::string& stays, const std::function<void(Canvas&, const Rect&)>& face, const char* word) {
     if (out_ <= 0) return;
     const Theme& t = app.theme();
     const Color red = notice_color(NoticeKind::Alert);
@@ -354,7 +355,7 @@ void HoldAsk::draw(App& app, Canvas& c, const std::string& ask, const std::strin
         };
         say(gone, red), say(stays, t.dim);
         const Rect bar{body.x + 14, body.bottom() - 8 - 21, body.w - 28, 21};
-        const char* word = tr("segure para apagar", "hold to delete");
+        if (!word) word = tr("segure para apagar", "hold to delete");
         const int kw = key_width(app, Act::Ok), wx = bar.cx() - (kw + 7 + Canvas::text_width(word)) / 2;
         draw_panel(app, on, bar);
         on.text(wx + kw + 7, bar.y + 8, word, t.text);

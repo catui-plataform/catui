@@ -58,6 +58,7 @@ extern const char* const layers[7];
 extern const char* const import[7];
 extern const char* const pad[7];
 extern const char* const people[7];
+extern const char* const person_off[7];
 extern const char* const key[7];
 extern const char* const at[7];
 extern const char* const discord[7];
@@ -147,7 +148,8 @@ public:
     bool act(App& app, Act a);  // Returns true if the popup handled the action.
     bool update(App& app, double dt);  // Returns true once when it's confirmed.
     // face draws the 44 x 44 image of the item. gone is what will be deleted, stays is what won't.
-    void draw(App& app, Canvas& c, const std::string& ask, const std::string& gone, const std::string& stays, const std::function<void(Canvas&, const Rect&)>& face);
+    // word: on the button, "hold to delete" by default.
+    void draw(App& app, Canvas& c, const std::string& ask, const std::string& gone, const std::string& stays, const std::function<void(Canvas&, const Rect&)>& face, const char* word = nullptr);
 
 private:
     // let_go_: Ok was released after opening the popup, so holding it now counts.

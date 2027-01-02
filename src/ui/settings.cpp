@@ -89,6 +89,7 @@ struct Option {
     // Receives the chosen file for an Action that opens a file picker, or the text of a Field.
     std::function<void(App&, const std::string&)> answer = nullptr;
     bool danger = false;  // Requires a second press to confirm.
+    bool red = false;     // Looks like one of those, for a row that asks by itself.
     bool asks = false;  // Shows a confirmation popup (draw_asking).
     bool leaves = false;  // The current page no longer exists afterwards, so go back.
     bool showcase = false;  // Card: show box art in the background (iidb_page).
@@ -136,7 +137,8 @@ Option level(const char* pt, const char* en, const char* about_pt, const char* a
 }
 Option visuals(Option o) { return o.visuals = true, o; }
 Option beside(Option o, std::function<void(App&, Canvas&, const Rect&)> draw) { return o.beside = std::move(draw), o; }
-Option asks(Option o) { return o.danger = o.asks = true, o; }
+Option asks(Option o) { return o.asks = true, o; }
+Option red(Option o) { return o.red = true, o; }
 Option seen(Option o, std::function<void(App&, Canvas&, const Rect&)> draw) { return o.seen = std::move(draw), o; }
 Option takes(Option o, std::function<bool(App&, const std::string&)> file) { return o.takes = std::move(file), o; }
 Option own(Option o, OwnPage& page) { return o.own = &page, o; }
@@ -1484,7 +1486,7 @@ std::vector<Option> system_page(App& app) {
                             app.rest(), launcher::turn(!launcher::on());
                         },
                         nullptr, nullptr, kMonitor});
-    page.push_back(app.account.in() ? header("perfil", "profile") : header("convidado", "guest"));
+    page.push_back(app.account.in() ? header("sua conta", "your account") : header("convidado", "guest"));
     if (!app.account.in())
         page.push_back(own({Option::Submenu, "entrar ou criar conta", "sign in or make an account", "seus amigos e seu nível em qualquer pc", "your friends and your level on any pc", nullptr, nullptr, nullptr, none, mask::people}, account_page(AccountPage::Of::Guest)));
     else {
@@ -1493,10 +1495,13 @@ std::vector<Option> system_page(App& app) {
         const bool tied = app.account.discord;
         page.push_back(own({Option::Submenu, tied ? "desvincular o discord" : "vincular o discord", tied ? "unlink discord" : "link discord", tied ? "ele entra na sua conta" : "entre na conta por ele também", tied ? "it signs in to your account" : "sign in with it too",
                             nullptr, nullptr, nullptr, none, mask::discord}, account_page(AccountPage::Of::Discord)));
-        page.push_back(own({Option::Submenu, "apagar conta", "delete account", "o nome, os amigos, o nível e os saves na nuvem; o perfil fica", "its name, friends, level and saves in the cloud; the profile stays", nullptr, nullptr, nullptr, none, mask::trash}, account_page(AccountPage::Of::Delete)));
+        page.push_back(red(own({Option::Submenu, "apagar conta", "delete account", "para sempre: o nome, os amigos, o nível e os saves na nuvem", "for good: its name, friends, level and saves in the cloud", nullptr, nullptr, nullptr, none, mask::trash}, account_page(AccountPage::Of::Delete))));
     }
-    page.push_back(asks({Option::Action, "apagar perfil", "delete profile", "os saves, a home e o visual dele; a mídia dos jogos fica", "its saves, home and look; the media of the games stays", nullptr, nullptr, nullptr, nullptr, mask::trash}));
+    page.push_back(header("neste aparelho", "on this device"));
     page.push_back(app.account.in() ? Option{Option::Session, "perfil atual", "current profile"} : Option{Option::Session, "jogando como convidado", "playing as a guest"});
+    // A guest has nothing anywhere else, so for them it's gone for good.
+    page.push_back(app.account.in() ? asks({Option::Action, "remover perfil deste aparelho", "remove profile from this device", "a sua conta continua: é só entrar de novo", "your account stays: just sign in again", nullptr, nullptr, nullptr, nullptr, mask::person_off})
+                                    : red(asks({Option::Action, "apagar perfil", "delete profile", "para sempre: os saves, a home e o visual dele", "for good: its saves, home and look", nullptr, nullptr, nullptr, nullptr, mask::trash})));
     return page;
 }
 
@@ -2388,9 +2393,9 @@ private:
             const bool asking = o.danger && on && armed_;  // Waiting for the second press.
             const std::string about = asking                  ? tr("aperte de novo para confirmar", "press again to confirm")
                                                               : tr(o.about_pt.c_str(), o.about_en.c_str());
-            const Color ink = o.soon || o.idle ? t.dim : o.danger ? notice_color(NoticeKind::Alert) : t.text;
+            const Color ink = o.soon || o.idle ? t.dim : o.danger || o.red ? notice_color(NoticeKind::Alert) : t.text;
             if (asking) c.fill_round(r.grown(-1), see_through(notice_color(NoticeKind::Alert), 0.12f), std::max(0, app.look.panel() - 1));
-            if (o.danger && o.icon) c.mask(o.icon, 7, r.x + 11, r.y + r.h / 2 - 3, ink);
+            if ((o.danger || o.red) && o.icon) c.mask(o.icon, 7, r.x + 11, r.y + r.h / 2 - 3, ink);
             const std::string name = tr(o.pt.c_str(), o.en.c_str()), value = o.kind == Option::Choice && o.text ? o.text(app) : "";
             const std::initializer_list<int> overs{Canvas::text_width(name) - room, Canvas::text_width(about) - room,
                                                    Canvas::text_width(value) - (control_width(app, o, tight) - 30)};
@@ -2599,8 +2604,15 @@ private:
         const Profile* me = app.profiles.active();
         if (!me) return;
         const std::string many = std::to_string(saves_) + tr(saves_ == 1 ? " arquivo de save, " : " arquivos de save, ", saves_ == 1 ? " save file, " : " save files, ");
-        ask_.draw(app, c, tr("apagar ", "delete ") + me->name + "?", (saves_ ? many : std::string()) + tr("a home e o visual somem de vez", "the home and the look are gone for good"),
-                  app.account.in() ? tr("a sua conta, os jogos e as mídias ficam", "your account, the games and the media stay") : tr("os jogos, as capas e as mídias ficam", "the games, the covers and the media stay"), [&](Canvas& on, const Rect& r) { draw_avatar(on, r, *me, app.look.key()); });
+        const auto face = [&](Canvas& on, const Rect& r) { draw_avatar(on, r, *me, app.look.key()); };
+        if (!app.account.in())
+            return ask_.draw(app, c, tr("apagar ", "delete ") + me->name + "?", (saves_ ? many : std::string()) + tr("a home e o visual somem de vez", "the home and the look are gone for good"),
+                             tr("os jogos, as capas e as mídias ficam", "the games, the covers and the media stay"), face);
+        const std::string here = std::to_string(saves_) + tr(saves_ == 1 ? " arquivo de save sai" : " arquivos de save saem", saves_ == 1 ? " save file leaves" : " save files leave") + tr(" deste aparelho", " this device");
+        ask_.draw(app, c, tr("remover ", "remove ") + me->name + "?",
+                  !saves_ ? tr("a home e o visual saem deste aparelho", "the home and the look leave this device") : here + (app.settings.cloud_saves ? "" : tr(", e não estão na nuvem", ", and they are not in the cloud")),
+                  app.settings.cloud_saves ? tr("a sua conta guarda a home, o visual e os saves da nuvem", "your account keeps the home, the look and the cloud saves") : tr("a sua conta guarda a home e o visual", "your account keeps the home and the look"),
+                  face, tr("segure para remover", "hold to remove"));
     }
 
     void draw_control(App& app, Canvas& c, const Option& o, const Rect& r, bool on, bool tight) {
