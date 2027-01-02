@@ -9,7 +9,9 @@
 #include <cmath>
 #include <cstring>
 #include <ctime>
+#include <iterator>
 #include <map>
+#include <sstream>
 #include <tuple>
 
 namespace catui {
@@ -926,10 +928,15 @@ void draw(App& app, Canvas& c, const Rect& r, const Menu::Item& item, bool on) {
     const Color ink = on || asks ? brand::ink : item.danger ? danger : t.text;
     c.fill_round(r, asks ? danger : on ? app.look.accent : item.danger ? see_through(danger, 0.16f) : t.panel_light, app.look.key());
     if (on) draw_focus(app, c, r.grown(2), app.look.key() + 2);
-    const std::vector<std::string> lines = wrap(asks ? value : item.text, r.w - 6);
-    const bool two = lines.size() > 1, wide = std::any_of(lines.begin(), lines.end(), [&](const std::string& line) { return Canvas::text_width(line) > r.w - 3; });
+    const std::string& text = asks ? value : item.text;
+    // A long word goes in the thin font, which is narrower, instead of being cut.
+    std::istringstream words(text);
+    const bool wide = std::any_of(std::istream_iterator<std::string>(words), {}, [&](const std::string& word) { return Canvas::text_width(word) > r.w - 3; });
+    const Font font = wide ? Font::Thin : Font::Small;
+    const std::vector<std::string> lines = wrap(text, r.w - 3, font);
+    const bool two = lines.size() > 1;
     if (item.icon) draw_mask(c, item.icon, r.cx(), r.cy() - (two ? 9 : 6), 2, ink);
-    for (int i = 0; i <= two; ++i) c.text_center(r.cx(), r.bottom() - (two ? 16 - i * 8 : 11), lines[size_t(i)], ink, wide ? Font::Thin : Font::Small);
+    for (int i = 0; i <= two; ++i) c.text_center(r.cx(), r.bottom() - (two ? 16 - i * 8 : 11), lines[size_t(i)], ink, font);
     if (corner) c.text(r.right() - 5 - Canvas::text_width(value), r.y + 5, value, on ? brand::ink : t.dim);
 }
 
