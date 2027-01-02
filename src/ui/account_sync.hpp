@@ -23,6 +23,9 @@ class App;
 class AccountSync {
 public:
     void update(App& app);  // Call once per frame, while the account is connected.
+    // Call when the account changes. A profile made again has the same folder, and what is known of the old
+    // one would make its empty home look like a change of the player.
+    void close();
 
 private:
     enum Doc { Settings, Home, Page, Played, Count };
@@ -64,6 +67,8 @@ private:
     std::string address_of(App& app, const Picture& p, bool& waiting);
     void take_layout(App& app, Doc doc, const Json& theirs, int version);
     std::string mark(App& app, Doc doc) const;
+    bool blank(Doc doc) const;  // Nothing of the player: never sent to the account.
+    void recover_home(App& app);
     fs::path here(const std::string& address);  // Local file of an image, downloaded if it's missing.
     void bring(App& app);
     void brought(App& app, bool good);

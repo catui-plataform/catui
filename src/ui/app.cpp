@@ -990,7 +990,7 @@ void App::say(const std::string& text, const Friend* to) {
 }
 
 void App::with_friends(const Friend& me) {
-    if (!account.in()) return friends.on() ? friends.close() : void();
+    if (!account.in()) return account_sync.close(), friends.on() ? friends.close() : void();
     // Tests and screenshots only connect to a server set explicitly.
     static const char* const other = std::getenv(kPartyServerVariable);
     if (!friends.on()) {
@@ -1066,7 +1066,7 @@ void App::wear_card(const Friend& card, int banner, const std::string& pixels) {
 void App::picture_changed() { forget_profile_pictures(), my_picture_of_.reset(); }
 
 void App::sign_in(const AccountLink::Answer& a) {
-    leave_party(), friends.close(), friends_next_ = 0;
+    leave_party(), friends.close(), account_sync.close(), friends_next_ = 0;
     account = a.account, account_of_ = profile_config_dir().string(), account.save();
     if (a.card && !a.made) wear_card(*a.card, a.banner, a.picture);
 }

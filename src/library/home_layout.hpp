@@ -119,7 +119,7 @@ public:
     void set_media(int tile, const Media& media) { tiles_[size_t(tile)].media = media; }
     void set_collection(int tile, const Collection& collection) { tiles_[size_t(tile)].collection = collection; }
     void set_detail(int tile, Detail d) { tiles_[size_t(tile)].detail = d; }
-    void remove(int tile) { tiles_.erase(tiles_.begin() + tile); }
+    void remove(int tile) { tiles_.erase(tiles_.begin() + tile), emptied_ = tiles_.empty(); }
     void set_art(int tile, const fs::path& art, const Crop& crop = {}) { tiles_[size_t(tile)].art = art, tiles_[size_t(tile)].crop = crop; }
     // Tiles in the way swap places or move to the nearest free space.
     bool move(int tile, int dx, int dy);
@@ -136,6 +136,7 @@ private:
     bool nearest(int page, Cells& cells) const;
     std::vector<Tile> tiles_;
     bool page_;
+    bool emptied_ = false;  // By the player. The home of a new profile is empty too.
 };
 
 // Extra data of the profile page: song, status text and its color, an id from tints() or empty for

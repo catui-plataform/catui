@@ -71,12 +71,13 @@ private:
 int find_game(const Library& library, fs::path& path) { return Finder(library.games()).find(path); }
 
 void HomeLayout::load(const Library& library) {
-    tiles_.clear();
+    tiles_.clear(), emptied_ = false;
     auto& games = library.games();
     Finder finder(games);
 
     try {
         if (const Json saved = read_kept(file(page_)); saved.has("tiles")) {
+            emptied_ = saved["emptied"].as_bool();
             for (const Json& j : saved["tiles"].arr()) {
                 Tile t;
                 const std::string kind = j["kind"].str_or("");
@@ -160,6 +161,7 @@ void HomeLayout::save() const {
     // Keep the text and color of the profile page (PageLook).
     Json j = page_ ? read_kept(file(page_)) : Json::object();
     j["tiles"] = Json::array(), j.obj().erase("sent");
+    if (!page_ && emptied_ && tiles_.empty()) j["emptied"] = true;
     for (const Tile& t : tiles_) j["tiles"].push(tile_json(t));
     write_kept(file(page_), j), ++g_changes;
 }

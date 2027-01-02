@@ -35,6 +35,12 @@ Json read_kept(const fs::path& file) {
     return Json::object();
 }
 
+Json read_backup(const fs::path& file) {
+    if (const std::string text = read_text(beside(file, ".bak")); !text.empty())
+        if (auto j = valid(file, text)) return *j;
+    return Json::object();
+}
+
 void write_kept(const fs::path& file, const Json& j) {
     // only the first write of a session, or the backup would soon be the same as the file
     static std::set<fs::path> backed_up;

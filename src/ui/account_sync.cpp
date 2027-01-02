@@ -126,13 +126,38 @@ Tile alone(const fs::path& file) {
 
 void AccountSync::save() const { write_kept(state_file(), state_); }
 
+void AccountSync::close() {
+    if (of_.empty()) return;
+    of_.clear(), state_ = {}, step_ = Step::Idle, versions_.clear(), wanted_.clear(), job_.stop(), bringing_.clear();
+    shrinking_.stop(), packing_.reset(), joining_.reset(), missing_.clear(), paper_failed_.clear(), paper_waits_ = refresh_ = false;
+}
+
+bool AccountSync::blank(Doc doc) const {
+    std::error_code ec;
+    const fs::path file = HomeLayout::file(doc == Page);
+    if (!fs::exists(file, ec)) return true;
+    if (doc != Home) return false;
+    const Json home = read_kept(file);
+    return home["tiles"].is_array() && !home["tiles"].size() && !home["emptied"].as_bool();
+}
+
+// Up to 1.3.1 the empty home of a profile made again replaced the one in the account.
+void AccountSync::recover_home(App& app) {
+    if (std::as_const(state_)["recovered"].as_bool()) return;
+    state_["recovered"] = true;
+    if (const Json was = read_backup(HomeLayout::file(false)); std::as_const(state_)["home"]["version"].as_int() && blank(Home) && was["tiles"].size())
+        write_kept(HomeLayout::file(false), was), refresh_ = true, refresh_at_ = app.time, log("account: the home is back from its backup");
+    save();
+}
+
 void AccountSync::open(App& app) {
     const std::string address = app.account.token.substr(0, app.account.token.find('.')), of = state_file().string() + "|" + address;
     if (of == of_) return;
     of_ = of, step_ = Step::Idle, versions_.clear(), wanted_.clear(), job_.stop(), bringing_.clear();
     shrinking_.stop(), packing_.reset(), joining_.reset(), missing_.clear(), paper_failed_.clear();
     state_ = read_kept(state_file());
-    if (std::as_const(state_)["of"].str_or("") != address) state_ = Json::object(), state_["of"] = address, app.play_log.take({});
+    if (std::as_const(state_)["of"].str_or("") != address) state_ = Json::object(), state_["of"] = address, state_["recovered"] = true, app.play_log.take({});
+    recover_home(app);
     std::error_code ec;
     for (const auto& [address_of_it, own] : std::as_const(state_)["own"].obj())
         if (own["taken"].as_bool() && !fs::exists(own["file"].str_or(""), ec)) wanted_.push_back(address_of_it);
@@ -211,16 +236,17 @@ void AccountSync::begin(App& app, Doc doc) {
         return keep(app);
     }
     std::error_code ec;
-    bool changed;
+    bool changed, none = false;
     if (doc == Settings) {
         data_ = settings_now(app), changed = data_.dump() != known["data"].dump() || known["sending"].as_bool();
         pieces_.clear();
         for (const std::string& address : addresses_of(std::as_const(data_)["wallpaper"]["picture"]))
             if (is_part(address)) pieces_.push_back(mark_in(address));
     }
-    else mark_ = mark(app, doc), changed = known["mark"].str_or("") != mark_ && fs::exists(HomeLayout::file(doc == Page), ec);
+    else mark_ = mark(app, doc), none = blank(doc), changed = known["mark"].str_or("") != mark_ && !none;
     // Settings are merged. A layout can't be, so the one changed last on this device wins.
-    if (outdated(doc) && (doc == Settings || !mine || !changed)) {
+    const bool lost = none && theirs && known["mark"].str_or("") != mark_;
+    if (lost || (outdated(doc) && (doc == Settings || !mine || !changed))) {
         step_ = Step::Take;
         return app.friends.ask_saved(Json(Json::Object{{"type", "take"}, {"what", kNames[doc]}}));
     }
@@ -276,9 +302,13 @@ void AccountSync::hear(App& app) {
             idle(app.time);
             if (doc_ == Settings && (app.on("settings") || wallpaper_unknown(app))) due_[doc_] = true;
             else if (doc_ == Settings) take_settings(app, j["data"], version);
-            else if (std::as_const(state_)[kNames[doc_]]["version"].as_int() && std::as_const(state_)[kNames[doc_]]["mark"].str_or("") != mark(app, doc_)) due_[doc_] = true;
+            else if (std::as_const(state_)[kNames[doc_]]["version"].as_int() && std::as_const(state_)[kNames[doc_]]["mark"].str_or("") != mark(app, doc_) && !blank(doc_)) due_[doc_] = true;
             else if (app.screen().goes_back() && (app.on("home") || app.on("profile"))) due_[doc_] = true;
-            else take_layout(app, doc_, j["data"], version);
+            else if (const Json& home = j["data"]; doc_ == Home && std::as_const(state_)["home"]["version"].as_int() && home.is_object() && !home["tiles"].size() && !home["emptied"].as_bool() &&
+                                                   read_kept(HomeLayout::file(false))["tiles"].size()) {
+                // nobody emptied it, so send the one of this device back
+                state_["home"]["version"] = version, state_["home"]["mark"] = state_["home"]["data"] = "", due_[Home] = true, save();
+            } else take_layout(app, doc_, j["data"], version);
             continue;
         }
         Json& known = state_[kNames[doc_]];
@@ -359,6 +389,7 @@ void AccountSync::gather_layout(App& app, Doc doc) {
         return all.empty() ? fs::path() : all.front();
     };
     data_ = Json::object(), data_["tiles"] = Json::array();
+    if (doc == Home && layout.tiles().empty()) data_["emptied"] = true;
     if (doc == Page) {
         const Json page = read_kept(HomeLayout::file(true));
         for (const char* key : {"phrase", "color", "song"})
@@ -496,6 +527,7 @@ void AccountSync::take_layout(App& app, Doc doc, const Json& theirs, int version
         fs::path before = file;
         before += ".before-account";
         if (!known["version"].as_int()) fs::copy_file(file, before, fs::copy_options::skip_existing, ec);
+        else if (!theirs["tiles"].size() && !blank(doc)) fs::copy_file(file, before, fs::copy_options::overwrite_existing, ec);
         Json now = clone(theirs), refs = Json::array();
         auto local = [&](Json& at) {
             const std::string address = at.str_or("");
