@@ -1,7 +1,7 @@
 // Implements `catui_party <server> account`. Reads requests as one JSON object per line and prints
 // the replies. The first line is the session key. This lives outside CATui because everything here
 // blocks: the network, the password hashing (hash.hpp) and waiting for the browser.
-// {"type":"open","url"} asks CATui to open the Discord page. The result comes back through a local
+// {"type":"open","url","app"} asks CATui to open the Discord page, in the app of Discord if it can (app). The result comes back through a local
 // HTTP server that only runs while waiting for it. Exits when stdin is closed.
 #include <curl/curl.h>
 
@@ -114,6 +114,30 @@ std::string part(const std::string& line, const std::string& name) {
     return "";
 }
 
+#ifdef __ANDROID__
+// The same page in the app of Discord, where the player is already signed in. Our server sends to the page of
+// Discord, and the app only takes the address of that one.
+std::string page_of_app(const std::string& url) {
+    CURL* curl = curl_easy_init();
+    curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, "CATui");
+    curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 8L);
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, +[](char*, size_t one, size_t n, void*) { return one * n; });
+    const char* to = nullptr;
+    if (curl_easy_perform(curl) == CURLE_OK) curl_easy_getinfo(curl, CURLINFO_REDIRECT_URL, &to);
+    const std::string site = "https://discord.com", page = to ? to : "";
+    curl_easy_cleanup(curl);
+    return page.rfind(site + "/oauth2/authorize?", 0) == 0 ? "discord://action" + page.substr(site.size()) : "";
+}
+// Goes back to CATui, which has an entry for this address (AndroidManifest.xml). The link is for browsers that
+// don't go by themselves.
+constexpr const char* kBack = "<p><a style=\"color:#86d11f\" href=\"catui://back\">CATui</a></p><script>location.href='catui://back'</script>";
+#else
+std::string page_of_app(const std::string&) { return ""; }
+constexpr const char* kBack = "";
+#endif
+
 // Opens the Discord page and waits for the redirect. Returns {grant, verifier} or {error}.
 Json browse(const std::string& base, bool portuguese) {
     const Socket door = socket(AF_INET, SOCK_STREAM, 0);
@@ -125,6 +149,7 @@ Json browse(const std::string& base, bool portuguese) {
     Json open = Json::object();
     open["type"] = "open";
     open["url"] = base + "/v1/discord?port=" + std::to_string(ntohs(at.sin_port)) + "&nonce=" + nonce + "&challenge=" + catui::hex(catui::sha256(verifier));
+    open["app"] = page_of_app(open["url"].str_or(""));
     say(open);
     Json out = failed("late");
     for (const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(kBrowser); std::chrono::steady_clock::now() < until;) {
@@ -143,7 +168,7 @@ Json browse(const std::string& base, bool portuguese) {
         const std::string grant = ours ? part(asked, "grant") : "";
         const char* title = !grant.empty() ? (portuguese ? "Pronto!" : "All set!") : portuguese ? "N\xc3\xa3o deu" : "It did not work";
         const std::string page = std::string("<!doctype html><meta charset=utf-8><title>CATui</title><style>body{background:#15171d;color:#fffaf0;font:20px monospace;display:grid;place-content:center;height:90vh;"
-                                             "text-align:center}h1{color:#86d11f}</style><h1>") + title + "</h1><p>" + (portuguese ? "Pode fechar esta aba e voltar pro CATui." : "You can close this tab and go back to CATui.") + "</p>";
+                                             "text-align:center}h1{color:#86d11f}</style><h1>") + title + "</h1><p>" + (portuguese ? "Pode fechar esta aba e voltar pro CATui." : "You can close this tab and go back to CATui.") + "</p>" + kBack;
         const std::string answer = ours ? "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\nContent-Length: " + std::to_string(page.size()) + "\r\n\r\n" + page
                                         : "HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
         send(one, answer.data(), int(answer.size()), 0);

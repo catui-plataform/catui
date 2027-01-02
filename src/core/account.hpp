@@ -78,14 +78,17 @@ public:
     void stop() { link_.stop(), waits_ = false; }
     bool waits() const { return waits_; }
     std::optional<Answer> update();
-    std::string take_page() { return std::exchange(page_, {}); }
+    struct Page {
+        std::string url, app;  // app: the same in the app of Discord, or empty.
+    };
+    Page take_page() { return std::exchange(page_, {}); }
 
 private:
     void ask(const std::string& key, const char* what, Json::Object with);
     bool write(const char* what, Json::Object with);
     PartyProcess link_;
     bool waits_ = false;
-    std::string page_;
+    Page page_;
 };
 
 }  // namespace catui

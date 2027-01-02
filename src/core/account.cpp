@@ -56,7 +56,7 @@ std::optional<AccountLink::Answer> AccountLink::update() {
     for (const std::string& line : lines) try {
             const Json j = Json::parse(line);
             if (j["type"].str_or("") == "open") {
-                if (const std::string url = j["url"].str_or(""); url.rfind("http", 0) == 0) page_ = url;
+                if (const std::string url = j["url"].str_or(""); url.rfind("http", 0) == 0) page_ = {url, j["app"].str_or("")};
                 continue;
             }
             if (j["type"].str_or("") != "answer") continue;

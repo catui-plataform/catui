@@ -1,12 +1,12 @@
-// Discord Rich Presence, over the local IPC socket. Uses the same application as the Godot version,
-// so its images are already uploaded. Never blocks. If Discord is not running, it tries again every
-// few seconds.
+// Discord Rich Presence, through the Discord of this device (discord_link). Uses the same application as the
+// Godot version, so its images are already uploaded. Never blocks. If Discord is not running, it tries again
+// every few seconds.
 #pragma once
 #include <cstdint>
 #include <optional>
 #include <string>
 
-#include "core/platform.hpp"
+#include "core/discord_link.hpp"
 
 namespace catui {
 
@@ -27,11 +27,9 @@ public:
     void tick(double now);  // Call once per frame, with the app time in seconds.
 
 private:
-    void frame(int op, const std::string& json);
     void read();
     void send();
-    LocalLink link_;
-    std::string in_;
+    DiscordLink link_;
     bool ready_ = false;
     std::optional<Activity> want_;
     bool dirty_ = true;

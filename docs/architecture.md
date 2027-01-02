@@ -1094,7 +1094,7 @@ In a party, members who are not friends are identified by their account name, wh
 - **Sessions.** When a session ends, all its connections are closed immediately and anything it still sends is ignored.
 - **Sensitive changes.** A session could be stolen, so it is not enough to link Discord to an account, to set a password on a Discord-only account, to change the account name, or to delete the account. Each of these requires the password or the linked Discord account.
 - **Recovery.** Accounts have no email address. A 16-character recovery code is shown once, when the account is created.
-- **Discord** opens in the browser and returns to a local address on the same computer (127.0.0.1), never to whoever sent a link.
+- **Discord** opens in the browser and returns to a local address on the same computer (127.0.0.1), never to whoever sent a link. On Android it opens in the app of Discord (`discord://action/oauth2/authorize`, `page_of_app` in `core/account_net`), where the player is already signed in, and in the browser only without the app. The last page then goes to `catui://back`, which brings CATui back.
 
 ### Changing the account name
 
@@ -1733,16 +1733,18 @@ CATui can show what the player is playing on their Discord profile (Rich Presenc
 
 It uses the same Discord application as the Godot version (`kApplication` in `core/discord.cpp`, the ID from `discord_rpc.gd`), which already has the pictures (`catui_logo`).
 
-- **In a game**, it shows its name, console, picture and the time since it opened, with a small cat. Discord accepts pictures only by address (`ArtBook::web_picture`). It uses the one chosen under "on discord" in the game editor, whose gallery contains only iiDB and LaunchBox pictures, since they have an address (`web_art_of`). Otherwise it uses the first of those.
+- **In a game**, it shows its name, console, picture and the time since it opened, with the system of the device in small (`platform_linux`, `platform_windows`, `platform_android`, uploaded to the application from `art/tools/make_discord.py`). Discord accepts pictures only by address (`ArtBook::web_picture`). It uses the one chosen under "on discord" in the game editor, whose gallery contains only iiDB and LaunchBox pictures, since they have an address (`web_art_of`). Otherwise it uses the first of those.
 - **In the menus**, it shows the cat and the time since CATui opened.
 - **In a party**, it also shows how many players are in it ("1 of 4"). Discord puts this next to the state, so in the menus the state is "in a party". The party ID it requires is random, because the party code would let anyone join.
 - The activity shows the name of the game ("Playing <game>", `status_display_type`), not CATui's. Anything Discord detects by itself among the running programs ("dkb", with a question mark) comes from Discord, not from CATui.
 
-`Discord` implements the protocol directly: JSON frames on `discord-ipc-N`, through `LocalLink` in platform (a Unix socket, including the locations used by the Flatpak and Snap versions, or a Windows pipe). It runs on the main thread without waiting, because a local connection answers immediately. The link is read once per second. When Discord is not running, CATui looks for it every 5 s, and only while there is something to show. Nothing else is tried during a frame.
+`Discord` implements the protocol directly: JSON frames through `DiscordLink`. On a computer they go to `discord-ipc-N`, by `LocalLink` in platform (a Unix socket, including the locations used by the Flatpak and Snap versions, or a Windows pipe). It runs on the main thread without waiting, because a local connection answers immediately. The link is read once per second. When Discord is not running, CATui looks for it every 5 s, and only while there is something to show. Nothing else is tried during a frame.
 
 `App::presence` rebuilds the activity only when the open game changes, when its name or picture does because the player chose another match, or when the size of the party changes. Each frame only compares numbers, and the elapsed time continues.
 
 Without a window (tests, `shot`), CATui never connects to Discord.
+
+On Android the same messages go to a service of the app of Discord (`DiscordLink.java`), the one its Social SDK uses for an activity without signing in. The SDK itself isn't used, since it's closed and large. The differences: the name of the application has to be sent, its pictures are known only by their id, and times are in milliseconds. The link is closed when CATui leaves the screen, because it keeps the app of Discord awake and nothing is being played. If Discord refuses, it's tried again after a minute, since each try can start its app.
 
 ## Android
 

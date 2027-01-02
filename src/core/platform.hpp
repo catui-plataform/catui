@@ -106,7 +106,7 @@ std::string take_choosing_trouble();  // Why the last picker gave nothing, or an
 // If it can't be opened, the file manager is used anyway.
 void use_system_picker(bool on);
 bool open_folder_picker(const fs::path& from);  // Of the system. False if there is none.
-void open_in_system(const std::string& url);
+bool open_in_system(const std::string& url);
 void open_folder(const fs::path& folder);
 std::string lower(std::string s);  // ASCII only.
 fs::path real_path(const fs::path& p);  // Without links, or as it is if that fails.

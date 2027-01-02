@@ -3,6 +3,8 @@
 #include "ui/avatar.hpp"
 #include "ui/files.hpp"
 
+#include <SDL3/SDL_platform.h>
+
 #include <algorithm>
 #include <climits>
 #include <cmath>
@@ -1594,14 +1596,15 @@ void App::presence() {
         if (!started_) started_ = now;
         std::optional<Activity> a;
         if (seen) {
-            a = Activity{tr("nos menus", "browsing the menus"), "", "catui_logo", "CATui", "", "", false, started_};
+            const std::string system = SDL_GetPlatform(), icon = "platform_" + lower(system);  // Windows, Linux or Android.
+            a = Activity{tr("nos menus", "browsing the menus"), "", "catui_logo", "CATui", icon, system, false, started_};
             if (g) {
                 const auto& games = library.games();
                 const auto it = std::find_if(games.begin(), games.end(), [&](const Game& one) { return one.path == g->path; });
                 const Game& now_is = it == games.end() ? *g : *it;
                 const std::string picture = art.web_picture(now_is);
                 a = Activity{now_is.name, now_is.system ? now_is.system->name : "", picture.empty() ? "catui_logo" : picture, now_is.name,
-                             picture.empty() ? "" : "catui_logo", "CATui", true, presence_since_};
+                             icon, system, true, presence_since_};
             }
             if (together) {
                 a->party = presence_party_id_, a->party_size = together, a->party_most = Party::kMost;

@@ -508,8 +508,9 @@ static void choose(FileWanted wanted) {
 void choose_file(const std::string& kind, const std::string& extensions, const fs::path& from) { choose({false, kind, extensions, from}); }
 void choose_folder(const fs::path& from) { choose({true, "", "", from}); }
 
-void open_in_system(const std::string& url) {
-    if (!SDL_OpenURL(url.c_str())) log("%s: %s", url.c_str(), SDL_GetError());
+bool open_in_system(const std::string& url) {
+    if (SDL_OpenURL(url.c_str())) return true;
+    return log("%s: %s", url.c_str(), SDL_GetError()), false;
 }
 
 bool list_folder(const fs::path& folder, const std::function<void(const fs::path::value_type* name, Inside what)>& each) {

@@ -43,12 +43,14 @@ public class Main extends SDLActivity {
     private File assets;
     private static boolean alive;
     private Launcher launcher;
+    private DiscordLink discord;
     private static final long HIDDEN = Long.MAX_VALUE;
     private long shown = HIDDEN;  // When it came to the front.
 
     @Override
     protected void onCreate(Bundle state) {
         launcher = new Launcher(this);
+        discord = new DiscordLink(getApplicationContext());
         // For the player CATui is still open (App::resume): Android ended the process, or the first
         // press of the home button opens the other entry of the manifest, and SDL ends this one.
         final File again = new File(getCacheDir(), "again");
@@ -116,6 +118,7 @@ public class Main extends SDLActivity {
     protected void onStop() {
         super.onStop();
         shown = HIDDEN;
+        discord.close();  // Nothing is being played. It opens again when the player comes back.
     }
 
     // The home button also brings CATui back from another app, sometimes with two intents. Only a
@@ -132,6 +135,9 @@ public class Main extends SDLActivity {
 
     // Called from platforms/android/folders.cpp.
     boolean chooseFolder() { return Chosen.askFolder(this); }
+
+    // Called from platforms/android/discord_link.cpp.
+    DiscordLink discord() { return discord; }
 
     // Called from platforms/android/launcher.cpp.
     Launcher launcher() { return launcher; }

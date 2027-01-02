@@ -29,6 +29,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
+            <!-- How the browser comes back after signing in with Discord. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="catui" android:host="back" />
+            </intent-filter>
         </activity>
         <provider android:name=".GameFiles" android:authorities="xyz.catui.app.games" android:exported="false" android:grantUriPermissions="true" />
         <!-- Home screen of the device. Enabled by Launcher.java when the player turns it on. -->

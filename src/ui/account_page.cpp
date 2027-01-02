@@ -282,7 +282,11 @@ void AccountPage::update(App& app, double dt) {
     if (link_.waits()) {
         if (const auto a = link_.update()) return hear(app, *a);
         // Don't open the browser in tests.
-        if (const std::string page = link_.take_page(); !page.empty()) paged_ = true, app.visible ? open_in_system(page) : log("open %s", page.c_str());
+        if (const AccountLink::Page page = link_.take_page(); !page.url.empty()) {
+            paged_ = true;
+            if (!app.visible) log("open %s", page.url.c_str());
+            else if (page.app.empty() || !open_in_system(page.app)) open_in_system(page.url);
+        }
         return;
     }
     bind(app);

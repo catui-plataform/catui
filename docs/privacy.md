@@ -116,9 +116,9 @@ These are off until you turn them on.
 
 | | |
 |---|---|
-| **When** | While Discord is open. It is on by default: the first-time setup asks, and nothing is sent before you answer. You can turn it off in Settings > System > Integrations > Discord |
+| **When** | While Discord is open, or installed on a phone. It is on by default: the first-time setup asks, and nothing is sent before you answer. You can turn it off in Settings > System > Integrations > Discord |
 | **What is sent** | That you are using CATui, the name of the game, its console, the address of its picture, when you started and, in a party, how many players are in it (never who they are or the party code) |
-| **Who receives it** | The Discord app running on your computer |
+| **Who receives it** | The Discord app on your computer or phone |
 
 ### Game media
 
