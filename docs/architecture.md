@@ -704,11 +704,12 @@ Theme and look belong to a profile. Screens outside one (`Screen::outside`: boot
 
 If there are no profiles, the boot leads to the first-time setup (`ui/welcome`), guided by the cat. It introduces each step in a speech bubble, letter by letter, and hops into it. Each step comes in from the direction of navigation:
 
-1. Welcome, with the cover drawn by a friend of the project (`assets/art/cover_lc.png`).
+1. Account: sign in, make one or go on as a guest (`AccountPage`). Who signs in to an account they already have skips all the other steps and goes straight to the home, because their name, cat, settings, home and page come from the account.
 2. Language and look, which change immediately (`LookPicker` in `ui/look_picker`, also used in the settings). It has a line for each part, and they open one at a time: language, light or dark theme, glass, panel colour (`tints()`, saved as `Settings::tint`), focus colour (`focus_colors()`), corners (`corners()`, both part of the Look) and the [pages of the home](#pages-side-by-side). A small preview of the home is shown beside them. Each list is in `ui/app`, and adding a choice takes one line there. `Tint::depth` is how much of the colour goes into the backgrounds and panels: the purples use more than the others.
-3. Name. It uses `TextEntry`, with an on-screen keyboard for controllers and system input for keyboards (`Screen::typing`, `Input::typed`).
+3. Name, for guests. It uses `TextEntry`, with an on-screen keyboard for controllers and system input for keyboards (`Screen::typing`, `Input::typed`).
 4. Cat, with a random one suggested each time.
-5. The finished profile, with its cover and the choices made. The cover (`ui/banner`, `Profile::banner`) is the drawing or a two-colour pixel art sky with a pattern, chosen with left and right.
+5. Whether Discord shows what is played.
+6. The finished profile, with its cover and the choices made. The cover (`ui/banner`, `Profile::banner`) is the drawing or a two-colour pixel art sky with a pattern, chosen with left and right.
 
 A profile created from the start screen goes through the same steps, without the welcome. If it is cancelled, the previous language is restored. Nothing is saved until the last step.
 

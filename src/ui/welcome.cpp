@@ -1,4 +1,5 @@
-// First-time setup, guided by the mascot. Nothing is saved until the last step.
+// First-time setup, guided by the mascot. Who signs in to an account they already have goes straight to the home: the
+// rest comes from the account. Nothing is saved until the last step.
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -15,7 +16,7 @@
 namespace catui {
 namespace {
 
-enum class Step { Language, Account, Name, Cat, Discord, Done };
+enum class Step { Account, Language, Name, Cat, Discord, Done };
 
 // Mascot introduction, only on the first start.
 enum class Intro { Run, Talk, Go, Over };
@@ -36,11 +37,11 @@ public:
     const char* name() const override { return "welcome"; }
     bool outside() const override { return true; }
     bool backdrop() const override { return true; }
-    bool typing() const override { return step() == Step::Name || (step() == Step::Account && account_.typing()); }
+    bool typing() const override { return intro_ == Intro::Over && leaving_ < 0 && (step() == Step::Name || (step() == Step::Account && account_.typing())); }
     const char* music() const override { return "about-cats"; }
 
     Welcome(App& app, bool first) : first_(first) {
-        plan();
+        plan(), account_.start(app);
         cat_.avatar = AvatarPicker::lucky(std::random_device{}());
         // Restored if the setup is canceled.
         was_portuguese_ = said_portuguese_ = app.settings.portuguese;
@@ -94,7 +95,7 @@ public:
         if (step() == Step::Cat) cat_.update(app, dt);
         if (step() == Step::Done) covers_.update(app, dt);
         if (step() == Step::Name) name_.update(app, dt);
-        if (step() == Step::Account) account_.update(app, dt), with_account(app);
+        if (step() == Step::Account && intro_ == Intro::Over && leaving_ < 0) account_.update(app, dt), with_account(app);
         if (leaving_ < 0) return;
         leaving_ += float(dt);
         if (leaving_ >= kLeaving && !gone_) gone_ = true, app.show(make_home(app));
@@ -146,19 +147,22 @@ private:
     Step step() const { return steps_[size_t(at_)]; }
 
     void plan() {
-        const bool mine = account_.took() && account_.took()->card;
-        steps_ = {Step::Language, Step::Account};
+        steps_ = {Step::Account, Step::Language};
         if (!account_.took()) steps_.push_back(Step::Name);
-        if (!mine) steps_.push_back(Step::Cat);
-        steps_.push_back(Step::Discord);
-        steps_.push_back(Step::Done);
+        for (const Step one : {Step::Cat, Step::Discord, Step::Done}) steps_.push_back(one);
     }
     void with_account(App& app) {
         if (!account_.finished()) return;
         plan();
         if (const auto& took = account_.took()) {
             name_.text = took->card ? took->card->name : took->account.name;
-            if (took->card) cat_.avatar = took->card->avatar, cat_.picture = picture_from(took->picture), cat_.avatar.picture = !cat_.picture.empty(), covers_.banner = took->banner;
+            if (took->card && !took->made) {
+                cat_.avatar = took->card->avatar, cat_.picture = picture_from(took->picture), cat_.avatar.picture = !cat_.picture.empty();
+                covers_.banner = took->banner == kOwnBanner ? 0 : took->banner;  // its picture comes with the page
+                discord_ = false;  // until the settings of the account arrive
+                app.alert(tr("que bom te ver de novo, ", "good to see you again, ") + name_.text);
+                return finish(app);
+            }
         }
         next(app);
     }
@@ -167,7 +171,6 @@ private:
         if (step() == Step::Name && letters(name_.text) == 0) return name_.refuse(), app.alert(tr("escreva um nome primeiro", "type a name first")), app.mixer.sfx("back");
         at_++, dir_ = 1, step_time_ = 0, hop_time_ = 0, row_ = step() == Step::Discord && !discord_ ? 1 : 0;
         cat_.start(), picker_.start();
-        if (step() == Step::Account) account_.start(app);
         app.mixer.sfx(step() == Step::Done ? "open" : "ok");
     }
     void back(App& app) {
@@ -186,7 +189,7 @@ private:
     // Creates the profile and makes it active.
     void finish(App& app) {
         const Profile& made = app.profiles.add(name_.text, cat_.avatar, covers_.banner);
-        HomeLayout().save();  // The home starts empty.
+        HomeLayout().save();  // The home starts empty, or is the one of the account once it arrives.
         std::error_code ec;
         if (cat_.avatar.picture || covers_.banner == kOwnBanner) fs::create_directories(profile_folder(made), ec);
         if (cat_.avatar.picture) save_png((profile_folder(made) / "avatar.png").string(), cat_.picture), forget_profile_pictures();
@@ -323,7 +326,7 @@ private:
                     case LookPicker::Focus: return tr("e qual cor brilha onde você está?", "and what colour shines where you are?");
                     case LookPicker::Corner: return tr("cantos redondinhos ou retinhos?", "round corners or straight ones?");
                     case LookPicker::Pages: return tr("quer ver um pedaço da página do lado?", "want to see a bit of the next page?");
-                    default: return tr("primeiro: como a gente conversa?", "first: how do we talk?");
+                    default: return tr("como a gente conversa?", "how do we talk?");
                 }
             case Step::Account: return account_.shows_code() ? tr("anota aí, hein!", "write it down, ok?") : tr("já nos conhecemos?", "have we met before?");
             case Step::Name: return tr("e como eu te chamo?", "and what do i call you?");
