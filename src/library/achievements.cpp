@@ -151,27 +151,37 @@ Json to_json(const AchievementSet& set) {
     for (const Achievement& a : set.all) {
         Json one = Json::object();
         one["id"] = a.id, one["title"] = a.title, one["text"] = a.text, one["badge"] = a.badge, one["points"] = a.points, one["rarity"] = a.rarity;
+        if (a.part) one["part"] = a.part;
         all.push(std::move(one));
     }
     Json boards = Json::array();
     for (const Leaderboard& b : set.boards) {
         Json one = Json::object();
         one["id"] = b.id, one["title"] = b.title, one["text"] = b.text;
+        if (b.part) one["part"] = b.part;
         boards.push(std::move(one));
     }
     Json out = Json::object();
-    out["achievements"] = std::move(all), out["boards"] = std::move(boards);
+    Json parts = Json::array();
+    for (const AchievementSet::Part& p : set.parts) {
+        Json one = Json::object();
+        one["id"] = p.id, one["game"] = p.game, one["title"] = p.title;
+        parts.push(std::move(one));
+    }
+    out["achievements"] = std::move(all), out["boards"] = std::move(boards), out["parts"] = std::move(parts);
     return out;
 }
 
 AchievementSet set_from(const Json& from) {
     AchievementSet set;
-    const Json &all = from["achievements"], &boards = from["boards"];
+    const Json &all = from["achievements"], &boards = from["boards"], &parts = from["parts"];
+    if (parts.is_array())
+        for (const Json& one : parts.arr()) set.parts.push_back({uint32_t(one["id"].as_int()), uint32_t(one["game"].as_int()), one["title"].str_or("")});
     if (boards.is_array())
-        for (const Json& one : boards.arr()) set.boards.push_back({uint32_t(one["id"].as_int()), one["title"].str_or(""), one["text"].str_or("")});
+        for (const Json& one : boards.arr()) set.boards.push_back({uint32_t(one["id"].as_int()), one["title"].str_or(""), one["text"].str_or(""), int(one["part"].as_int())});
     if (all.is_array())
         for (const Json& one : all.arr())
-            set.all.push_back({uint32_t(one["id"].as_int()), one["title"].str_or(""), one["text"].str_or(""), one["badge"].str_or(""), int(one["points"].as_int()), float(one["rarity"].as_number())});
+            set.all.push_back({uint32_t(one["id"].as_int()), one["title"].str_or(""), one["text"].str_or(""), one["badge"].str_or(""), int(one["points"].as_int()), float(one["rarity"].as_number())}), set.all.back().part = int(one["part"].as_int());
     return set;
 }
 
@@ -187,14 +197,20 @@ rc_api_server_response_t response_of(int status, const std::string& body) { retu
 
 }  // namespace
 
-int AchievementSet::points() const {
-    int n = 0;
-    for (const Achievement& a : all) n += a.points;
+AchievementCount AchievementSet::count(int part) const {
+    AchievementCount n;
+    for (const Achievement& a : all)
+        if (a.part == part) ++n.of, n.won += a.won;
     return n;
 }
-int AchievementSet::points_won() const {
+int AchievementSet::points(int part) const {
     int n = 0;
-    for (const Achievement& a : all) n += a.won ? a.points : 0;
+    for (const Achievement& a : all) n += a.part == part ? a.points : 0;
+    return n;
+}
+int AchievementSet::points_won(int part) const {
+    int n = 0;
+    for (const Achievement& a : all) n += a.part == part && a.won ? a.points : 0;
     return n;
 }
 
@@ -641,50 +657,64 @@ const AchievementSet* Achievements::set(const Game& game) const {
     return it == sets_.end() ? nullptr : &it->second;
 }
 
-void Achievements::want(const Game& game) {
+std::string Achievements::page(const Game& game) const {
+    const uint32_t id = supports(game) ? id_of(game) : 0;
+    return id ? "https://retroachievements.org/game/" + std::to_string(id) : "";
+}
+
+void Achievements::want(const Game& game, bool again) {
     const uint32_t id = in() && supports(game) ? id_of(game) : 0;
-    if (!id || !asked_sets_.insert(id).second) return;
-    work([this, id, file = folder() / "sets" / (std::to_string(id) + ".json"), of = of_]() -> std::function<void()> {
+    if (!id || (!asked_sets_.insert(id).second && !again)) return;
+    work([this, id, hash = files_[game.path.string()].hash, file = folder() / "sets" / (std::to_string(id) + ".json"), of = of_]() -> std::function<void()> {
         AchievementSet kept = set_from(read_json(file));
-        return [this, id, of, kept = std::move(kept)]() mutable {
+        return [this, id, hash, of, kept = std::move(kept)]() mutable {
             if (of != of_ || !in()) return;
             if (!kept.all.empty() && !sets_.count(id)) sets_[id] = std::move(kept), put_kept(id), ++changes_;
-            ask_set(id);
+            ask_set(id, hash);
         };
     });
 }
 
-void Achievements::ask_set(uint32_t id) {
+// By the hash, because some subsets only go with some files. By the id if the site doesn't know it.
+void Achievements::ask_set(uint32_t id, const std::string& hash) {
     rc_api_request_t request;
-    const rc_api_fetch_game_sets_request_t of{name_.c_str(), token_.c_str(), id, nullptr};
+    const rc_api_fetch_game_sets_request_t of{name_.c_str(), token_.c_str(), hash.empty() ? id : 0, hash.empty() ? nullptr : hash.c_str()};
     if (rc_api_init_fetch_game_sets_request(&request, &of) == RC_OK)
-        send(request, [this, id](int status, const std::string& body) {
+        send(request, [this, id, by_hash = !hash.empty()](int status, const std::string& body) {
             rc_api_fetch_game_sets_response_t all;
             const rc_api_server_response_t response = response_of(status, body);
             if (rc_api_process_fetch_game_sets_server_response(&all, &response) == RC_OK && all.response.succeeded) {
                 AchievementSet set;
-                for (uint32_t s = 0; s < all.num_sets; ++s) {
-                    if (all.sets[s].type != RC_ACHIEVEMENT_SET_TYPE_CORE) continue;
-                    for (uint32_t i = 0; i < all.sets[s].num_achievements; ++i)
-                        if (const auto& a = all.sets[s].achievements[i]; a.category == RC_ACHIEVEMENT_CATEGORY_CORE && a.id < kNotes)
-                            set.all.push_back({a.id, a.title, a.description, a.badge_name, int(a.points), a.rarity});
-                    for (uint32_t i = 0; i < all.sets[s].num_leaderboards; ++i)
-                        if (const auto& b = all.sets[s].leaderboards[i]; !b.hidden) set.boards.push_back({b.id, b.title, b.description});
+                std::vector<const rc_api_achievement_set_definition_t*> sets;
+                for (uint32_t s = 0; s < all.num_sets; ++s) sets.push_back(&all.sets[s]);
+                std::stable_partition(sets.begin(), sets.end(), [](const auto* one) { return one->type == RC_ACHIEVEMENT_SET_TYPE_CORE; });
+                for (const auto* one : sets) {
+                    const int part = int(set.parts.size());
+                    const size_t had = set.all.size() + set.boards.size();
+                    for (uint32_t i = 0; i < one->num_achievements; ++i)
+                        if (const auto& a = one->achievements[i]; a.category == RC_ACHIEVEMENT_CATEGORY_CORE && a.id < kNotes)
+                            set.all.push_back({a.id, a.title, a.description, a.badge_name, int(a.points), a.rarity}), set.all.back().part = part;
+                    for (uint32_t i = 0; i < one->num_leaderboards; ++i)
+                        if (const auto& b = one->leaderboards[i]; !b.hidden) set.boards.push_back({b.id, b.title, b.description, part});
+                    if (set.all.size() + set.boards.size() > had) set.parts.push_back({one->id, one->game_id ? one->game_id : id, one->type == RC_ACHIEVEMENT_SET_TYPE_CORE || !one->title ? "" : one->title});
                 }
+                if (by_hash && set.parts.empty()) return rc_api_destroy_fetch_game_sets_response(&all), ask_set(id, "");
                 const std::string text = to_json(set).dump();
                 write_later(folder() / "sets" / (std::to_string(id) + ".json"), text);
                 keep_won(sets_[id], set);
                 sets_[id] = std::move(set), put_kept(id), ++changes_;
-                ask_won(id, false), ask_won(id, true);
+                std::set<uint32_t> games{id};  // The subsets have a game of their own on the site.
+                for (const AchievementSet::Part& p : sets_[id].parts) games.insert(p.game);
+                for (const uint32_t game : games) ask_won(id, game, false), ask_won(id, game, true);
             }
             rc_api_destroy_fetch_game_sets_response(&all);
         });
     rc_api_destroy_request(&request);
 }
 
-void Achievements::ask_won(uint32_t id, bool hardcore) {
+void Achievements::ask_won(uint32_t id, uint32_t part, bool hardcore) {
     rc_api_request_t request;
-    const rc_api_fetch_user_unlocks_request_t of{name_.c_str(), token_.c_str(), id, hardcore};
+    const rc_api_fetch_user_unlocks_request_t of{name_.c_str(), token_.c_str(), part, hardcore};
     if (rc_api_init_fetch_user_unlocks_request(&request, &of) == RC_OK)
         send(request, [this, id, hardcore](int status, const std::string& body) {
             rc_api_fetch_user_unlocks_response_t all;
@@ -758,7 +788,7 @@ fs::path Achievements::badge(const std::string& name) {
 
 void Achievements::open(const Game& game, Session& session, const AchievementRules& rules) {
     close();
-    if (!in() || !supports(game) || !game.emulator.empty()) return;
+    if (!rules.on || !in() || !supports(game) || !game.emulator.empty()) return;
     start();
     session_ = &session, playing_ = game.path.string(), console_ = console_of(game);
     std::string kind = session.kind();
@@ -791,7 +821,7 @@ void Achievements::open(const Game& game, Session& session, const AchievementRul
 void Achievements::lend(const Game& game, const AchievementRules& rules) {
     const Emulator* e = game.emulator.empty() || !runs_on(game.emulator_id) ? nullptr : emulator(game.emulator_id);
     if (!e) return;
-    share_achievements(*e, name_, token_, rules.encore, rules.unofficial);
+    share_achievements(*e, rules.on ? name_ : "", rules.on ? token_ : "", rules.encore, rules.unofficial);
     refresh();  // What it earns is asked for when the game closes.
 }
 
@@ -812,7 +842,7 @@ void Achievements::opened(int result, const char* error) {
     sync();
     if (const auto it = counts_.find(game_); it != counts_.end() && it->second.of) {
         AchievementCount count = it->second;
-        if (hardcore_) count.won = int(std::count_if(sets_[game_].all.begin(), sets_[game_].all.end(), [](const Achievement& a) { return a.hardcore; }));
+        if (hardcore_) count.won = int(std::count_if(sets_[game_].all.begin(), sets_[game_].all.end(), [](const Achievement& a) { return !a.part && a.hardcore; }));
         events_.push_back({Event::Started, {}, count});
     }
 }
@@ -822,23 +852,33 @@ void Achievements::sync() {
     const std::lock_guard hold(engine_);
     if (!game_ || !client_) return;
     rc_client_achievement_list_t* list = rc_client_create_achievement_list(client_, RC_CLIENT_ACHIEVEMENT_CATEGORY_CORE, RC_CLIENT_ACHIEVEMENT_LIST_GROUPING_LOCK_STATE);
+    AchievementSet& set = sets_[game_];
+    rc_client_subset_list_t* subsets = rc_client_create_subset_list(client_);
+    const auto part_of = [&](uint32_t id) { return int(std::find_if(set.parts.begin(), set.parts.end(), [&](const AchievementSet::Part& p) { return p.id == id; }) - set.parts.begin()); };
+    for (uint32_t i = 0; i < subsets->num_subsets; ++i)
+        if (const rc_client_subset_t& one = *subsets->subsets[i]; part_of(one.id) == int(set.parts.size())) set.parts.push_back({one.id, game_, set.parts.empty() || !one.title ? "" : one.title});
+    rc_client_destroy_subset_list(subsets);
+    std::map<uint32_t, int> parts_of;
+    for (const Achievement& a : set.all) parts_of[a.id] = a.part;
     std::map<uint32_t, Achievement> now;
     for (uint32_t b = 0; b < list->num_buckets; ++b)
         for (uint32_t i = 0; i < list->buckets[b].num_achievements; ++i)
-            if (const rc_client_achievement_t& one = *list->buckets[b].achievements[i]; one.id < kNotes) now[one.id] = from_client(one);
+            if (const rc_client_achievement_t& one = *list->buckets[b].achievements[i]; one.id < kNotes) {
+                // The groups all sets share, like the ones just earned, don't say which it is.
+                const uint32_t subset = list->buckets[b].subset_id;
+                now[one.id] = from_client(one), now[one.id].part = subset ? part_of(subset) : parts_of[one.id];
+            }
     rc_client_destroy_achievement_list(list);
-    AchievementSet& set = sets_[game_];
     std::vector<Achievement> all;
     for (const Achievement& a : set.all)  // in the order of the site, if it's known
         if (const auto it = now.find(a.id); it != now.end()) all.push_back(std::move(it->second)), now.erase(it);
     for (auto& [_, a] : now) all.push_back(std::move(a));
     set.all = std::move(all);
-    AchievementCount count{0, int(set.all.size())};
+    const AchievementCount count = set.count(0);
     auto& parts = parts_[game_];
     auto& won = won_[game_];
     parts.clear(), won.clear();
     for (const Achievement& a : set.all) {
-        count.won += a.won;
         if (a.won) won[a.id] = a.hardcore;
         if (!a.won && a.of && a.now) parts[a.id] = {a.now, a.of};
     }
@@ -855,15 +895,27 @@ Achievements::Told Achievements::told_of(const rc_client_event_t& event) {
     }
     if (const auto* s = event.leaderboard_scoreboard) told.place = {int(s->new_rank), int(s->num_entries)}, told.text = s->submitted_score;
     if (const auto* e = event.server_error) told.text = std::string(e->api) + ": " + e->error_message;
+    if (const auto* s = event.subset) told.subset = s->id, told.text = s->title ? s->title : "";
     return told;
 }
 
 void Achievements::happened(const Told& event) {
     const Achievement& what = event.what;
     if (what.id >= kNotes) return;
+    const auto count = [this](uint32_t id) {
+        const AchievementSet& set = sets_[game_];
+        const auto it = std::find_if(set.all.begin(), set.all.end(), [&](const Achievement& a) { return a.id == id; });
+        return it == set.all.end() ? counts_[game_] : set.count(it->part);
+    };
     switch (event.type) {
-        case RC_CLIENT_EVENT_ACHIEVEMENT_TRIGGERED: sync(), events_.push_back({Event::Won, what, counts_[game_]}); break;
+        case RC_CLIENT_EVENT_ACHIEVEMENT_TRIGGERED: sync(), events_.push_back({Event::Won, what, count(what.id)}); break;
         case RC_CLIENT_EVENT_GAME_COMPLETED: events_.push_back({Event::Complete, {}, counts_[game_]}); break;
+        case RC_CLIENT_EVENT_SUBSET_COMPLETED: {
+            const AchievementSet& set = sets_[game_];
+            const auto it = std::find_if(set.parts.begin(), set.parts.end(), [&](const AchievementSet::Part& p) { return p.id == event.subset; });
+            events_.push_back({Event::Complete, {}, set.count(int(it - set.parts.begin())), event.text});
+            break;
+        }
         case RC_CLIENT_EVENT_ACHIEVEMENT_CHALLENGE_INDICATOR_SHOW: events_.push_back({Event::Challenge, what, {}}); break;
         case RC_CLIENT_EVENT_ACHIEVEMENT_PROGRESS_INDICATOR_SHOW:
         case RC_CLIENT_EVENT_ACHIEVEMENT_PROGRESS_INDICATOR_UPDATE:

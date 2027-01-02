@@ -85,7 +85,7 @@ public:
         if (app.net && !session_->can_save_state()) app.end_net(), app.alert(tr("esse core não sincroniza com a party", "this core cannot be played by a party"));
         if ((along_ = app.net != nullptr)) app.net->opened(*session_);
         tell_core(app);
-        achievements_.open(game_, *session_, app.achievement_rules());
+        achievements_.open(game_, *session_, app.achievement_rules(&game_));
         watch_ = {[this](const std::vector<uint8_t>* memory) { achievements_.frame(memory); }, [this] { achievements_.restore({}); }};
     }
     ~Play() override { count(), achievements_.close(session_.get()), closings_.add(std::move(session_)); }

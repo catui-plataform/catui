@@ -228,11 +228,12 @@ struct Settings {
         GameView view;
         bool hide_mouse = false;
         bool cloud = true;  // Its saves are kept in the account.
+        bool achievements = true, encore = false, unofficial = false;  // AchievementRules
         FrameGenLook lossless;
         GameFilter filter;
         std::map<std::string, std::string> options;  // Only the ones that differ from core_options.
         std::optional<bool> body;  // Only if it differs from TouchLook::body.
-        bool empty() const { return !viewed && !hide_mouse && cloud && !body && filter.id.empty() && lossless == FrameGenLook{} && options.empty(); }
+        bool empty() const { return !viewed && !hide_mouse && cloud && achievements && !encore && !unofficial && !body && filter.id.empty() && lossless == FrameGenLook{} && options.empty(); }
     };
     std::map<std::string, GameOwn> games_own;
     GameView view(const Game& g, GameShape shape) const;
@@ -240,6 +241,8 @@ struct Settings {
     bool hides_mouse(const Game& g) const;
     bool cloud_save(const std::string& game) const;  // path
     void set_cloud_save(const Game& g, bool on);
+    bool earns(const std::string& game, bool GameOwn::* what) const;  // achievements, encore or unofficial of a path
+    void set_earns(const Game& g, bool GameOwn::* what, bool on);
     GameFilter filter(const Game& g) const;
     void set_filter(const Game& g, const GameFilter& filter);
     FrameGenLook lossless(const Game& g) const;
@@ -522,7 +525,7 @@ public:
     bool visible;
     bool scripted = false;  // Driven by a script (main.cpp).
     // Those of the settings. Nothing earned by a script counts as hardcore.
-    AchievementRules achievement_rules() const;
+    AchievementRules achievement_rules(const Game* game = nullptr) const;
     bool fake_widgets = false;
     bool fake_saves = false;
     DeviceStatus fake_device;

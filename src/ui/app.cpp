@@ -305,6 +305,7 @@ void Settings::load() {
                 if (screen["fit"].str_or("") == "whole") own.view.size = kFitSizes.most;  // from an older version
             }
             own.hide_mouse = kept["hide_mouse"].as_bool(false), own.cloud = kept["cloud"].as_bool(true);
+            own.achievements = kept["achievements"].as_bool(true), own.encore = kept["encore"].as_bool(false), own.unofficial = kept["unofficial"].as_bool(false);
             if (kept.has("console_body")) own.body = kept["console_body"].as_bool(true);
             if (const Json& l = kept["lossless"]; l.is_object()) {
                 FrameGenLook& look = own.lossless;
@@ -383,7 +384,7 @@ void Settings::load() {
     updates = j["updates"].as_bool(true);
     discord = me["discord"].as_bool(true), cloud_saves = me["cloud_saves"].as_bool(true);
     const Json& earning = me["achievements"];
-    achievements = {earning["hardcore"].as_bool(false), earning["encore"].as_bool(false), earning["unofficial"].as_bool(false)};
+    achievements = {earning["hardcore"].as_bool(false)};
     achievement_news = {earning["won"].as_bool(true), earning["progress"].as_bool(true), earning["challenges"].as_bool(true), earning["boards"].as_bool(true), earning["sound"].as_bool(true)};
     lossless_file = j["lossless_dll"].str_or("");
     cores.clear();
@@ -510,6 +511,16 @@ bool Settings::cloud_save(const std::string& game) const {
 
 void Settings::set_cloud_save(const Game& g, bool on) {
     change_own(games_own, g, [&](GameOwn& own) { own.cloud = on; });
+    save();
+}
+
+bool Settings::earns(const std::string& game, bool GameOwn::* what) const {
+    const auto it = games_own.find(game);
+    return it == games_own.end() ? GameOwn{}.*what : it->second.*what;
+}
+
+void Settings::set_earns(const Game& g, bool GameOwn::* what, bool on) {
+    change_own(games_own, g, [&](GameOwn& own) { own.*what = on; });
     save();
 }
 
@@ -650,6 +661,9 @@ void Settings::save() const {
         }
         if (own.hide_mouse) kept["hide_mouse"] = true;
         if (!own.cloud) kept["cloud"] = false;
+        if (!own.achievements) kept["achievements"] = false;
+        if (own.encore) kept["encore"] = true;
+        if (own.unofficial) kept["unofficial"] = true;
         if (own.body) kept["console_body"] = *own.body;
         if (const FrameGenLook& look = own.lossless; look != FrameGenLook{}) {
             Json l = Json::object();
@@ -677,7 +691,7 @@ void Settings::save() const {
     for (const auto& [game, core] : game_cores) me["game_cores"][game] = core;
     me["discord"] = discord, me["cloud_saves"] = cloud_saves;
     Json earning = Json::object();
-    earning["hardcore"] = achievements.hardcore, earning["encore"] = achievements.encore, earning["unofficial"] = achievements.unofficial, earning["won"] = achievement_news.won;
+    earning["hardcore"] = achievements.hardcore, earning["won"] = achievement_news.won;
     earning["progress"] = achievement_news.progress, earning["challenges"] = achievement_news.challenges, earning["boards"] = achievement_news.boards, earning["sound"] = achievement_news.sound;
     me["achievements"] = earning;
     me["face_buttons"] = nintendo_face ? "nintendo" : "standard";
@@ -1530,8 +1544,10 @@ void App::tick(double dt) {
     input.end_frame();
 }
 
-AchievementRules App::achievement_rules() const {
+AchievementRules App::achievement_rules(const Game* game) const {
     AchievementRules rules = settings.achievements;
+    if (game) rules.encore = settings.earns(game->path.string(), &Settings::GameOwn::encore), rules.unofficial = settings.earns(game->path.string(), &Settings::GameOwn::unofficial),
+              rules.on = settings.earns(game->path.string(), &Settings::GameOwn::achievements);
     static const bool tested = std::getenv("CATUI_ACHIEVEMENTS_SERVER");
     rules.hardcore &= Achievements::has_hardcore() && !net && ((visible && !scripted) || tested);
     return rules;
@@ -1548,7 +1564,7 @@ void App::tell_achievements() {
                 if (shown.won) notices.push_won(*this, e.what);
                 break;
             case Achievements::Event::Complete:
-                if (const Game* g = shown.won ? shown_game() : nullptr) notices.push(*this, NoticeKind::Mastery, g->name, count + tr(" conquistas", " achievements"));
+                if (const Game* g = shown.won ? shown_game() : nullptr) notices.push(*this, NoticeKind::Mastery, g->name + (e.text.empty() ? "" : "  //  " + e.text), count + tr(" conquistas", " achievements"));
                 break;
             case Achievements::Event::Started:
                 if (shown.progress) player_bubble.tell(*this, News::of_game(e.count, achievements.hardcore()));

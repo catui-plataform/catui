@@ -51,7 +51,7 @@ public:
         }
         const auto chosen = app.settings.options(game, game.emulator.empty() ? game.core_id : game.emulator_id);
         Launch launch = game.launch(game.emulator.empty() ? std::map<std::string, std::string>{} : chosen);
-        app.achievements.lend(game, app.achievement_rules());
+        app.achievements.lend(game, app.achievement_rules(&game));
         launch.refresh = app.refresh;
         if (const FrameGenLook look = app.settings.lossless(game); look.on && look.limit > 0 && !app.lossless_dll.empty()) launch.refresh = look.limit;
         if (game.emulator.empty()) launch.options = chosen;

@@ -36,6 +36,7 @@ struct Achievement {
     float rarity = 0;  // Percentage of the players who have it.
     bool won = false, hardcore = false;
     int now = 0, of = 0;  // Progress. of is 0 if it has none.
+    int part = 0;  // Index in AchievementSet::parts.
 };
 
 struct AchievementCount {
@@ -46,13 +47,22 @@ struct AchievementCount {
 struct Leaderboard {
     uint32_t id = 0;
     std::string title, text;
+    int part = 0;
 };
 
+// The server chooses the subsets, by the file of the game and what the player set on the site. They are all
+// earned at once.
 struct AchievementSet {
+    struct Part {
+        uint32_t id = 0, game = 0;  // game: the one its unlocks are asked by.
+        std::string title;  // Empty for the main set.
+    };
     std::vector<Achievement> all;
     std::vector<Leaderboard> boards;
-    int points() const;
-    int points_won() const;
+    std::vector<Part> parts;  // The main set first, if the file has it.
+    AchievementCount count(int part) const;
+    int points(int part) const;
+    int points_won(int part) const;
 };
 
 // The best of a leaderboard, and the player in it.
@@ -69,6 +79,7 @@ struct AchievementRules {
     bool hardcore = false;
     bool encore = false;  // The ones already earned can be earned again.
     bool unofficial = false;  // Also the ones still being tested.
+    bool on = true;
 };
 
 class Achievements {
@@ -98,7 +109,8 @@ public:
     static bool runs_on(const std::string& core);
     std::optional<AchievementCount> count(const Game& game) const;  // Empty if it has none, or not known yet.
     const AchievementSet* set(const Game& game) const;  // Null until it's known, see want().
-    void want(const Game& game);  // Brings its achievements, from the disk first.
+    void want(const Game& game, bool again = false);  // Brings its achievements, from the disk first.
+    std::string page(const Game& game) const;  // On the site, where the subsets are chosen. Empty if it has none.
     const BoardTop* board(uint32_t id) const;  // Null until it's here, see want_board().
     void want_board(uint32_t id);
     fs::path badge(const std::string& name);  // Downloads it. Empty until it's here.
@@ -128,7 +140,7 @@ public:
 
     struct Event {
         // Restart: the game has to be reset, hardcore was turned on. Refused: hardcore isn't possible here, text
-        // has the option. Board: of a leaderboard, text is empty when it starts, then the score.
+        // has the option. Complete: text has the subset, if it was one. Board: of a leaderboard, text is empty when it starts, then the score.
         enum Kind { Started, Won, Complete, Progress, Challenge, Board, Restart, Refused, Offline, Online, SignedOut } kind;
         Achievement what;
         AchievementCount count;
@@ -178,8 +190,8 @@ private:
     void look(const std::vector<Game>& games);
     void ask_library(unsigned console);
     void ask_progress(unsigned console);
-    void ask_set(uint32_t id);
-    void ask_won(uint32_t id, bool hardcore);
+    void ask_set(uint32_t id, const std::string& hash);
+    void ask_won(uint32_t id, uint32_t part, bool hardcore);
     uint32_t id_of(const Game& game) const;
     void start();
     void begin(const std::string& hash);
@@ -187,7 +199,7 @@ private:
     void sync();
     // rc_client_event_t, whose pointers are only good during its call.
     struct Told {
-        uint32_t type = 0;
+        uint32_t type = 0, subset = 0;
         Achievement what;  // Or the leaderboard.
         AchievementCount place;
         std::string text;

@@ -1245,8 +1245,6 @@ std::vector<Option> retroachievements_page(App& app) {
     page.back().soon = !Achievements::has_hardcore();
     // It starts the open game over.
     page.back().danger = Achievements::has_hardcore() && !app.settings.achievements.hardcore && app.open_game();
-    toggle("encore", "encore", "ganhar de novo as que você já tem", "earn again the ones you already have", [](Settings& s) -> bool& { return s.achievements.encore; });
-    toggle("não oficiais", "unofficial", "conquistas ainda em teste", "achievements still being tested", [](Settings& s) -> bool& { return s.achievements.unofficial; });
     page.push_back(header("avisos no jogo", "in the game"));
     toggle("conquista ganha", "achievement earned", "o cartão no canto da tela", "the card in the corner of the screen", [](Settings& s) -> bool& { return s.achievement_news.won; });
     toggle("progresso", "progress", "no card do seu perfil", "in the card of your profile", [](Settings& s) -> bool& { return s.achievement_news.progress; });

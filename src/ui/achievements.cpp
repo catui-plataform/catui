@@ -53,7 +53,6 @@ public:
         }
         if (a == Act::Notices) return inside_ = false, search_.focus(app);
         if (shown_.empty()) return;
-        if (a == Act::Edit) return Launching::go(app, &chosen(app));
         if (inside_) return act_grid(app, a);
         if (a == Act::Ok) return enter(app), app.mixer.sfx("ok");
         const int n = int(shown_.size()), page = list_columns_ * int(rows_seen_);
@@ -81,7 +80,9 @@ public:
         auto show = [](float at, int row, float seen, int rows) { return std::min(std::clamp(at, std::max(0.f, float(row + 1) - seen), float(row)), std::max(0.f, float(rows) - seen)); };
         scroll_ = follow(scroll_, roll_.to(at_, show(scroll_, line, rows_seen_, (int(shown_.size()) + list_columns_ - 1) / list_columns_)), dt, 16);
         grid_scroll_ = follow(grid_scroll_, grid_roll_.to(cell_, show(grid_scroll_, row, cells_seen_, (int(cells_.size()) + columns_ - 1) / columns_)), dt, 16);
-        moves_ = scroll != scroll_ || grid != grid_scroll_;
+        const float lit = part_lit_;
+        part_lit_ = follow(part_lit_, float(part_), dt, 16);
+        moves_ = scroll != scroll_ || grid != grid_scroll_ || lit != part_lit_;
     }
 
     void draw(App& app, Canvas& c) override {
@@ -93,7 +94,7 @@ public:
         if (entrance_.done() && !moves_ && !search_.focused && !shown_.empty() && (!inside_ || app.achievements.set(chosen(app)))) {
             auto hash = [](const std::string& s) { return int(std::hash<std::string>{}(s)); };
             const Still::Key key{c.w(), c.h(), app.settings.dark, app.look.version, hash(app.settings.tint), portuguese(), app.input.using_gamepad(), app.input.touching(), hash(app.input.prompt(Act::Ok)),
-                                 app.player_bubble.above(), at_, cell_, inside_, int(show_), app.achievement_rules().hardcore, int(shown_.size()), hash(search_.query), int(changes_), int(app.achievements.badges()), int(app.art.arrived()), int(app.art.chosen()),
+                                 app.player_bubble.above(), at_, cell_, inside_, part_, int(show_), app.achievement_rules().hardcore, int(shown_.size()), hash(search_.query), int(changes_), int(app.achievements.badges()), int(app.art.arrived()), int(app.art.chosen()),
                                  int(scroll_ * kRow), int(grid_scroll_ * 256)};
             auto page = [&](Part part) { inside_ ? draw_game(app, c, main, part) : draw_list(app, c, main, part); };
             app.spots.still(back_, back_spots_, c, key, [&] { draw_pattern(app, c), draw_head(app, c, head), page(Part::Still), draw_foot(app, c, hints(app), foot); });
@@ -115,8 +116,19 @@ private:
     const Game& chosen(App& app) const { return app.library.games()[size_t(shown_[size_t(at_)])]; }
 
     void focus(App& app, int to) { at_ = to, held_ = rested_ = 0, focused_ = chosen(app).path; }
-    void enter(App& app) { inside_ = true, opens_ = false, held_ = 0, show_ = Show::All, top(), pick(app); }
+    void enter(App& app) { inside_ = true, opens_ = false, held_ = 0, show_ = Show::All, part_ = 0, part_lit_ = 0, top(), pick(app); }
     void leave(App& app) { inside_ = false, held_ = 0, app.mixer.sfx("back"); }
+    // The main set and its subsets, each with its own count.
+    int parts(App& app) const {
+        const AchievementSet* set = app.achievements.set(chosen(app));
+        return set ? int(set->parts.size()) : 0;
+    }
+    AchievementCount count_of(App& app) const {
+        const AchievementSet* set = app.achievements.set(chosen(app));
+        return set && part_ ? set->count(part_) : app.achievements.count(chosen(app)).value_or(AchievementCount{});
+    }
+    static std::string part_name(const AchievementSet::Part& p) { return p.title.empty() ? tr("principal", "main") : p.title; }
+    bool boards(const AchievementSet* set) const { return set && std::any_of(set->boards.begin(), set->boards.end(), [&](const Leaderboard& b) { return b.part == part_; }); }
     void top() { cell_ = 0, grid_scroll_ = 0, grid_roll_.reset(); }
     // The place under `from`, or the last one if that row is shorter.
     static int below(int from, int n, int columns) { return from + columns < n || from / columns == (n - 1) / columns ? from + columns : n - 1; }
@@ -155,10 +167,12 @@ private:
     void pick(App& app) {
         cells_.clear();
         const AchievementSet* set = app.achievements.set(chosen(app));
-        if (show_ == Show::Boards && set && set->boards.empty()) show_ = Show::All;  // Of another game.
-        for (int i = 0; set && show_ == Show::Boards && i < int(set->boards.size()); ++i) cells_.push_back(i);
+        part_ = std::clamp(part_, 0, std::max(0, parts(app) - 1));
+        if (show_ == Show::Boards && set && !boards(set)) show_ = Show::All;  // Of another game.
+        for (int i = 0; set && show_ == Show::Boards && i < int(set->boards.size()); ++i)
+            if (set->boards[size_t(i)].part == part_) cells_.push_back(i);
         for (int i = 0; set && show_ != Show::Boards && i < int(set->all.size()); ++i)
-            if (show_ == Show::All || set->all[size_t(i)].won == (show_ == Show::Won)) cells_.push_back(i);
+            if (set->all[size_t(i)].part == part_ && (show_ == Show::All || set->all[size_t(i)].won == (show_ == Show::Won))) cells_.push_back(i);
         cell_ = std::clamp(cell_, 0, std::max(0, int(cells_.size()) - 1));
     }
 
@@ -166,8 +180,12 @@ private:
         if (a == Act::View) {
             const AchievementSet* set = app.achievements.set(chosen(app));
             show_ = Show((int(show_) + 1) % int(Show::Count));
-            if (show_ == Show::Boards && (!set || set->boards.empty())) show_ = Show::All;
+            if (show_ == Show::Boards && !boards(set)) show_ = Show::All;
             return top(), pick(app), app.mixer.sfx("page");
+        }
+        if (const int all = parts(app); all > 1 && (a == Act::PrevPage || a == Act::NextPage)) {
+            const int to = std::clamp(part_ + (a == Act::NextPage ? 1 : -1), 0, all - 1);
+            return to == part_ ? void() : (part_ = to, held_ = 0, top(), pick(app), app.mixer.sfx("page"));
         }
         const int n = int(cells_.size()), column = cell_ % columns_;
         int to = cell_;
@@ -185,9 +203,9 @@ private:
         if (games_.empty()) return {};
         std::vector<Hint> out{{Act::Notices, tr("pesquisar", "search")}};
         if (shown_.empty()) return out;
-        const Hint play{Act::Edit, tr("jogar", "play")}, view{Act::View, tr("filtrar", "filter")};
-        if (inside_) return {play, view, {Act::Back, tr("voltar", "back")}};
-        return {{Act::Ok, tr("abrir", "open")}, play, out[0]};
+        const Hint view{Act::View, tr("filtrar", "filter")};
+        if (inside_) return {view, {Act::Back, tr("voltar", "back")}};
+        return {{Act::Ok, tr("abrir", "open")}, out[0]};
     }
 
     void draw_head(App& app, Canvas& c, const Rect& at) {
@@ -214,14 +232,14 @@ private:
         const int index = shown_[size_t(at_)];
         const Game& g = chosen(app);
         const AchievementSet* set = app.achievements.set(g);
-        const AchievementCount count = app.achievements.count(g).value_or(AchievementCount{});
+        const AchievementCount count = count_of(app);
         tiles_.draw(app, c, index, g.name, {r.x + 4, r.y + 4, 24, 24}, 4, 0, app.art.worn(ArtPlace::Library, g.path), app.art.crop(ArtPlace::Library, g.path));
         const std::string number = std::to_string(count.won) + "/" + std::to_string(count.of);
         const float earned = float(count.won) / float(std::max(1, count.of));
         int right = r.right() - 10;
         if (!narrow_) {  // The console over the points.
             const bool hard = app.achievement_rules().hardcore, known = set && !set->all.empty();
-            const std::string mine = known ? std::to_string(set->points_won()) : "", all = known ? "/" + std::to_string(set->points()) + " pts" : "";
+            const std::string mine = known ? std::to_string(set->points_won(part_)) : "", all = known ? "/" + std::to_string(set->points(part_)) + " pts" : "";
             const int tag = tag_width(g.system->tag), mode = hard ? tag_width("hardcore") + 4 : 0, points = Canvas::text_width(mine + all);
             draw_tag(c, right - tag, r.y + 6, g.system->tag, rgb(g.system->color));
             if (hard) draw_tag(c, right - tag - mode, r.y + 6, "hardcore", rgb(0xd99a10));
@@ -290,8 +308,9 @@ private:
             if (row.y > inside.bottom()) break;
             const int index = shown_[size_t(i)];
             const Game& g = app.library.games()[size_t(index)];
-            int at = at_;
-            app.spots.pick(c, row, at, i, [this, i](App& app) { focus(app, i); });
+            app.spots.add(c, row, [this, i](App& app) {
+                if (i != at_) focus(app, i), app.mixer.sfx("nav");
+            });
             const bool on = i == at_;
             c.fill_round(row, see_through(t.text, on ? 0.12f : 0.045f), 5);
             tiles_.draw(app, c, index, g.name, {row.x + 4, row.y + 4, 28, 28}, 4, 0, app.art.worn(ArtPlace::Library, g.path), app.art.crop(ArtPlace::Library, g.path));
@@ -314,12 +333,21 @@ private:
     void draw_game(App& app, Canvas& c, const Rect& r, Part part = Part::All) {
         const AchievementSet* set = app.achievements.set(chosen(app));
         const Rect detail{r.x + 6, r.bottom() - 6 - kDetail, r.w - 12, kDetail};
-        Rect grid{r.x + 10, r.y + 9, r.w - 20 - kBar, detail.y - 6 - r.y - 9};
+        const int all = parts(app), tabs = all > 1 ? kPageTabs + 8 : 0;
+        Rect grid{r.x + 10, r.y + 9 + tabs, r.w - 20 - kBar, detail.y - 6 - r.y - 9 - tabs};
         columns_ = rowed() ? 1 : std::max(1, (grid.w + kGap) / (kCell + kGap));
         if ((int(cells_.size()) + columns_ - 1) / columns_ * pitch() - kGap <= grid.h) grid.w += kBar;  // No scroll bar.
         if (part != Part::Live) {
             draw_panel(app, c, r);
             if (!set) return draw_loading(app, c, r.cx(), r.cy(), 9);
+            if (tabs) {
+                std::vector<PageTab> names;
+                for (int i = 0; i < all; ++i) {
+                    const AchievementCount n = set->count(i);
+                    names.push_back({i ? mask::layers : mask::trophy, part_name(set->parts[size_t(i)]) + (n.of ? " " + std::to_string(n.won) + "/" + std::to_string(n.of) : "")});
+                }
+                draw_page_tabs(app, c, {r.x + 8, r.y + 7, std::min(r.w - 16, 60 + 190 * all), kPageTabs}, names, part_, part_lit_);
+            }
             if (cells_.empty()) return c.text_center(r.cx(), r.cy() - 2, show_ == Show::Won ? tr("nenhuma ganha ainda", "none earned yet") : tr("nenhuma falta", "none missing"), app.theme().dim);
             draw_grid(app, c, *set, grid);
         }
@@ -352,8 +380,9 @@ private:
         for (int i = std::max(0, int(grid_scroll_)) * columns_; i < n; ++i) {
             const Rect at = cell_at(r, i);
             if (at.y > inside.bottom()) break;
-            int now = cell_;
-            app.spots.pick(c, at, now, i, [this, i](App&) { cell_ = i, held_ = 0; });
+            app.spots.add(c, at, [this, i](App& app) {
+                if (i != cell_) cell_ = i, held_ = 0, app.mixer.sfx("nav");
+            });
             if (rowed()) {
                 const Leaderboard& b = set.boards[size_t(cells_[size_t(i)])];
                 c.fill_round(at, see_through(app.theme().text, i == cell_ ? 0.12f : 0.045f), 5);
@@ -412,6 +441,8 @@ private:
     EdgeMelt melt_, grid_melt_;
     ListRoll roll_, grid_roll_;
     Show show_ = Show::All;
+    int part_ = 0;  // The set shown, in AchievementSet::parts.
+    float part_lit_ = 0;
     std::vector<int> games_, shown_;  // Indexes in the library. shown_: after the search.
     std::vector<int> cells_;
     fs::path focused_;
