@@ -128,7 +128,7 @@ void WallpaperPage::start(App& app) {
     pick_ = kWaves;
     for (size_t k = 0; k < w.mine.size(); ++k)
         if (w.mine[k] == w.file) pick_ = int(k) + kAdds;
-    grid_.start(pick_);
+    grid_.start(pick_), games_.keys_apart();
     uint32_t chance = 2654435761u;  // Seed for the simulated games in the preview.
     for (int& k : colors_) chance = chance * 1664525u + 1013904223u, k = int((chance >> 8) % 64);
     app.input.dropped.clear();
@@ -221,7 +221,7 @@ OwnPage::Went WallpaperPage::act(App& app, Act a) {
         else if (a == Act::Back) asking_ffmpeg_.clear(), app.mixer.sfx("back");
         return Went::Stay;
     }
-    if ((a == Act::PrevPage || a == Act::NextPage) && !typing()) return turn(app, tab_ + (a == Act::NextPage ? 1 : -1)), Went::Stay;
+    if ((a == Act::PrevPage || a == Act::NextPage) && !(tab_ == Pictures && games_open_)) return turn(app, tab_ + (a == Act::NextPage ? 1 : -1)), Went::Stay;
     if (tab_ == Pictures && games_open_) {
         const GameMedia::Went went = games_.act(app, a);
         if (went == GameMedia::Went::Back) games_open_ = false, grid_.start(pick_);
@@ -306,11 +306,17 @@ void WallpaperPage::draw(App& app, Canvas& c, const Rect& r) {
         const int w = std::min(r.w, 360);
         return draw_ffmpeg(app, c, {r.x + (r.w - w) / 2, r.y, w, r.h});
     }
+    // The games and their media take the whole page.
+    if (tab_ == Pictures && games_open_)
+        return games_.draw(app, c, r, [&](const fs::path& f) { return std::string(f == app.settings.wallpaper.file ? MediaGrid::kWorn : ""); }, "", MediaGrid::Wide, 16);
     draw_page_tabs(app, c, {r.x, r.y, r.w, kPageTabs}, {{mask::picture, tr("imagens", "pictures")}, {mask::sliders, tr("ajustes", "adjust")}}, tab_, tab_x_);
     const Rect in{r.x, r.y + kPageTabs + 8, r.w, r.h - kPageTabs - 8};
     if (tab_ == Adjust) return draw_adjust(app, c, in);
-    if (!games_open_) return draw_grid(app, c, in);
-    games_.draw(app, c, in, [&](const fs::path& f) { return std::string(f == app.settings.wallpaper.file ? MediaGrid::kWorn : ""); }, "", MediaGrid::Wide, 16);
+    draw_grid(app, c, in);
+}
+
+void WallpaperPage::draw_over(App& app, Canvas& c) {
+    if (tab_ == Pictures && games_open_) games_.draw_keys(app, c);
 }
 
 void WallpaperPage::draw_grid(App& app, Canvas& c, const Rect& r) {

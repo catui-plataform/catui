@@ -75,6 +75,7 @@ void GamePicker::update(App& app, double dt) {
     in_.update(app.look, dt), held_ += float(dt), put_ += float(dt);
     if (changes_ != app.library.changes()) refresh(app);
     if (search_.update(app, dt)) filter();
+    keys_out_ = std::clamp(keys_out_ + float(dt) / (apart && on_screen(app) ? 0.22f : -0.16f), 0.f, 1.f);
     const int seen = seen_in(rows_), game = chosen();
     focused_ = game < 0 ? fs::path() : app.library.games()[size_t(game)].path;
     scroll_ = follow(scroll_, roll_.to(pick_, std::clamp(scroll_, float(pick_ - seen + 1), float(pick_))), dt, 16);
@@ -83,12 +84,17 @@ void GamePicker::update(App& app, double dt) {
 }
 
 std::vector<Hint> GamePicker::hints(App& app, const char* choose) const {
-    if (search_.focused) return search_.hints(app);
+    if (search_.focused && !(apart && on_screen(app))) return search_.hints(app);
     return {{Act::Ok, choose}, {Act::Edit, tr("pesquisar", "search")}, {Act::Back, tr("voltar", "back")}};
 }
 
+void GamePicker::draw_keys(App& app, Canvas& c) {
+    const int w = std::min(kTypingW, c.w() - 20), h = std::min(kTypingH + popup_foot(app), c.h() - 24);
+    draw_popup(app, c, keys_layer_, {(c.w() - w) / 2, (c.h() - h) / 2, w, h}, keys_out_, on_screen(app), search_.hints(app), [&](Canvas& on, const Rect& r) { search_.draw_typing(app, on, {r.x + 12, r.y + 10, r.w - 24, r.h - 16}); });
+}
+
 void GamePicker::draw(App& app, Canvas& c, const Rect& r, const Mark& mark, int margin) {
-    if (on_screen(app)) return search_.draw_typing(app, c, r);
+    if (!apart && on_screen(app)) return search_.draw_typing(app, c, r);
     const Theme& t = app.theme();
     const auto& games = app.library.games();
     const int key = key_width(app, Act::Edit), n = int(found_.size());

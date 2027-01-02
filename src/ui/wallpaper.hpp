@@ -24,6 +24,7 @@ public:
     Went act(App& app, Act a) override;
     void update(App& app, double dt) override;
     void draw(App& app, Canvas& c, const Rect& r) override;
+    void draw_over(App& app, Canvas& c) override;
     std::vector<Hint> hints(App& app) const override;
     bool takes_files() const override { return true; }
     bool takes_edit() const override { return true; }

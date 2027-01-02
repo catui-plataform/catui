@@ -31,6 +31,9 @@ public:
     Went act(App& app, Act a);
     void update(App& app, double dt);
     std::vector<Hint> hints(App& app, const char* choose) const;
+    // For a page where the on-screen keyboard has no room: it goes in a popup over everything (draw_keys).
+    bool apart = false;
+    void draw_keys(App& app, Canvas& c);
     // margin: distance to the edge of the panel.
     void draw(App& app, Canvas& c, const Rect& r, const Mark& mark = {}, int margin = 10);
 
@@ -51,6 +54,8 @@ private:
     Entrance in_;
     Tiles tiles_;
     EdgeMelt melt_;
+    float keys_out_ = 0;
+    Canvas keys_layer_;
 };
 
 }  // namespace catui

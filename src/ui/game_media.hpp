@@ -33,6 +33,8 @@ public:
     // count: text next to the name of the game. margin: distance to the edge of the panel.
     void draw(App& app, Canvas& c, const Rect& r, const Mark& mark, const std::string& count = "", MediaGrid::Size size = MediaGrid::Large, int margin = 10);
     std::vector<Hint> hints(App& app, const char* choose) const;
+    void keys_apart() { picker_.apart = true; }  // See GamePicker::apart.
+    void draw_keys(App& app, Canvas& c) { if (page_ == Games) picker_.draw_keys(app, c); }
 
 private:
     enum Page { Games, Files };
